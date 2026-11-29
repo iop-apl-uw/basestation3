@@ -29,6 +29,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Fetches and reads Aviso (Copernicus) near real time sea surface height files."""
 
 import argparse
 import os
@@ -43,8 +44,9 @@ import warnings
 import copernicusmarine
 import netCDF4
 import numpy as np
+import numpy.typing as npt
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))  # sys.path holds strs
 import BaseOpts
 import BaseOptsType
 from BaseLog import BaseLogger, log_critical, log_error, log_info, log_warning
@@ -62,9 +64,17 @@ DEBUG_PDB = False
 # __location__ = os.path.realpath(os.path.join(os.getcwd(), os.path.dirname(__file__)))
 
 
-def load_array(ncf, var_name):
-    """Loads a column vector (var_name) from a netcdf file (ncf)
-    Inserts nans for the fill value and applies the scal factor
+def load_array(ncf: netCDF4.Dataset, var_name: str) -> npt.NDArray:
+    """Loads a column vector (var_name) from a netcdf file (ncf).
+
+    Inserts nans for the fill value and applies the scale factor.
+
+    Args:
+        ncf: The netCDF file, open.
+        var_name: The variable.
+
+    Returns:
+        The variable's values, transposed, with NaN for the fill value.
     """
     a_tmp = ncf.variables[var_name][:]
     a_tmp = np.transpose(a_tmp)
@@ -74,29 +84,44 @@ def load_array(ncf, var_name):
 
 
 def read_aviso(
-    stime, lon_min, lon_max, lat_min, lat_max, ssh_dir, nrt=True, source_mean=1
-):
-    """Inputs:
-    stime = "YYYYMMDD",
-    source_mean = 0:  no mean, anomalies only
-    source_mean = 1 for Aviso's mean (MDT_CNES_CLS09)  - DEFAULT (now included in the PHYS files, as of July 2017)
-    source_mean  = 2 for Maximenko and Niiler's (http://apdrc.soest.hawaii.edu/projects/DOT/) (NYI)
+    stime: str,
+    lon_min: float,
+    lon_max: float,
+    lat_min: float,
+    lat_max: float,
+    ssh_dir: pathlib.Path,
+    nrt: bool = True,
+    source_mean: int = 1,
+) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray, npt.NDArray, npt.NDArray, bool] | None:
+    """Reads a day's Aviso near real time sea surface height over a region.
 
+    Args:
+        stime: The day, "YYYYMMDD".
+        lon_min: The region's western edge.
+        lon_max: The region's eastern edge.
+        lat_min: The region's southern edge.
+        lat_max: The region's northern edge.
+        ssh_dir: Where the Aviso files are.
+        nrt: Near real time data (unused - the only kind read).
+        source_mean: 0 - no mean, anomalies only; 1 - Aviso's mean (MDT_CNES_CLS09, included in the PHYS
+            files as of July 2017 - the default); 2 - Maximenko and Niiler's
+            (http://apdrc.soest.hawaii.edu/projects/DOT/) (not yet implemented).
+
+    Returns:
+        (lon, lat, adt, u, v, date_line), or None if the day's file is missing, empty or unreadable.
     """
     if source_mean != 1:
         log_error("source_mean %d not yet implemented" % source_mean)
         return None
 
     # NYI mean_dynamic_topo_file_name = os.path.abspath(os.path.join(__location__, "MeanDynamicTopography.mat"))
-    nrt_aviso_file_name = os.path.join(
-        ssh_dir, "nrt_global_allsat_phy_l4_%s_%s.nc" % (stime, stime)
-    )
+    nrt_aviso_file_name = ssh_dir / ("nrt_global_allsat_phy_l4_%s_%s.nc" % (stime, stime))
 
-    if not os.path.exists(nrt_aviso_file_name):
+    if not nrt_aviso_file_name.exists():
         log_info("%s does not exist" % nrt_aviso_file_name)
         return None
 
-    if os.stat(nrt_aviso_file_name).st_size == 0:
+    if nrt_aviso_file_name.stat().st_size == 0:
         log_info("%s is empty" % nrt_aviso_file_name)
         return None
 
@@ -176,20 +201,25 @@ def read_aviso(
     return (lon, lat, adt, u, v, date_line)
 
 
-def fetch_aviso_nrt(stime, target_dir) -> pathlib.Path | None:
-    """Fetches near real time ssh netcdf from server and places it in the target_directory
-    stime - yyyymmdd
+def fetch_aviso_nrt(stime: str, target_dir: pathlib.Path) -> pathlib.Path | None:
+    """Fetches near real time ssh netcdf from server and places it in the target_directory.
 
+    Args:
+        stime: The day, yyyymmdd.
+        target_dir: Where to put it.
+
+    Returns:
+        The file, or None if it couldn't be fetched.
     """
+    # The site's own config.py (the Copernicus account), not in the repo
     from config import copernicus_passwd, copernicus_user
-    
+
     file_name = "nrt_global_allsat_phy_l4_%s_%s.nc" % (stime, stime)
-    local_file = "%s/%s" % (target_dir, file_name)
+    local_file = target_dir / file_name
 
-    if not os.path.exists(target_dir):
-        os.makedirs(target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
 
-    if os.path.exists(local_file):
+    if local_file.exists():
         return None
 
     try:
@@ -205,25 +235,28 @@ def fetch_aviso_nrt(stime, target_dir) -> pathlib.Path | None:
     except Exception:
         log_error(f"Failed fetching file {file_name}", "exc")
         try:
-            if os.path.exists(local_file):
-                os.unlink(local_file)
+            local_file.unlink(missing_ok=True)
             return None
         except Exception:
             log_error(f"Failed to remove {local_file}")
             return None
-    if not os.path.exists(local_file):
+    if not local_file.exists():
         # get() returns quietly when nothing matches - today's product isn't published yet
         log_warning(f"{file_name} isn't available yet - the next run will try again")
         return None
-    return pathlib.Path(local_file)
+    return local_file
 
 
 def decimate_nrt_netcdf(
     inp_file_name: pathlib.Path, out_file_name: pathlib.Path
 ) -> None:
     """Decimates a 0.125 grid spacing file to a 0.25 grid spacing file.
-    Minimal sanity check is done to the data
 
+    Minimal sanity check is done to the data.
+
+    Args:
+        inp_file_name: The 0.125 grid file.
+        out_file_name: The 0.25 grid file to make.
     """
     try:
         dsi = netCDF4.Dataset(inp_file_name, "r")
@@ -295,7 +328,13 @@ def decimate_nrt_netcdf(
     dso.close()
 
 
-def remove_older_files(data_dir, earliest_time):
+def remove_older_files(data_dir: pathlib.Path, earliest_time: float) -> None:
+    """Removes the netCDF files in a directory older than a time.
+
+    Args:
+        data_dir: The directory.
+        earliest_time: The cutoff (epoch seconds, compared with the files' mtimes).
+    """
     data_path = pathlib.Path(data_dir)
     if data_path.exists() and data_path.is_dir():
         for ff in data_path.iterdir():
@@ -310,24 +349,20 @@ def remove_older_files(data_dir, earliest_time):
         log_error(f"{data_path} does not exits or is not a directory")
 
 
-def main():
-    """Command line app for fetching ssh data
+def main() -> int:
+    """Command line app for fetching ssh data.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-
     base_opts = BaseOpts.BaseOptions(
         "Command line app for creating kml/kmz files of ssh contours",
         additional_arguments={
             "fetch_ssh": BaseOptsType.options_t(
                 True,
-                ("AvisoUtils",),
+                {"AvisoUtils"},
                 ("--fetch_ssh",),
                 bool,
                 {
@@ -337,7 +372,7 @@ def main():
             ),
             "decimate_data": BaseOptsType.options_t(
                 True,
-                ("AvisoUtils",),
+                {"AvisoUtils"},
                 ("--decimate_data",),
                 bool,
                 {
@@ -347,7 +382,7 @@ def main():
             ),
             "data_dir": BaseOptsType.options_t(
                 None,
-                ("AvisoUtils",),
+                {"AvisoUtils"},
                 ("data_dir",),
                 BaseOpts.FullPathlib,
                 {
@@ -356,7 +391,7 @@ def main():
             ),
             "start_time": BaseOptsType.options_t(
                 None,
-                ("AvisoUtils",),
+                {"AvisoUtils"},
                 ("start_time",),
                 str,
                 {
@@ -366,7 +401,7 @@ def main():
             ),
             "delete_older": BaseOptsType.options_t(
                 0.0,
-                ("AvisoUtils",),
+                {"AvisoUtils"},
                 ("--delete_older",),
                 float,
                 {
@@ -408,7 +443,7 @@ def main():
         shutil.copyfile(nc_file_name, backup_nc_file_name)
 
         decimate_nrt_netcdf(backup_nc_file_name, nc_file_name)
-        os.unlink(backup_nc_file_name)
+        backup_nc_file_name.unlink()
 
     if earliest_time:
         remove_older_files(base_opts.data_dir, earliest_time)

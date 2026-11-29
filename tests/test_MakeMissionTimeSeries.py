@@ -30,13 +30,16 @@
 import pathlib
 
 import numpy as np
+import pytest
 import testutils
 import xarray as xr
 
 import MakeMissionTimeSeries
 
 
-def test_mission_config(tmp_path, caplog):
+def test_mission_config(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     data_dir = pathlib.Path("testdata/sg249_NANOOS_Apr24")
     mission_dir = tmp_path / "mission_dir"
     allowed_msgs = [""]
@@ -75,7 +78,9 @@ def test_mission_config(tmp_path, caplog):
     assert "wlbb2fl_sig470nm" not in dsi.variables
 
 
-def test_gzip_netcdf_writes_nc_gz(tmp_path, caplog):
+def test_gzip_netcdf_writes_nc_gz(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """--gzip_netcdf writes <name>.nc.gz beside the .nc (with_suffix made it <name>.gz)."""
     mission_dir = tmp_path / "mission_dir"
     testutils.run_mission(

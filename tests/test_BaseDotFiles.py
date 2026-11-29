@@ -30,6 +30,7 @@
 import ftplib
 import logging
 import os
+import pathlib
 from typing import Literal
 from unittest.mock import MagicMock, patch
 
@@ -51,7 +52,7 @@ def mock_base_opts() -> MagicMock:
 @pytest.mark.parametrize(
     "status_code, response_text, expected_result, expected_log, log_level",
     [
-        (200, "ok", 0, "instrument_id:inst_123", "INFO"),
+        (200, "ok", 0, "instrument_id:123", "INFO"),
         (400, "Bad Request", 1, "Request to slack returned an error 400", "ERROR"),
         (404, "Not Found", 1, "Request to slack returned an error 404", "ERROR"),
         (500, "Internal Error", 1, "Request to slack returned an error 500", "ERROR"),
@@ -80,7 +81,7 @@ def test_post_slack_status_codes(
     with patch("requests.post", return_value=mock_response), caplog.at_level(log_level):
         result: Literal[0, 1] = BaseDotFiles.post_slack(
             base_opts=mock_base_opts,
-            instrument_id="inst_123",
+            instrument_id=123,
             slack_hook_url="https://slack.com",
             subject_line="Alert",
             message_body="System update"
@@ -101,7 +102,7 @@ def test_post_slack_network_exception(
     with patch("requests.post", side_effect=requests.exceptions.ConnectionError("Timeout")), caplog.at_level("ERROR"):
         result: Literal[0, 1] = BaseDotFiles.post_slack(
             base_opts=mock_base_opts,
-            instrument_id="inst_123",
+            instrument_id=123,
             slack_hook_url="https://slack.com",
             subject_line="Alert",
             message_body="Network dropping"
@@ -116,7 +117,7 @@ def test_post_slack_network_exception(
 
 
 @pytest.fixture
-def ftp_base_opts(tmp_path) -> MagicMock:
+def ftp_base_opts(tmp_path: pathlib.Path) -> MagicMock:
     """Fixture with a real mission_dir containing a file to send.
 
     The "file_test.eng" ftp/sftp tag matches this file via a filesystem
@@ -217,13 +218,13 @@ def test_process_ftp_line_ftps_prot_p_failure_continues(
 
 
 @pytest.fixture
-def known_hosts_file(tmp_path) -> os.PathLike[str]:
+def known_hosts_file(tmp_path: pathlib.Path) -> os.PathLike[str]:
     f = tmp_path / "known_hosts"
     f.write_text("")
     return f
 
 
-def test_process_sftp_line_success(ftp_base_opts: MagicMock, known_hosts_file) -> None:
+def test_process_sftp_line_success(ftp_base_opts: MagicMock, known_hosts_file: os.PathLike[str]) -> None:
     mock_sftp = MagicMock()
     mock_client = MagicMock()
     mock_client.open_sftp.return_value = mock_sftp
@@ -236,7 +237,7 @@ def test_process_sftp_line_success(ftp_base_opts: MagicMock, known_hosts_file) -
         )
 
     assert result == 0
-    mock_client.load_host_keys.assert_called_once_with(str(known_hosts_file))
+    mock_client.load_host_keys.assert_called_once_with(known_hosts_file)
     mock_client.connect.assert_called_once_with(
         "host.example.com",
         port=22,
@@ -246,7 +247,7 @@ def test_process_sftp_line_success(ftp_base_opts: MagicMock, known_hosts_file) -
     )
     mock_sftp.put.assert_called_once_with(
         ftp_base_opts.mission_dir / "test.eng",
-        os.path.join("remote/dir", "test.eng"),
+        "remote/dir/test.eng",
     )
     mock_client.close.assert_called_once()
 
@@ -260,7 +261,7 @@ def test_process_sftp_line_incomplete_spec(ftp_base_opts: MagicMock) -> None:
 
 
 def test_process_sftp_line_connect_failure(
-    caplog: LogCaptureFixture, ftp_base_opts: MagicMock, known_hosts_file
+    caplog: LogCaptureFixture, ftp_base_opts: MagicMock, known_hosts_file: os.PathLike[str]
 ) -> None:
     mock_client = MagicMock()
     mock_client.connect.side_effect = Exception("connection refused")
@@ -280,7 +281,7 @@ def test_process_sftp_line_connect_failure(
 
 
 def test_process_ftp_dispatch_selects_line_processor_and_type(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """process_ftp() must route .ftp/.sftp/.ftps to the right handler, with .ftps using use_ftps=True."""
     base_opts = MagicMock()
@@ -293,25 +294,25 @@ def test_process_ftp_dispatch_selects_line_processor_and_type(
     calls = []
 
     def fake_ftp_line(
-        base_opts,
-        processed_file_names,
-        mission_timeseries_name,
-        mission_profile_name,
-        ftp_line,
-        known_ftp_tags,
-        use_ftps=False,
-    ):
+        base_opts: MagicMock,
+        processed_file_names: list[pathlib.Path],
+        mission_timeseries_name: pathlib.Path | None,
+        mission_profile_name: pathlib.Path | None,
+        ftp_line: str,
+        known_ftp_tags: list[str],
+        use_ftps: bool = False,
+    ) -> int:
         calls.append(("ftp", ftp_line.strip(), use_ftps))
         return 0
 
     def fake_sftp_line(
-        base_opts,
-        processed_file_names,
-        mission_timeseries_name,
-        mission_profile_name,
-        sftp_line,
-        known_ftp_tags,
-    ):
+        base_opts: MagicMock,
+        processed_file_names: list[pathlib.Path],
+        mission_timeseries_name: pathlib.Path | None,
+        mission_profile_name: pathlib.Path | None,
+        sftp_line: str,
+        known_ftp_tags: list[str],
+    ) -> int:
         calls.append(("sftp", sftp_line.strip()))
         return 0
 
@@ -384,7 +385,7 @@ def test_redact_sftp_line(line: str, expected: str) -> None:
 
 @pytest.mark.parametrize("ftp_type", [".ftp", ".ftps", ".sftp"])
 def test_process_ftp_never_logs_password(
-    caplog: LogCaptureFixture, tmp_path, ftp_type: str
+    caplog: LogCaptureFixture, tmp_path: pathlib.Path, ftp_type: str
 ) -> None:
     """No log line may carry the password, including the per-line failure traceback.
 
@@ -485,7 +486,7 @@ def test_post_slack_never_logs_hook_token(
     with patch("requests.post", **post_kwargs), caplog.at_level("DEBUG"):
         BaseDotFiles.post_slack(
             base_opts=mock_base_opts,
-            instrument_id="inst_123",
+            instrument_id=123,
             slack_hook_url="https://hooks.slack.com/services/T000/B000/SECRETTOKEN",
             subject_line="Alert",
             message_body="body",
@@ -625,7 +626,7 @@ def test_convert_pagers_to_yml() -> None:
     assert warnings == ["line 5: unknown tag 'bogus' - skipped", "line 7: no address or no tags - skipped"]
 
 
-def test_pagers_to_yml_round_trip_validates(tmp_path) -> None:
+def test_pagers_to_yml_round_trip_validates(tmp_path: pathlib.Path) -> None:
     import BaseCtrlFiles
 
     src = tmp_path / ".pagers"
@@ -634,11 +635,11 @@ def test_pagers_to_yml_round_trip_validates(tmp_path) -> None:
     assert BaseDotFiles.main(["pagers_to_yml", "--pagers_file", str(src), "--pagers_yml_out", str(out)]) == 0
     assert out.read_text().startswith(f"# pagers.yml converted from {src}")
     contents, errors, warnings = BaseCtrlFiles.check_pagers_file(out)
-    assert not errors and not warnings
+    assert contents is not None and not errors and not warnings
     assert sorted(contents) == sorted(BaseDotFiles.convert_pagers_to_yml(_DOT_PAGERS.splitlines())[0])
 
 
-def test_pagers_to_yml_never_overwrites(tmp_path) -> None:
+def test_pagers_to_yml_never_overwrites(tmp_path: pathlib.Path) -> None:
     src = tmp_path / ".pagers"
     src.write_text(_DOT_PAGERS)
     out = tmp_path / "pagers.yml"
@@ -647,11 +648,11 @@ def test_pagers_to_yml_never_overwrites(tmp_path) -> None:
     assert out.read_text() == "keep me\n"
 
 
-def test_pagers_to_yml_needs_a_source(tmp_path) -> None:
+def test_pagers_to_yml_needs_a_source(tmp_path: pathlib.Path) -> None:
     assert BaseDotFiles.main(["pagers_to_yml", "--pagers_file", str(tmp_path / "missing")]) == 1
 
 
-def _urls_opts(tmp_path, lines: str) -> MagicMock:
+def _urls_opts(tmp_path: pathlib.Path, lines: str) -> MagicMock:
     """base_opts whose mission .urls holds `lines` (no etc/group .urls)."""
     mission = tmp_path / "mission"
     mission.mkdir()
@@ -671,7 +672,7 @@ def _urls_opts(tmp_path, lines: str) -> MagicMock:
         requests.exceptions.ConnectionError("connection refused"),
     ],
 )
-def test_process_urls_post_error_is_one_line(tmp_path, caplog: LogCaptureFixture, exception) -> None:
+def test_process_urls_post_error_is_one_line(tmp_path: pathlib.Path, caplog: LogCaptureFixture, exception: Exception) -> None:
     """A .urls POST that times out or can't connect is one error line, URL redacted, no traceback."""
     opts = _urls_opts(tmp_path, "5 https://vis.example.org/sg/notify?secret=abc\n")
     with patch.object(BaseDotFiles.requests, "post", side_effect=exception), caplog.at_level(logging.INFO):
@@ -686,7 +687,7 @@ def test_process_urls_post_error_is_one_line(tmp_path, caplog: LogCaptureFixture
 
 
 @pytest.mark.parametrize("line", ["https://vis.example.org/sg/notify", "five https://vis.example.org/sg/notify"])
-def test_process_urls_bad_line_skipped(tmp_path, caplog: LogCaptureFixture, line: str) -> None:
+def test_process_urls_bad_line_skipped(tmp_path: pathlib.Path, caplog: LogCaptureFixture, line: str) -> None:
     """A malformed .urls line is reported and skipped; the next line is still posted."""
     opts = _urls_opts(tmp_path, f"{line}\n5 https://vis.example.org/ok\n")
     post = MagicMock(return_value=MagicMock(text="ok"))
@@ -699,7 +700,7 @@ def test_process_urls_bad_line_skipped(tmp_path, caplog: LogCaptureFixture, line
 
 
 def test_process_mailer_fnmatch_matches_paths(
-    tmp_path, caplog: LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, caplog: LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A .mailer fnmatch_ tag matches the processed files, which are Paths (was Path.lower() - AttributeError)."""
     monkeypatch.setattr(BaseLog.BaseLogger, "log_level", logging.INFO)
@@ -717,12 +718,41 @@ def test_process_mailer_fnmatch_matches_paths(
 
 
 @pytest.mark.parametrize(
+    ("tag", "expected"),
+    [
+        ("nc", ["p2830042.nc", "p2830042.nc.gz"]),
+        ("eng", ["p2830042.eng"]),
+        ("mission_ts", ["sg283_ts.nc"]),
+        ("mission_pro", ["sg283_pro.nc"]),
+    ],
+)
+def test_process_ftp_tags_matches_paths(tmp_path: pathlib.Path, tag: str, expected: list[str]) -> None:
+    """The processed files are Paths: extension tags, "nc" (incl. compressed .nc) and the mission files."""
+    ts, pro = tmp_path / "sg283_ts.nc", tmp_path / "sg283_pro.nc"
+    processed = [tmp_path / n for n in ("p2830042.nc", "p2830042.nc.gz", "p2830042.eng", "p2830042.log")]
+    opts = MagicMock(mission_dir=tmp_path)
+    sent = BaseDotFiles.process_ftp_tags(opts, [*processed, ts, pro], ts, pro, [tag], [tag], "line")
+    assert sent == [tmp_path / n for n in expected]
+
+
+def test_process_urls_cert_file_is_a_str(tmp_path: pathlib.Path) -> None:
+    """The optional cert file goes to requests as an expanded str - requests ignores a Path for verify."""
+    opts = _urls_opts(tmp_path, "5 https://vis.example.org/ok ~/certs/vis.pem\n")
+    post = MagicMock(return_value=MagicMock(text="ok"))
+    with patch.object(BaseDotFiles.requests, "post", post):
+        BaseDotFiles.process_urls(opts, 1, 283, 42)
+    verify = post.call_args.kwargs["verify"]
+    assert isinstance(verify, str)
+    assert verify == str(pathlib.Path("~/certs/vis.pem").expanduser())
+
+
+@pytest.mark.parametrize(
     "tag, name, attached",
     [("eng", "p2830042.eng", "p2830042.eng.gz"), ("fnmatch_*.gz", "p2830042.tar.gz", "p2830042.tar.gz")],
     ids=["compressed-here", "already-gz"],
 )
 def test_process_mailer_gzip_attaches(
-    tmp_path, caplog: LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tag: str, name: str, attached: str
+    tmp_path: pathlib.Path, caplog: LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, tag: str, name: str, attached: str
 ) -> None:
     """A gzip .mailer line attaches the .gz (was Path + ".gz" - TypeError, attachment dropped; an
     already-.gz file never set the name to send)."""
@@ -761,7 +791,7 @@ def test_printable_text(text: str, expected: str) -> None:
 
 def test_post_slack_strips_control_characters(mock_base_opts: MagicMock) -> None:
     with patch("requests.post", return_value=MagicMock(status_code=200)) as post:
-        BaseDotFiles.post_slack(mock_base_opts, "238", "https://hooks.example.com/x", "Subject\x00", TAR_HEADER_BODY)
+        BaseDotFiles.post_slack(mock_base_opts, 238, "https://hooks.example.com/x", "Subject\x00", TAR_HEADER_BODY)
     data = post.call_args.kwargs["data"]
     assert "\\u0000" not in data and "\x00" not in data and "\\ufffd" in data
 

@@ -38,7 +38,7 @@ import pytest
 import Base  # noqa: F401 - normal import order
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "ssh"))
-import AvisoUtils  # noqa: E402
+import AvisoUtils  # noqa: E402  # ty: ignore[import-not-found]
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +52,7 @@ def test_not_published_yet(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     FileNotFoundError in main's copy (seaglider.pub and iopbase3, 2026-10-16)."""
     monkeypatch.setattr(AvisoUtils.copernicusmarine, "get", lambda **kwargs: None)
     with caplog.at_level(logging.WARNING):
-        assert AvisoUtils.fetch_aviso_nrt("20261016", str(tmp_path)) is None
+        assert AvisoUtils.fetch_aviso_nrt("20261016", tmp_path) is None
     assert "nrt_global_allsat_phy_l4_20261016_20261016.nc isn't available yet" in caplog.text
 
 
@@ -63,9 +63,9 @@ def test_fetched(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Non
         (pathlib.Path(str(kwargs["output_directory"])) / name).write_bytes(b"")
 
     monkeypatch.setattr(AvisoUtils.copernicusmarine, "get", get)
-    assert AvisoUtils.fetch_aviso_nrt("20261015", str(tmp_path)) == tmp_path / name
+    assert AvisoUtils.fetch_aviso_nrt("20261015", tmp_path) == tmp_path / name
     # Already there: nothing to do
-    assert AvisoUtils.fetch_aviso_nrt("20261015", str(tmp_path)) is None
+    assert AvisoUtils.fetch_aviso_nrt("20261015", tmp_path) is None
 
 
 def test_fetch_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
@@ -74,5 +74,5 @@ def test_fetch_fails(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ca
 
     monkeypatch.setattr(AvisoUtils.copernicusmarine, "get", get)
     with caplog.at_level(logging.ERROR):
-        assert AvisoUtils.fetch_aviso_nrt("20261016", str(tmp_path)) is None
+        assert AvisoUtils.fetch_aviso_nrt("20261016", tmp_path) is None
     assert "Failed fetching file" in caplog.text

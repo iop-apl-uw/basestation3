@@ -28,8 +28,11 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Command line driver for the flight model (FlightModel.py)."""
+
 import cProfile
 import os
+import pathlib
 import pdb
 import pstats
 import sys
@@ -50,22 +53,28 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
         pdb.post_mortem(traceb)
 
 
-def main(cmdline_args: list[str] = sys.argv[1:]):
-    """Command line driver for updateing flight model data
+def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
+    """Command line driver for updating flight model data.
+
+    With a dive spec, generates those dives' DAC plots; with --replot,
+    regenerates the plots from the flight database; otherwise runs the
+    flight model over the mission.
 
     Note:
         sg_calib_constants must be in the same directory as the file(s) being processed
 
+    Args:
+        cmdline_args: The command line arguments.
+
     Returns:
-        0 - success
-        1 - failure
+        0 for success, 1 for failure.
     """
     # global mission_directory
     base_opts = BaseOpts.BaseOptions(
@@ -103,7 +112,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

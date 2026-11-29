@@ -28,8 +28,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""CalibConstCheck.py: validates a sg_calib_constants.m file against the known
-calibration constant registry, applying static range checks and specialized
+"""CalibConstCheck.py: validates a sg_calib_constants.m file.
+
+Checks it against the known calibration constant registry, applying static range checks and specialized
 cross-checks (e.g. mass, Seabird CT coefficients) against a selftest capture
 or per-dive log file.
 """
@@ -448,8 +449,8 @@ def known_calib_vars(
 
     Args:
         nc_var_metadata: Optional override of BaseNetCDF.nc_var_metadata, for
-          testing or a caller-supplied fully-initialized registry. Defaults to
-          BaseNetCDF.nc_var_metadata as currently populated in this process.
+            testing or a caller-supplied fully-initialized registry. Defaults to
+            BaseNetCDF.nc_var_metadata as currently populated in this process.
 
     Returns:
         Mapping of calib_consts key name (without the "sg_cal_" prefix) to
@@ -514,9 +515,7 @@ def raw_calib_keys(calib_filename: pathlib.Path) -> set[str]:
     Returns:
         Set of key names (dots replaced with underscores), matching the keys
         that would appear in the dict returned by getSGCalibrationConstants.
-
-    Raises:
-        FileNotFoundError: If calib_filename does not exist.
+        A missing calib_filename raises FileNotFoundError (from open).
     """
     keys: set[str] = set()
     with calib_filename.open("r") as calib_file:
@@ -879,21 +878,21 @@ class CTDEvidence(TypedDict):
 
     Attributes:
         sbe_present: Whether the capture shows a Seabird-family CT (unpumped,
-          gun-mount, GPCTD, or SAILCT) is installed.
+            gun-mount, GPCTD, or SAILCT) is installed.
         legato_present: Whether the capture shows an RBR Legato is installed.
         legato_via_scicon: Whether the "checking ct legatoPoll*" live SciCon
-          self-test line itself matched (a subset of legato_present - the
-          weaker standalone HLEGATO signal alone doesn't set this). True only
-          when the mount is structurally provable to be SciCon (see
-          detect_ctd_type).
+            self-test line itself matched (a subset of legato_present - the
+            weaker standalone HLEGATO signal alone doesn't set this). True only
+            when the mount is structurally provable to be SciCon (see
+            detect_ctd_type).
         legato_via_logdev: Whether the "Logger sensor in logger slot N is
-          RBR" live hardware-enumeration line matched (a subset of
-          legato_present) - True only when the mount is structurally
-          provable to be a dedicated RBR logger board (logdev), as opposed
-          to SciCon-attached (see detect_ctd_type).
+            RBR" live hardware-enumeration line matched (a subset of
+            legato_present) - True only when the mount is structurally
+            provable to be a dedicated RBR logger board (logdev), as opposed
+            to SciCon-attached (see detect_ctd_type).
         legato_reported_sealevel: The glider-reported Legato sealevel
-          pressure reading, if a HLEGATO,N,pressure: line was found in the
-          capture; None otherwise.
+            pressure reading, if a HLEGATO,N,pressure: line was found in the
+            capture; None otherwise.
     """
 
     sbe_present: bool
@@ -977,7 +976,7 @@ def detect_ctd_type(
     Args:
         calib_consts: Parsed sg_calib_constants.m dict.
         evidence: Capture-file hardware-presence evidence, from
-          _scan_capture_for_ctd_evidence.
+            _scan_capture_for_ctd_evidence.
 
     Returns:
         A "detected_ctd_type" Finding: "crit" if the capture evidence
@@ -1104,7 +1103,7 @@ def check_seabird_coefficents(
     Args:
         calib_consts: Parsed sg_calib_constants.m dict.
         capture_file: Path to a selftest .cap (or fallback .log) file, or
-          None if unavailable.
+            None if unavailable.
 
     Returns:
         One Finding per Seabird coefficient present in calib_consts.
@@ -1178,7 +1177,7 @@ def check_mass_against_capture(
     Args:
         calib_consts: Parsed sg_calib_constants.m dict.
         capture_file: Path to a selftest .cap (or fallback .log) file, or
-          None if unavailable.
+            None if unavailable.
 
     Returns:
         A single-element list with the mass Finding, or an empty list if
@@ -1242,7 +1241,7 @@ def check_legato_sealevel(
     Args:
         calib_consts: Parsed sg_calib_constants.m dict.
         capture_file: Path to a selftest .cap (or fallback .log) file, or
-          None if unavailable.
+            None if unavailable.
 
     Returns:
         A single-element list with the legato_sealevel Finding, or an empty
@@ -1327,10 +1326,10 @@ def check_calib_constants(
     Args:
         calib_filename: Path to sg_calib_constants.m.
         capture_file: Optional selftest .cap (or per-dive .log) file for
-          specialized cross-checks (mass, Seabird CT coefficients,
-          legato_sealevel) and CTD-type detection.
+            specialized cross-checks (mass, Seabird CT coefficients,
+            legato_sealevel) and CTD-type detection.
         nc_var_metadata: Optional pre-built registry override; see
-          known_calib_vars.
+            known_calib_vars.
 
     Returns:
         A leading "detected_ctd_type" Finding (see detect_ctd_type); a
@@ -1500,7 +1499,7 @@ def render_findings_table(
     Args:
         findings: The list returned by check_calib_constants.
         pcolors: Status-to-background-color mapping (e.g. {"crit": "red",
-          "warn": "yellow", "sers": "orange"}), as used by SelftestHTML.py.
+            "warn": "yellow", "sers": "orange"}), as used by SelftestHTML.py.
         rcolors: Alternating row background colors.
     """
     any_non_ok = any(f["status"] != "ok" for f in findings)
@@ -1601,7 +1600,7 @@ def dump(calib_filename: pathlib.Path, capture_file: pathlib.Path | None) -> Non
     Args:
         calib_filename: Path to sg_calib_constants.m.
         capture_file: Optional selftest .cap (or per-dive .log) file for
-          specialized cross-checks.
+            specialized cross-checks.
     """
     log_info(f"Calibration constants validated from: {calib_filename}")
 
@@ -1628,9 +1627,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 for success, 1 for failure.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Test entry for sg_calib_constants.m validation",

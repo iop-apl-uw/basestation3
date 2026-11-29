@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots a WKB-stretched CTD sampling schedule from a trailing window of dives"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots a WKB-stretched CTD sampling schedule from a trailing window of dives."""
 
 import argparse
 import json
@@ -113,8 +110,9 @@ _FIGURE_HEIGHT = 800 - 80 + _CONFIG_TEXT_MARGIN_B
 
 
 def _two_column_display(text: str) -> str:
-    """Reformats a `ct = { ... }` block into two side-by-side columns for
-    display, splitting the depth,interval lines as evenly as possible.
+    r"""Reformats a `ct = { ... }` block into two side-by-side columns for display.
+
+    The depth,interval lines are split as evenly as possible.
 
     Purely a display transform - the raw single-column text (what the
     "Copy schedule" button copies) is unaffected, since callers keep their
@@ -124,7 +122,7 @@ def _two_column_display(text: str) -> str:
     below the legend/help-link area.
 
     Args:
-        text: A `ct = {\\n depth,interval\\n ...\\n}` block, optionally
+        text: A `ct = {\n depth,interval\n ...\n}` block, optionally
             preceded by one or more WkbConfigText.comment_line lines.
 
     Returns:
@@ -202,8 +200,9 @@ def _add_config_annotations(
     base_opts: BaseOpts.BaseOptions,
     result: ctd_sampling.wkb.WkbResult,
 ) -> str:
-    """Adds per-option proposed-config and current-config text annotations,
-    swapped in by the existing All/Current/Option-N toggle buttons.
+    """Adds per-option proposed-config and current-config text annotations.
+
+    They are swapped in by the existing All/Current/Option-N toggle buttons.
 
     Args:
         fig: The schedule figure returned by
@@ -425,7 +424,17 @@ def plot_wkb_schedule(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots a WKB-stretched CTD sampling schedule from the trailing dive window"""
+    """Plots a WKB-stretched CTD sampling schedule from the trailing dive window.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots or not base_opts.enable_wkb_schedule:
         return ([], [])
 

@@ -28,15 +28,13 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-MoveData.py: Move all raw data and processed files from the dive directory
-    (e.g., ~sgXXX) to the target directory, which the script creates (nested
-    if necessary).
+"""MoveData.py: Move all raw data and processed files from the dive directory to a target directory.
+
+The dive directory is e.g. ~sgXXX; the script creates the target directory
+(nested if necessary).
 """
 
 import contextlib
-import glob
-import os
 import pathlib
 import pdb
 import shutil
@@ -62,7 +60,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -70,13 +68,21 @@ def DEBUG_PDB_F() -> None:
 
 
 def moveFiles(
-    file_re_str: str, src: pathlib.Path, dest: pathlib.Path, copy=False
+    file_re_str: str, src: pathlib.Path, dest: pathlib.Path, copy: bool = False
 ) -> int:
-    """
-    Moves (or copies) all local files matching file_re_str to dest directory.
+    """Moves (or copies) all local files matching file_re_str to dest directory.
 
     Assumes dest directory already exists.
     Logs info and error messages.
+
+    Args:
+        file_re_str: The glob pattern.
+        src: The directory to look in.
+        dest: The directory to move them to.
+        copy: Copy rather than move.
+
+    Returns:
+        0 for success, 1 if any file failed.
     """
     ret_val = 0
     if copy:
@@ -107,13 +113,21 @@ def moveFiles(
     return ret_val
 
 
-def moveFileList(files, target_dir, copy=False):
-    """
-    Moves (or copies) all files listed to dest directory.
+def moveFileList(files: list[str], target_dir: pathlib.Path, copy: bool = False) -> int:
+    """Moves (or copies) all files listed to dest directory.
+
     Caller should get file list from Base.FileCollector.get_dive_files(dive).
 
     Assumes dest directory already exists.
     Logs info and error messages.
+
+    Args:
+        files: The files.
+        target_dir: The directory to move them to.
+        copy: Copy rather than move.
+
+    Returns:
+        0 for success, 1 if any file failed.
     """
     ret_val = 0
     if copy:
@@ -127,10 +141,11 @@ def moveFileList(files, target_dir, copy=False):
 
     log_debug("%s %s" % (op_gerund, str(files)))
     for file in files:
-        if os.path.isfile(file):
+        file_path = pathlib.Path(file)
+        if file_path.is_file():
             try:
-                op(file, target_dir)
-                log_info("    %s %s" % (op_past, os.path.basename(file)))
+                op(file_path, target_dir)
+                log_info("    %s %s" % (op_past, file_path.name))
             except Exception:
                 log_error("%s %s failed" % (op_gerund, str(file)))
                 ret_val = 1
@@ -138,15 +153,14 @@ def moveFileList(files, target_dir, copy=False):
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Prepares a home directory for a new deployment by moving mission files to a new location
+    """Prepares a home directory for a new deployment by moving mission files to a new location.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
         0 for success
         1 for failure
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
-
     """
     # Get options
     base_opts = BaseOpts.BaseOptions(
@@ -362,13 +376,10 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     # Look for sub-directories created by loggers and move those
     for logger_prefix in FileMgr.logger_prefixes:
-        g = "%s/%s[0-9][0-9][0-9][0-9][abcd]" % (base_opts.mission_dir, logger_prefix)
-        for d in glob.glob(g):
-            _, tmp = os.path.split(d)
-            t = os.path.join(base_opts.target_dir, tmp)
-            if os.path.isdir(d):
+        for d in base_opts.mission_dir.glob(f"{logger_prefix}[0-9][0-9][0-9][0-9][abcd]"):
+            if d.is_dir():
                 try:
-                    shutil.move(d, t)
+                    shutil.move(d, base_opts.target_dir / d.name)
                     log_info("Moved %s" % d)
                 except Exception:
                     log_error("Moving %s failed (%s)" % (d, traceback.format_exc()))
@@ -387,9 +398,9 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         "outbox_modem",
         "inbox_modem",
     ):
-        mnt_dir = os.path.join(base_opts.mission_dir, mnt)
-        mnt_tgt_dir = os.path.join(base_opts.target_dir, mnt)
-        if os.path.exists(mnt_dir):
+        mnt_dir = base_opts.mission_dir / mnt
+        mnt_tgt_dir = base_opts.target_dir / mnt
+        if mnt_dir.exists():
             try:
                 shutil.move(mnt_dir, mnt_tgt_dir)
                 log_info("Moved %s" % mnt_dir)

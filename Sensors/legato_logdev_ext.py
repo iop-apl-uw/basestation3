@@ -23,15 +23,19 @@
 ##
 
 
-"""
-RBR Legato logdev basestation sensor extension
-"""
+"""RBR Legato logdev basestation sensor extension."""
 import enum
+import pathlib
 import struct
+import typing
 
 import BaseNetCDF
 import Utils
 from BaseLog import log_error, log_warning
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import FileMgr
 
 # channel			flag
 # -----------------------------------
@@ -47,8 +51,9 @@ from BaseLog import log_error, log_warning
 
 # pylint: disable=invalid-name
 class legato_bits(enum.IntEnum):
-    """Bitfields defining what is in the payload
-    Time is implicitly column 0
+    """Bitfields defining what is in the payload.
+
+    Time is implicitly column 0.
     """
 
     conduc = 0x1
@@ -64,13 +69,16 @@ class legato_bits(enum.IntEnum):
 legato_default_config = legato_bits.conduc + legato_bits.temp + legato_bits.pressure
 
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_loggers
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
     """
     # log_info("in rbr init_logger")
     if init_dict is None:
@@ -266,20 +274,22 @@ def init_logger(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def process_data_files(
-    base_opts,
-    module_name,
-    calib_consts,
-    fc,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes other files
-    Input:
-        base_opts - options object
-        calib_conts - calibration consts dict
-        fc - file code object for file being processed
-        processed_logger_eng_files - list of eng files to add to
-        processed_logger_other_files - list of other processed files to add to
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    calib_consts: dict,
+    fc: FileMgr.FileCode,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes the logger's uploaded data files.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        calib_consts: The calibration constants.
+        fc: The file code of the logger file.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
@@ -305,8 +315,8 @@ def process_data_files(
                 f"Legato config {legato_config} too large - use {legato_default_config}"
             )
 
-        datfile = open(fc.full_filename(), "rb")
-        engfile = open(fc.mk_base_engfile_name(), "w")
+        datfile = pathlib.Path(fc.full_filename()).open("rb")
+        engfile = fc.mk_base_engfile_name().open("w")
 
         engfile.write("%columns: legato.time")
         for ii in legato_bits:
@@ -346,9 +356,22 @@ def process_data_files(
 
 
 # pytlint: disable=unused-argument
-def eng_file_reader(eng_files, nc_info_d, calib_consts):
-    """Reads the eng files"""
+def eng_file_reader(
+    eng_files: list[dict],
+    nc_info_d: dict,
+    calib_consts: dict,
+) -> tuple[list, dict]:
+    """Reads the eng files.
 
+    Args:
+        eng_files: The eng files of one class (dicts with file_name, cast, ...).
+        nc_info_d: The netCDF dimension info.
+        calib_consts: The calibration constants.
+
+    Returns:
+        (list of (variable, data) tuples, {}); ([], {}) for more than one file (down and up stitching
+        isn't supported).
+    """
     if len(eng_files) > 1:
         log_error("Does not support down and up profile stiching")
         return ([], {})

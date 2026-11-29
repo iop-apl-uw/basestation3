@@ -27,13 +27,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-BaseDotFiles.py: Processing for various configuration files that reside in the glider
-home directory (or other locations)
+"""Processing for the dot files (.urls, .pagers, .ftp, .mailer, .extensions...) in the glider home directory.
 
+Also in other locations - the basestation and group etc directories.
 """
-
-from __future__ import annotations
 
 import configparser
 import fnmatch
@@ -51,14 +48,16 @@ import tempfile
 import time
 import traceback
 import warnings
+from collections.abc import Callable, Sequence
 from email import encoders
-from email.mime.multipart import MIMEBase, MIMEMultipart
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
 from email.mime.nonmultipart import MIMENonMultipart
 from email.mime.text import MIMEText
-from email.utils import COMMASPACE, formatdate
+from email.utils import formatdate
 from ftplib import FTP, FTP_TLS
 from ftplib import all_errors as ftp_errors
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TextIO
 from urllib.parse import urlencode, urlsplit
 
 import requests
@@ -99,7 +98,7 @@ mail_server = "localhost"
 
 def post_slack(
     base_opts: BaseOpts.BaseOptions,
-    instrument_id: str,
+    instrument_id: int,
     slack_hook_url: str,
     subject_line: str,
     message_body: str,
@@ -176,29 +175,33 @@ pagers_ext = {
 
 
 def send_email_text(
-    base_opts,
-    from_email_addr,
-    to_email_addr,
-    from_line,
-    subject_line,
-    message_body,
-    smtp_server=None,
-    smtp_account=None,
-    smtp_password=None,
-    html_format=False,
-):
-    """Sends out email
+    base_opts: BaseOpts.BaseOptions,
+    from_email_addr: str,
+    to_email_addr: str | list[str],
+    from_line: str,
+    subject_line: str,
+    message_body: str,
+    smtp_server: str | None = None,
+    smtp_account: str | None = None,
+    smtp_password: str | None = None,
+    html_format: bool = False,
+) -> int:
+    """Sends out email.
 
-    Input
-        from_email_addr - string for the email address (one address only)
-        to_email_addr - string for a single email address or a list of strings for multiple addresses
-        from_line - a pretty string typically with from_email_addr embedded in <>
-        subject_line - subject line for message
-        message_body - contents of message
-        smtp_server, smtp_account, smtp_password - optional info for using an alternate smtp host as email forwarding server
-    Returns
-        0 - success
-        1 - failure
+    Args:
+        base_opts: Options object.
+        from_email_addr: The address it's from (one address only).
+        to_email_addr: One address, or a list of them.
+        from_line: A pretty string, typically with from_email_addr embedded in <>.
+        subject_line: Subject line for the message.
+        message_body: Contents of the message.
+        smtp_server: An alternate smtp host to forward through (required on macOS).
+        smtp_account: Its account.
+        smtp_password: Its password.
+        html_format: Send html as well as plain text.
+
+    Returns:
+        0 - success; 1 - failure.
     """
     subject_line, message_body = printable_text(subject_line), printable_text(message_body)
     if html_format:
@@ -277,11 +280,26 @@ def send_email_text(
         return 0
 
 
-def process_urls(base_opts, pass_num_or_gps, instrument_id, dive_num, payload=None):
-    """Process the master and local urls file - supplying different arguments for the first and second pass"""
+def process_urls(
+    base_opts: BaseOpts.BaseOptions,
+    pass_num_or_gps: int | str,
+    instrument_id: int | None,
+    dive_num: int | None,
+    payload: dict | None = None,
+) -> None:
+    """Process the master and local urls file - supplying different arguments for the first and second pass.
+
+    Args:
+        base_opts: Options object.
+        pass_num_or_gps: 1 (per-dive files) or 2 (all files); else a "status..." string or
+            a GPS string, which is sent instead.
+        instrument_id: The glider's id (no notification if None).
+        dive_num: The dive (no notification if None).
+        payload: JSON to post with each notification.
+    """
     # Process urls
 
-    def process_one_urls(urls_file):
+    def process_one_urls(urls_file: TextIO) -> None:
         if dive_num is None:
             log_error("dive_num is not an integer - skipping .urls file processing")
         elif instrument_id is None:
@@ -312,7 +330,8 @@ def process_urls(base_opts, pass_num_or_gps, instrument_id, dive_num, payload=No
                         continue
                     cert_file = True
                     if len(urls_elts) > 2:
-                        cert_file = os.path.expanduser(urls_elts[2])
+                        # requests only takes a str as a CA bundle path (anything else is ignored)
+                        cert_file = str(pathlib.Path(urls_elts[2]).expanduser())
                     if isinstance(pass_num_or_gps, int) and pass_num_or_gps == 1:
                         url_line = "%s?instrument_name=SG%03d&dive=%d&files=perdive" % (
                             urls_elts[1],
@@ -379,32 +398,38 @@ def process_urls(base_opts, pass_num_or_gps, instrument_id, dive_num, payload=No
     ):
         if urls_file_name is None:
             continue
-        if not os.path.exists(urls_file_name):
+        if not urls_file_name.exists():
             log_info(
                 f"No .urls file {urls_file_name} found - skipping pass {pass_num_or_gps}"
             )
             continue
         try:
-            with open(urls_file_name, "r") as urls_file:
+            with urls_file_name.open() as urls_file:
                 process_one_urls(urls_file)
         except Exception:
             log_error(f"Could not process {urls_file_name} - no urls notified", "exc")
 
 
 def send_email(
-    base_opts, instrument_id, email_addr, subject_line, message_body, html_format=False
-):
-    """Sends out email from glider
+    base_opts: BaseOpts.BaseOptions,
+    instrument_id: int,
+    email_addr: str,
+    subject_line: str,
+    message_body: str,
+    html_format: bool = False,
+) -> int:
+    """Sends out email from glider.
 
-    Input
-        instrument_id - id of glider
-        email_addr - string for the email address (one address only)
-        subject_line - subject line for message
-        message_body - contents of message
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        email_addr: The address to send to (one address only).
+        subject_line: Subject line for the message.
+        message_body: Contents of the message.
+        html_format: Send html as well as plain text.
 
-    Returns
-        0 - success
-        1 - failure
+    Returns:
+        0 - success; 1 - failure.
     """
     if base_opts.domain_name:
         email_send_from = "sg%03d@%s" % (instrument_id, base_opts.domain_name)
@@ -437,7 +462,7 @@ def _pagers_user_name(address: str, taken: dict[str, str]) -> str:
     return name
 
 
-def convert_pagers_to_yml(lines: list[str]) -> tuple[dict, list[str]]:
+def convert_pagers_to_yml(lines: Sequence[str]) -> tuple[dict, list[str]]:
     """Converts .pagers lines to the equivalent pagers.yml contents.
 
     Follows process_pagers' parsing: "address,[html|slack,]tag[,tag...]", tags optionally
@@ -451,9 +476,6 @@ def convert_pagers_to_yml(lines: list[str]) -> tuple[dict, list[str]]:
     Returns:
         (pagers_yml, warnings): the pagers.yml contents (users, then subscriptions), and one
         message per line or tag that couldn't be converted.
-
-    Raises:
-        None.
     """
     users: dict[str, dict] = {}
     subscriptions: dict[str, list[str]] = {}
@@ -521,20 +543,33 @@ def convert_pagers_to_yml(lines: list[str]) -> tuple[dict, list[str]]:
 
 
 def process_pagers(
-    base_opts,
-    instrument_id,
-    tags_to_process,
-    comm_log=None,
-    session=None,
-    pagers_convert_msg=None,
-    processed_files_message=None,
-    msg_prefix=None,
-    crit_other_message=None,
-    warn_message=None,
-):
-    """Processes the .pagers file for the tags specified"""
+    base_opts: BaseOpts.BaseOptions,
+    instrument_id: int,
+    tags_to_process: tuple[str, ...],
+    comm_log: CommLog.CommLog | None = None,
+    session: CommLog.ConnectSession | None = None,
+    pagers_convert_msg: str | None = None,
+    processed_files_message: str | None = None,
+    msg_prefix: str | None = None,
+    crit_other_message: str | None = None,
+    warn_message: str | None = None,
+) -> None:
+    """Processes the .pagers file for the tags specified.
 
-    def process_one_pagers(pagers_file_name, pagers_file):
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        tags_to_process: The message types to send (gps, recov, critical, alerts, ...).
+        comm_log: The mission's comm.log (gps/recov/critical/lategps and drift messages).
+        session: The session in progress, when there's no comm_log (GliderEarlyGPS).
+        pagers_convert_msg: The alerts message for conversion problems.
+        processed_files_message: The comp/divetar/errors message - the files processed.
+        msg_prefix: Put in front of a session's GPS message.
+        crit_other_message: The alerts message for critical capture errors.
+        warn_message: Capture warnings (not sent from .pagers).
+    """
+
+    def process_one_pagers(pagers_file_name: pathlib.Path, pagers_file: TextIO) -> None:
         tags = ""
         for t in tags_to_process:
             tags = f"{tags} {t}"
@@ -666,8 +701,15 @@ def process_pagers(
                                 gps_message = f"{msg_prefix}{gps_message}"
                             try:
 
-                                def convert_f(x):
-                                    """Conversion helper"""
+                                def convert_f(x: float | None) -> str:
+                                    """Conversion helper - 2 decimal places, or "None".
+
+                                    Args:
+                                        x: The value.
+
+                                    Returns:
+                                        The formatted value.
+                                    """
                                     return f"{x:.2f}" if x is not None else "None"
 
                                 gps_message = (
@@ -728,7 +770,8 @@ def process_pagers(
                                 instrument_id,
                                 email_addr,
                                 subject_line,
-                                gps_message,
+                                # None: no position format and no recovery/escape - the subject says it all
+                                gps_message or "",
                             )
 
                     elif pagers_tag == "alerts" and "alerts" in tags_to_process:
@@ -818,13 +861,13 @@ def process_pagers(
     ):
         if pagers_file_name is None:
             continue
-        if not os.path.exists(pagers_file_name):
+        if not pagers_file_name.exists():
             log_info(
                 f"No .pagers file {pagers_file_name} found - skipping {tags_to_process}"
             )
             continue
         try:
-            with open(pagers_file_name, "r") as pagers_file:
+            with pagers_file_name.open() as pagers_file:
                 process_one_pagers(pagers_file_name, pagers_file)
         except Exception:
             log_error(
@@ -848,9 +891,6 @@ def redact_ftp_line(ftp_line: str) -> str:
 
     Returns:
         The line with any password replaced by REDACTED_PASSWORD.
-
-    Raises:
-        None.
     """
     at = ftp_line.find("@")
     colon = ftp_line.find(":")
@@ -869,9 +909,6 @@ def redact_sftp_line(sftp_line: str) -> str:
 
     Returns:
         The line with the password field replaced by REDACTED_PASSWORD.
-
-    Raises:
-        None.
     """
     fields = sftp_line.split(",")
     if len(fields) > 2 and fields[2]:
@@ -913,9 +950,6 @@ def redact_url(url: str) -> str:
     Returns:
         scheme://host[:port], plus /REDACTED_PASSWORD if there was anything
         after the host. REDACTED_PASSWORD alone if url can't be parsed.
-
-    Raises:
-        None.
     """
     try:
         parts = urlsplit(str(url))
@@ -942,9 +976,6 @@ def redact_secret(secret: str) -> str:
     Returns:
         The first three characters followed by REDACTED_PASSWORD, or just
         REDACTED_PASSWORD for values too short to show any of.
-
-    Raises:
-        None.
     """
     secret = str(secret)
     return f"{secret[:3]}{REDACTED_PASSWORD}" if len(secret) > 8 else REDACTED_PASSWORD
@@ -960,9 +991,6 @@ def redact_endpoint(endpoint: dict) -> dict:
         A shallow copy with hook and url passed through redact_url, topic
         through redact_secret, and passwords (pwd, password) replaced by
         REDACTED_PASSWORD. Other keys are unchanged.
-
-    Raises:
-        None.
     """
     safe = dict(endpoint)
     for key in ("hook", "url"):
@@ -977,16 +1005,29 @@ def redact_endpoint(endpoint: dict) -> dict:
 
 
 def process_ftp_tags(
-    base_opts,
-    processed_file_names,
-    mission_timeseries_name,
-    mission_profile_name,
-    ftp_tags,
-    known_ftp_tags,
-    ftp_line,
-):
-    """Process the ftp tags for either .ftp or .sftp file"""
+    base_opts: BaseOpts.BaseOptions,
+    processed_file_names: list[pathlib.Path],
+    mission_timeseries_name: pathlib.Path | None,
+    mission_profile_name: pathlib.Path | None,
+    ftp_tags: list[str],
+    known_ftp_tags: list[str],
+    ftp_line: str,
+) -> list[pathlib.Path]:
+    """Process the ftp tags for either .ftp or .sftp file.
 
+    Args:
+        base_opts: Options object.
+        processed_file_names: The files processed in this run (fully qualified).
+        mission_timeseries_name: The mission timeseries file, or None.
+        mission_profile_name: The mission profile file, or None.
+        ftp_tags: The line's tags (all, comm, nc, mission_ts, mission_pro, an extension,
+            fnmatch_<pattern>, file_<glob>) - lower-cased in place.
+        known_ftp_tags: The tags accepted (what "all" means).
+        ftp_line: The line, for messages (passwords redacted).
+
+    Returns:
+        The files to send.
+    """
     temp_tags = ftp_tags
     for i in range(len(temp_tags)):
         ftp_tags[i] = temp_tags[i].lower().rstrip().lstrip()
@@ -1025,18 +1066,16 @@ def process_ftp_tags(
                 ftp_file_names_to_send.append(base_opts.mission_dir / "comm.log")
             else:
                 for processed_file_name in processed_file_names:
-                    head, tail = os.path.splitext(processed_file_name)
                     if processed_file_name == mission_timeseries_name:
                         if ftp_tag == "mission_ts":
                             ftp_file_names_to_send.append(processed_file_name)
                     elif processed_file_name == mission_profile_name:
                         if ftp_tag == "mission_pro":
                             ftp_file_names_to_send.append(processed_file_name)
-                    elif os.path.splitext(head)[1] == ".nc" and ftp_tag.lower() == "nc":
+                    elif processed_file_name.with_suffix("").suffix == ".nc" and ftp_tag.lower() == "nc":
                         ftp_file_names_to_send.append(processed_file_name)
                     else:
-                        head, tail = os.path.splitext(processed_file_name)
-                        if tail.lstrip(".") == ftp_tag.lower():
+                        if processed_file_name.suffix.lstrip(".") == ftp_tag.lower():
                             ftp_file_names_to_send.append(processed_file_name)
         else:
             log_error(f"Unknown tag ({ftp_tag}) on line ({ftp_line}) - skipping")
@@ -1045,30 +1084,31 @@ def process_ftp_tags(
 
 
 def process_ftp_line(
-    base_opts,
-    processed_file_names,
-    mission_timeseries_name,
-    mission_profile_name,
-    ftp_line,
-    known_ftp_tags,
-    use_ftps=False,
-):
+    base_opts: BaseOpts.BaseOptions,
+    processed_file_names: list[pathlib.Path],
+    mission_timeseries_name: pathlib.Path | None,
+    mission_profile_name: pathlib.Path | None,
+    ftp_line: str,
+    known_ftp_tags: list[str],
+    use_ftps: bool = False,
+) -> int:
     """Sends indicated files to the ftp site indicated in ftp_line.
-    Always sends nc files but can send others according to known_ftp_tags
-    Input:
-       base_opts - options
-       processed_file_names - list of files to send, fully-qualified
-       mission_timeseries_name - name or None
-       mission_profile_name - name or None
-       ftp_line - ftp specification of the form [user[:password]@]host[:port]/path
-       known_ftp_tags - list of acceptable tags as a filter (e.g., comm, mission_ts, mission_pro, or explicit extensions)
-       use_ftps - if True, negotiate FTPS (explicit TLS) instead of plain FTP
 
-    Returns
-      0 - success
-      1 - failure
+    Always sends nc files but can send others according to known_ftp_tags.
+
+    Args:
+        base_opts: Options object.
+        processed_file_names: The files processed in this run (fully qualified).
+        mission_timeseries_name: The mission timeseries file, or None.
+        mission_profile_name: The mission profile file, or None.
+        ftp_line: ftp specification of the form [user[:password]@]host[:port]/path.
+        known_ftp_tags: Acceptable tags as a filter (e.g., comm, mission_ts, mission_pro, or
+            explicit extensions).
+        use_ftps: Negotiate FTPS (explicit TLS) instead of plain FTP.
+
+    Returns:
+        0 - success; 1 - failure.
     """
-
     ftp_line = ftp_line.rstrip()
     safe_ftp_line = redact_ftp_line(ftp_line)
     log_debug(f"ftp line = ({safe_ftp_line})")
@@ -1143,9 +1183,12 @@ def process_ftp_line(
     try:
         # Some hosts - gliders.ioos.us for example - don't want to login when the
         # host is specified in the FTP object creation - and then only when running from Base.py
+        # ftps: the same connection, typed for the TLS calls
         if use_ftps:
-            ftp = FTP_TLS(timeout=30)
+            ftps = FTP_TLS(timeout=30)
+            ftp = ftps
         else:
+            ftps = None
             ftp = FTP(timeout=30)
         # The parsed port used to be ignored - every connection went to 21
         connect_response = ftp.connect(host=host, port=ftp_port)
@@ -1158,9 +1201,9 @@ def process_ftp_line(
         return 1  # give up
     log_info(connect_response)
 
-    if use_ftps:
+    if ftps is not None:
         try:
-            ftp.auth()  # upgrade control channel to TLS, on port 21
+            ftps.auth()  # upgrade control channel to TLS, on port 21
         except ftp_errors as exception:
             log_error(
                 f"Unable to negotiate TLS with {host} ({exception}) - aborting rather than send credentials insecurely"
@@ -1178,7 +1221,8 @@ def process_ftp_line(
     try:
         # ftp.set_debuglevel(2) # 2 is max level - all to stdout
         ftp.set_pasv(True)
-        login_response = ftp.login(user, pwd)
+        # ftplib's defaults for a missing user/password (anonymous, empty)
+        login_response = ftp.login(user or "", pwd or "")
     except ftp_errors as exception:
         # The server's reply (e.g. "530 Login incorrect.") - never the password
         log_error(f"Unable to login to {host} as {user} ({exception})")
@@ -1191,9 +1235,9 @@ def process_ftp_line(
 
     log_info(login_response)
 
-    if use_ftps:
+    if ftps is not None:
         try:
-            ftp.prot_p()  # secure the data channel too, after login
+            ftps.prot_p()  # secure the data channel too, after login
         except Exception:
             log_warning("Could not secure data channel - continuing", "exc")
 
@@ -1213,9 +1257,9 @@ def process_ftp_line(
 
     result = 0  # assume the best
     for ftp_file_name_to_send in ftp_file_names_to_send:
-        _, tail = os.path.split(ftp_file_name_to_send)
+        tail = ftp_file_name_to_send.name
         try:
-            with open(ftp_file_name_to_send, "rb") as fi:
+            with ftp_file_name_to_send.open("rb") as fi:
                 log_info(f"Sending {tail}")
                 try:
                     ftp.storbinary(f"STOR {tail}", fi)
@@ -1242,28 +1286,29 @@ def process_ftp_line(
 
 
 def process_sftp_line(
-    base_opts,
-    processed_file_names,
-    mission_timeseries_name,
-    mission_profile_name,
-    sftp_line,
-    known_ftp_tags,
-):
-    """Sends indicated files to the ftp site indicated in ftp_line.
-    Always sends nc files but can send others according to known_ftp_tags
-    Input:
-       base_opts - options
-       processed_file_names - list of files to send, fully-qualified
-       mission_timeseries_name - name or None
-       mission_profile_name - name or None
-       sftp_line - ftp specification of the form host,user,password,path_to_key,port,path,[files]
-       known_ftp_tags - list of acceptable tags as a filter (e.g., comm, mission_ts, mission_pro, or explicit extensions)
+    base_opts: BaseOpts.BaseOptions,
+    processed_file_names: list[pathlib.Path],
+    mission_timeseries_name: pathlib.Path | None,
+    mission_profile_name: pathlib.Path | None,
+    sftp_line: str,
+    known_ftp_tags: list[str],
+) -> int:
+    """Sends indicated files to the sftp site indicated in sftp_line.
 
-    Returns
-      0 - success
-      1 - failure
+    Always sends nc files but can send others according to known_ftp_tags.
+
+    Args:
+        base_opts: Options object.
+        processed_file_names: The files processed in this run (fully qualified).
+        mission_timeseries_name: The mission timeseries file, or None.
+        mission_profile_name: The mission profile file, or None.
+        sftp_line: sftp specification of the form host,user,password,path_to_key,port,path,[files].
+        known_ftp_tags: Acceptable tags as a filter (e.g., comm, mission_ts, mission_pro, or
+            explicit extensions).
+
+    Returns:
+        0 - success; 1 - failure.
     """
-
     sftp_line = sftp_line.rstrip()
     safe_sftp_line = redact_sftp_line(sftp_line)
     log_debug(f"ftp line = ({safe_sftp_line})")
@@ -1293,18 +1338,16 @@ def process_sftp_line(
     if not path_to_key:
         path_to_key = None
     else:
-        path_to_key = os.path.expanduser(path_to_key)
+        # paramiko's key_filename is a str (or a list of them)
+        path_to_key = str(pathlib.Path(path_to_key).expanduser())
 
-    if path_to_key and not os.path.exists(path_to_key):
+    if path_to_key and not pathlib.Path(path_to_key).exists():
         log_error(f"Key file {path_to_key} not found")
         return 1
 
-    if not path_to_known_hosts:
-        path_to_known_hosts = os.path.expanduser("~/.ssh/known_hosts")
-    else:
-        path_to_known_hosts = os.path.expanduser(path_to_known_hosts)
+    path_to_known_hosts = pathlib.Path(path_to_known_hosts or "~/.ssh/known_hosts").expanduser()
 
-    if path_to_known_hosts and not os.path.exists(path_to_known_hosts):
+    if not path_to_known_hosts.exists():
         log_error(f"Key file {path_to_known_hosts} not found")
         return 1
 
@@ -1344,9 +1387,8 @@ def process_sftp_line(
         return 1
 
     for sftp_file_name_to_send in sftp_file_names_to_send:
-        remote_file = os.path.join(
-            remote_path, os.path.split(sftp_file_name_to_send)[1]
-        )
+        # A path on the remote host - always posix, whatever this host is
+        remote_file = str(pathlib.PurePosixPath(remote_path) / sftp_file_name_to_send.name)
         log_info(f"Sending {sftp_file_name_to_send} to {remote_file}")
         sftp.put(sftp_file_name_to_send, remote_file)
 
@@ -1356,16 +1398,39 @@ def process_sftp_line(
 
 
 def process_ftp(
-    base_opts,
-    processed_file_names,
-    mission_timeseries_name,
-    mission_profile_name,
-    known_ftp_tags,
-    ftp_type=".ftp",
-):
-    def process_one_ftp(ftp_file, process_line, redact_line):
-        """Process the .ftp/.sftp/.ftps file and push the data to a ftp/sftp/ftps server"""
+    base_opts: BaseOpts.BaseOptions,
+    processed_file_names: list[pathlib.Path],
+    mission_timeseries_name: pathlib.Path | None,
+    mission_profile_name: pathlib.Path | None,
+    known_ftp_tags: list[str],
+    ftp_type: str = ".ftp",
+) -> int:
+    """Processes the .ftp, .sftp or .ftps files - pushes the files each line asks for.
 
+    Args:
+        base_opts: Options object.
+        processed_file_names: The files processed in this run (fully qualified).
+        mission_timeseries_name: The mission timeseries file, or None.
+        mission_profile_name: The mission profile file, or None.
+        known_ftp_tags: The tags accepted.
+        ftp_type: .ftp, .sftp or .ftps.
+
+    Returns:
+        0 - success (a line that fails is logged); 1 - an unsupported ftp_type.
+    """
+
+    def process_one_ftp(
+        ftp_file: TextIO,
+        process_line: Callable[..., int],
+        redact_line: Callable[[str], str],
+    ) -> None:
+        """Process the .ftp/.sftp/.ftps file and push the data to a ftp/sftp/ftps server.
+
+        Args:
+            ftp_file: The open control file.
+            process_line: Sends one line's files (process_ftp_line or process_sftp_line).
+            redact_line: Hides a line's credentials for the logs.
+        """
         for ftp_line in ftp_file:
             try:
                 process_line(
@@ -1402,13 +1467,13 @@ def process_ftp(
     ):
         if ftp_file_name is None:
             continue
-        if not os.path.exists(ftp_file_name):
+        if not ftp_file_name.exists():
             log_info(
                 f"No {ftp_type} file {ftp_file_name} file found - skipping {ftp_type} processing"
             )
             continue
         try:
-            with open(ftp_file_name, "r") as ftp_file:
+            with ftp_file_name.open() as ftp_file:
                 process_one_ftp(ftp_file, process_line, redact_line)
         except Exception:
             log_error(f"Could not process {ftp_file_name} - no ftp sent", "exc")
@@ -1418,16 +1483,27 @@ def process_ftp(
 
 
 def process_mailer(
-    base_opts,
-    instrument_id,
-    known_mailer_tags,
-    processed_file_names,
-    mission_timeseries_name,
-    mission_profile_name,
-):
-    """Process the .mailer file and send out email"""
+    base_opts: BaseOpts.BaseOptions,
+    instrument_id: int,
+    known_mailer_tags: list[str],
+    processed_file_names: list[pathlib.Path],
+    mission_timeseries_name: pathlib.Path | None,
+    mission_profile_name: pathlib.Path | None,
+) -> None:
+    """Process the .mailer file and send out email.
 
-    def process_one_mailer(mailer_file, mailer_file_name, mailer_conversion_time):
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        known_mailer_tags: The tags accepted.
+        processed_file_names: The files processed in this run (fully qualified).
+        mission_timeseries_name: The mission timeseries file, or None.
+        mission_profile_name: The mission profile file, or None.
+    """
+
+    def process_one_mailer(
+        mailer_file: TextIO, mailer_file_name: pathlib.Path, mailer_conversion_time: str
+    ) -> None:
         for mailer_line in mailer_file:
             mailer_line = mailer_line.rstrip()
             log_debug(f"mailer line = ({mailer_line})")
@@ -1537,8 +1613,7 @@ def process_mailer(
                                             processed_file_name
                                         )
                                 else:
-                                    _, tail = os.path.splitext(processed_file_name)
-                                    if tail.lstrip(".") == mailer_tag.lower():
+                                    if processed_file_name.suffix.lstrip(".") == mailer_tag.lower():
                                         mailer_file_names_to_send.append(
                                             processed_file_name
                                         )
@@ -1567,7 +1642,7 @@ def process_mailer(
                             instrument_id,
                             instrument_id,
                         )
-                    mailer_msg["To"] = COMMASPACE.join(list(mailer_send_to_list))
+                    mailer_msg["To"] = ", ".join(mailer_send_to_list)
                     mailer_msg["Date"] = formatdate(localtime=True)
                     mailer_msg["Subject"] = mailer_subject
                     if base_opts.reply_addr:
@@ -1601,7 +1676,7 @@ def process_mailer(
                                 instrument_id,
                                 instrument_id,
                             )
-                        mailer_msg["To"] = COMMASPACE.join(list(mailer_send_to_list))
+                        mailer_msg["To"] = ", ".join(mailer_send_to_list)
                         mailer_msg["Date"] = formatdate(localtime=True)
                         mailer_msg["Subject"] = mailer_subject
                         if base_opts.reply_addr:
@@ -1621,7 +1696,7 @@ def process_mailer(
 
                     if mailer_file_in_body:
                         try:
-                            with open(mailer_file_name_to_send, "r") as fi:
+                            with mailer_file_name_to_send.open() as fi:
                                 mailer_text = mailer_text + fi.read()
                         except Exception:
                             log_error(
@@ -1633,12 +1708,11 @@ def process_mailer(
                     else:
                         try:
                             # Message as attachment
-                            _, tail = os.path.splitext(mailer_file_name_to_send)
+                            tail = mailer_file_name_to_send.suffix
                             if mailer_gzip_file:
                                 if tail.lstrip(".").lower() != "gz":
-                                    # The name may be a Path (processed files) or a str
-                                    mailer_gzip_file_name_to_send = (
-                                        f"{mailer_file_name_to_send}.gz"
+                                    mailer_gzip_file_name_to_send = mailer_file_name_to_send.with_name(
+                                        f"{mailer_file_name_to_send.name}.gz"
                                     )
                                     gzip_ret_val = BaseGZip.compress(
                                         mailer_file_name_to_send,
@@ -1659,9 +1733,7 @@ def process_mailer(
                                         "application", "octet-stream"
                                     )
                                     try:
-                                        with open(
-                                            mailer_gzip_file_name_to_send, "rb"
-                                        ) as fi:
+                                        with mailer_gzip_file_name_to_send.open("rb") as fi:
                                             mailer_part.set_payload(fi.read())
                                     except Exception:
                                         log_error(
@@ -1673,9 +1745,7 @@ def process_mailer(
                                     mailer_part.add_header(
                                         "Content-Disposition",
                                         'attachment; filename="%s"'
-                                        % os.path.basename(
-                                            mailer_gzip_file_name_to_send
-                                        ),
+                                        % mailer_gzip_file_name_to_send.name,
                                     )
                                     mailer_msg.attach(mailer_part)
                             else:
@@ -1690,7 +1760,7 @@ def process_mailer(
                                         "application", "octet-stream"
                                     )
                                     try:
-                                        with open(mailer_file_name_to_send, "rb") as fi:
+                                        with mailer_file_name_to_send.open("rb") as fi:
                                             mailer_part.set_payload(fi.read())
                                     except Exception:
                                         log_error(
@@ -1700,7 +1770,7 @@ def process_mailer(
                                 else:
                                     mailer_part = MIMEBase("text", "plain")
                                     try:
-                                        with open(mailer_file_name_to_send, "r") as fi:
+                                        with mailer_file_name_to_send.open() as fi:
                                             mailer_part.set_payload(fi.read())
                                     except Exception:
                                         log_error(
@@ -1712,7 +1782,7 @@ def process_mailer(
                                 mailer_part.add_header(
                                     "Content-Disposition",
                                     'attachment; filename="%s"'
-                                    % os.path.basename(mailer_file_name_to_send),
+                                    % mailer_file_name_to_send.name,
                                 )
                                 mailer_msg.attach(mailer_part)
                         except Exception:
@@ -1750,7 +1820,6 @@ def process_mailer(
                                     "exc",
                                 )
                                 log_info("Continuing processing...")
-                        mailer_msg = None
 
                 if not mailer_msg_per_file:
                     # For single messages per recipient, send out message here
@@ -1780,7 +1849,6 @@ def process_mailer(
                                 "exc",
                             )
                             log_info("Continuing processing...")
-                    mailer_msg = None
 
     log_info("Started processing on .mailer")
     mailer_conversion_time = time.strftime(
@@ -1793,14 +1861,14 @@ def process_mailer(
     ):
         if mailer_file_name is None:
             continue
-        if not os.path.exists(mailer_file_name):
+        if not mailer_file_name.exists():
             log_info(
                 f"No .mailer file {mailer_file_name} file found - skipping .mailer processing"
             )
             continue
 
         try:
-            with open(mailer_file_name, "r") as mailer_file:
+            with mailer_file_name.open() as mailer_file:
                 process_one_mailer(
                     mailer_file, mailer_file_name, mailer_conversion_time
                 )
@@ -1816,16 +1884,22 @@ def run_extension_script(
     script_args: list[str] | None,
     timeout: int = 0,
 ) -> None:
-    """Attempts to execute a script named under a shell context
+    """Attempts to execute a script named under a shell context.
 
-    Output is recorded to the log, error code is ignored, no timeout enforced
+    Output is recorded to the log; the error code is ignored.
+
+    Args:
+        base_opts: Options object.
+        script_name: The script, in the mission directory.
+        script_args: More arguments (after the basestation and mission directories).
+        timeout: Seconds before it's killed (0 - no timeout).
     """
     # TODO - after conversion of all paths to pathlib, remove conversions to the
     # object below.  For now, they have the side effect of stripping the trailing
     # / from the path before adding to the command line
     full_script_name = pathlib.Path(base_opts.mission_dir) / script_name
 
-    if os.path.exists(full_script_name):
+    if full_script_name.exists():
         log_info(f"Processing {full_script_name}")
         cmdline = f"{full_script_name} "
         cmdline += f"{pathlib.Path(base_opts.basestation_directory)} "
@@ -1858,30 +1932,48 @@ def process_extensions(
             "prelogin",
             "commloggps",
             "postnetcdf",
+            "postloadprofiledata",
         ],
         ...,
     ],
     base_opts: BaseOptions,
-    sg_calib_file_name: pathlib.path | None = None,
+    sg_calib_file_name: pathlib.Path | None = None,
     dive_nc_file_names: list[pathlib.Path] | None = None,
     nc_files_created: list[pathlib.Path] | None = None,
     processed_other_files: list[pathlib.Path] | None = None,
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-    log_output_info=True,
-    **kwargs,
+    log_output_info: bool = True,
+    **kwargs: object,
 ) -> int:
-    """Processes the extensions file, running each extension
+    """Processes the extensions file, running each extension.
+
+    Each extension's main is called with the arguments below (init_extension, for that
+    section).
+
+    Args:
+        sections: The .extensions sections to run.
+        base_opts: Options object.
+        sg_calib_file_name: The mission's sg_calib_constants.m.
+        dive_nc_file_names: The dive netCDF files processed in this run.
+        nc_files_created: The netCDF files created or updated in this run.
+        processed_other_files: Output list - files the extensions create are appended here.
+        known_mailer_tags: The tags .mailer accepts.
+        known_ftp_tags: The tags .ftp accepts.
+        processed_file_names: All the files processed in this run.
+        log_output_info: Log the start and end of each file at info (else debug).
+        **kwargs: Passed on to each extension (e.g. session, for commloggps).
 
     Returns:
-        0 - success
-        1 - failure
+        0 - success; 1 - failure.
     """
 
     def process_one_extension_file(
-        extensions_file_name, additional_search_path, sections
-    ):
+        extensions_file_name: pathlib.Path,
+        additional_search_path: pathlib.Path | None,
+        sections: tuple[str, ...],
+    ) -> int:
         if log_output_info:
             log_info(
                 f"Starting processing on {extensions_file_name} section(s):{sections}"
@@ -1892,12 +1984,12 @@ def process_extensions(
             )
         ret_val = 0
         cp = configparser.ConfigParser(allow_no_value=True, inline_comment_prefixes="#")
-        cp.optionxform = str
+        cp.optionxform = str  # ty: ignore[invalid-assignment] - configparser's documented way to keep key case
         try:
             # Anything not inside a section tag is in [global] section
-            with open(extensions_file_name) as fi:
+            with extensions_file_name.open() as fi:
                 cp.read_file(
-                    itertools.chain(["[global]"], fi), source=extensions_file_name
+                    itertools.chain(["[global]"], fi), source=str(extensions_file_name)
                 )
         except (OSError, PermissionError) as exception:
             log_error(
@@ -1936,10 +2028,8 @@ def process_extensions(
                         ):
                             if search_path is None:
                                 continue
-                            extension_module_name = os.path.join(
-                                search_path, extension_elts[0]
-                            )
-                            if not os.path.exists(extension_module_name):
+                            extension_module_name = pathlib.Path(search_path) / extension_elts[0]
+                            if not extension_module_name.exists():
                                 log_debug(
                                     f"Extension {extension_module_name} does not exist - skipping"
                                 )
@@ -2020,7 +2110,7 @@ def process_extensions(
     ):
         if extensions_file_name is None:
             continue
-        if not os.path.exists(extensions_file_name):
+        if not extensions_file_name.exists():
             log_debug(f"No .extensions file {extensions_file_name} found")
             continue
         ret_val |= process_one_extension_file(
@@ -2039,9 +2129,6 @@ def pagers_to_yml(base_opts: BaseOpts.BaseOptions) -> int:
     Returns:
         0 on success, 1 if there was nothing to convert, the result didn't validate, or
         the output file already exists.
-
-    Raises:
-        None.
     """
     import BaseCtrlFiles  # here: BaseCtrlFiles imports this module
 
@@ -2085,17 +2172,16 @@ def pagers_to_yml(base_opts: BaseOpts.BaseOptions) -> int:
 
 
 def main(cmdline_args: list[str] | None = None) -> int | None:
-    """cli test/utility for dot file processing
+    """Cli test/utility for dot file processing.
+
+    Args:
+        cmdline_args: Command line arguments (else sys.argv).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-
     # pylint: disable=unused-argument
     base_opts = BaseOpts.BaseOptions(
         "cmdline entry for basestation dot file processing",
@@ -2184,19 +2270,24 @@ def main(cmdline_args: list[str] | None = None) -> int | None:
 
         if comm_log is None:
             log_error("Could not process comm.log")
-            return
+            return 1
+        last_surfacing = comm_log.last_complete_surfacing()
+        sg_id = last_surfacing.sg_id if last_surfacing else None
+        if last_surfacing is None or sg_id is None:
+            log_error("No complete surfacing naming the glider in comm.log")
+            return 1
 
     if base_opts.basedotfiles_action in ("gps", "drift"):
         process_pagers(
             base_opts,
-            comm_log.last_complete_surfacing().sg_id,
+            sg_id,
             (base_opts.basedotfiles_action,),
             comm_log=comm_log,
         )
     elif base_opts.basedotfiles_action == "ftp":
         process_ftp(
             base_opts,
-            [os.path.join(base_opts.mission_dir, ii) for ii in base_opts.ftp_files],
+            [base_opts.mission_dir / ii for ii in base_opts.ftp_files],
             Utils2.get_mission_timeseries_name(base_opts),
             None,
             Globals.known_ftp_tags,
@@ -2204,7 +2295,7 @@ def main(cmdline_args: list[str] | None = None) -> int | None:
     elif base_opts.basedotfiles_action == "sftp":
         process_ftp(
             base_opts,
-            [os.path.join(base_opts.mission_dir, ii) for ii in base_opts.ftp_files],
+            [base_opts.mission_dir / ii for ii in base_opts.ftp_files],
             Utils2.get_mission_timeseries_name(base_opts),
             None,
             Globals.known_ftp_tags,
@@ -2213,7 +2304,7 @@ def main(cmdline_args: list[str] | None = None) -> int | None:
     elif base_opts.basedotfiles_action == "ftps":
         process_ftp(
             base_opts,
-            [os.path.join(base_opts.mission_dir, ii) for ii in base_opts.ftp_files],
+            [base_opts.mission_dir / ii for ii in base_opts.ftp_files],
             Utils2.get_mission_timeseries_name(base_opts),
             None,
             Globals.known_ftp_tags,
@@ -2223,8 +2314,8 @@ def main(cmdline_args: list[str] | None = None) -> int | None:
         process_urls(
             base_opts,
             base_opts.pass_num,
-            comm_log.last_complete_surfacing().sg_id,
-            comm_log.last_complete_surfacing().dive_num,
+            sg_id,
+            last_surfacing.dive_num,
         )
     else:
         log_error(f"Unknown action {base_opts.basedotfiles_action}")

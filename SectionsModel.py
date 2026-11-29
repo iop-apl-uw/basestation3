@@ -57,8 +57,6 @@ Usage:
     SectionsModel.py dump FILE         the file as the plots use it (bad keys/values left out)
 """
 
-from __future__ import annotations
-
 import pathlib
 import re
 import sys
@@ -119,18 +117,15 @@ EXTENSION_KEYS = {"adcp_variables": "adcp"}
 
 LEVEL_KEYS = ("defaults", "variables", "sections")
 
-SectionValues = create_model(
-    "SectionValues",
-    __config__=ConfigDict(extra="forbid"),
-    **{name: (kind | None, None) for name, (kind, _) in ENTRY_KEYS.items()},
-)
+_SECTION_FIELDS: dict[str, Any] = {name: (kind | None, None) for name, (kind, _) in ENTRY_KEYS.items()}
+SectionValues = create_model("SectionValues", __config__=ConfigDict(extra="forbid"), **_SECTION_FIELDS)
 
 # "max 27.5:" - a key and its value with the colon missing (yaml reads one key with no value)
 _MISSING_COLON = re.compile(r"^(?P<key>\w+)\s+(?P<value>\S.*)$")
 
 
 def _check_entry(
-    loaded: YamlValidation.LoadedYaml, loc: tuple, entry: Any
+    loaded: YamlValidation.LoadedYaml, loc: tuple, entry: YamlValidation.YamlValue
 ) -> tuple[dict | None, list[str]]:
     """Checks one entry (defaults, or one variable or section), keeping what's good.
 
@@ -142,9 +137,6 @@ def _check_entry(
     Returns:
         (kept, warnings): kept is the entry without the bad keys/values, or None if
         it isn't a mapping at all.
-
-    Raises:
-        Nothing.
     """
     dotted = ".".join(str(k) for k in loc)
     if entry is None:
@@ -188,9 +180,6 @@ def check_entries(loaded: YamlValidation.LoadedYaml, top_key: str) -> tuple[dict
     Returns:
         (cleaned, warnings): cleaned maps each usable entry's name to the entry
         without its bad keys/values.
-
-    Raises:
-        Nothing.
     """
     entries = loaded.data.get(top_key)
     if entries is None:
@@ -213,8 +202,13 @@ def check_entries(loaded: YamlValidation.LoadedYaml, top_key: str) -> tuple[dict
 
 
 def get_value(
-    sections_d: dict, key: str, section: Any, variable: Any, fallback: Any, variables_key: str = "variables"
-) -> Any:
+    sections_d: dict,
+    key: str,
+    section: YamlValidation.YamlValue,
+    variable: YamlValidation.YamlValue,
+    fallback: YamlValidation.YamlValue,
+    variables_key: str = "variables",
+) -> YamlValidation.YamlValue:
     """A key's value for one section plot: the section's, else the variable's, else the default, else fallback.
 
     Args:
@@ -227,9 +221,6 @@ def get_value(
 
     Returns:
         The value.
-
-    Raises:
-        Nothing.
     """
     for level in (
         (sections_d.get("sections") or {}).get(section) or {},
@@ -251,16 +242,14 @@ def check_ranges(loaded: YamlValidation.LoadedYaml, cleaned: dict, variables_key
 
     Returns:
         One warning per variable and section with min > max.
-
-    Raises:
-        Nothing.
     """
     warnings = []
     for variable in cleaned.get(variables_key) or {}:
         for section in cleaned.get("sections") or {}:
             zmin = get_value(cleaned, "min", section, variable, None, variables_key)
             zmax = get_value(cleaned, "max", section, variable, None, variables_key)
-            if zmin is not None and zmax is not None and zmin > zmax:
+            # Both are checked numbers when set (min/max are Number in ENTRY_KEYS)
+            if isinstance(zmin, int | float) and isinstance(zmax, int | float) and zmin > zmax:
                 warnings.append(
                     f"{loaded.where((variables_key, variable))}: {variables_key}.{variable} in section {section}: "
                     f"min ({zmin}) is above max ({zmax})"
@@ -293,9 +282,6 @@ def check_file(
         values left out (defaults always present), other extension keys as written -
         or None if the file can't be used (then problems says why). Each message is
         "file:line: where: message".
-
-    Raises:
-        Nothing.
     """
     try:
         data, locate = YamlValidation.load_yaml_with_lines(path)
@@ -336,9 +322,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 if the file has no problems or warnings, 1 otherwise.
-
-    Raises:
-        Nothing expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Check a sections.yml (keys: " + ", ".join(ENTRY_KEYS) + ")",

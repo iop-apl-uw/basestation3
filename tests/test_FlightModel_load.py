@@ -33,12 +33,15 @@ from a tracking range, and the decimation debug setting."""
 import pathlib
 import shutil
 import types
+import typing
+from collections.abc import Iterator
 
 import netCDF4
 import numpy as np
 import pytest
 import scipy.io as sio
 
+import BaseOpts
 import FlightModel
 
 DATA_DIR = pathlib.Path("testdata/sg561_provolo_lofoten_may2016_dive2on")
@@ -46,7 +49,9 @@ DIVE_NUM = 5
 
 
 @pytest.fixture
-def fm_mission(tmp_path, monkeypatch):
+def fm_mission(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[pathlib.Path]:
     """Copy dive DIVE_NUM's netCDF from the sg561 fixture and set up the FlightModel
     globals load_dive_data reads, as FlightModel.main would.
 
@@ -61,7 +66,7 @@ def fm_mission(tmp_path, monkeypatch):
         volmax = float(ds.variables["sg_cal_volmax"].getValue())
 
     FlightModel.set_globals()
-    monkeypatch.setattr(FlightModel, "mission_directory", str(mission_dir))
+    monkeypatch.setattr(FlightModel, "mission_directory", mission_dir)
     monkeypatch.setattr(FlightModel, "nc_path_format", str(mission_dir / "p561%04d.nc"))
     monkeypatch.setattr(
         FlightModel,
@@ -73,20 +78,24 @@ def fm_mission(tmp_path, monkeypatch):
     FlightModel.set_globals()
 
 
-def _load(dive_num=DIVE_NUM):
+def _load(dive_num: int = DIVE_NUM) -> tuple[FlightModel.flight_data, dict]:
     dive_data = FlightModel.flight_data(dive_num)
-    data_d = FlightModel.load_dive_data(types.SimpleNamespace(use_gsw=True), dive_data)
+    base_opts = typing.cast("BaseOpts.BaseOptions", types.SimpleNamespace(use_gsw=True))
+    data_d = FlightModel.load_dive_data(base_opts, dive_data)
+    assert data_d is not None
     return dive_data, data_d
 
 
-def _num_pts(mission_dir, dive_num=DIVE_NUM):
+def _num_pts(mission_dir: pathlib.Path, dive_num: int = DIVE_NUM) -> int:
     with netCDF4.Dataset(mission_dir / f"p561{dive_num:04d}.nc") as ds:
         assert "velo_speed" not in ds.variables
         return len(ds.variables["ctd_depth"])
 
 
 @pytest.mark.parametrize("shape", ["column", "row"])
-def test_velo_mat_file_used(fm_mission, monkeypatch, shape):
+def test_velo_mat_file_used(
+    fm_mission: pathlib.Path, monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
     """A velo_NNNN.mat (MATLAB column or row vector) supplies velo_speed."""
     num_pts = _num_pts(fm_mission)
     speed = np.full(num_pts, 0.25)
@@ -104,7 +113,11 @@ def test_velo_mat_file_used(fm_mission, monkeypatch, shape):
     np.testing.assert_allclose(data_d["velo_speed"], 0.25)
 
 
-def test_velo_mat_file_wrong_length(fm_mission, monkeypatch, caplog):
+def test_velo_mat_file_wrong_length(
+    fm_mission: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """A velo_NNNN.mat that doesn't match the dive's points is reported and not used."""
     num_pts = _num_pts(fm_mission)
     sio.savemat(
@@ -122,7 +135,11 @@ def test_velo_mat_file_wrong_length(fm_mission, monkeypatch, caplog):
     )
 
 
-def test_no_velo_mat_file_quiet(fm_mission, monkeypatch, caplog):
+def test_no_velo_mat_file_quiet(
+    fm_mission: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """No velo data at all is the normal case - nothing logged about it."""
     monkeypatch.setattr(FlightModel, "compare_velo", 3)
 
@@ -133,15 +150,15 @@ def test_no_velo_mat_file_quiet(fm_mission, monkeypatch, caplog):
 
 
 @pytest.mark.parametrize("ignore_salinity_qc", [False, True])
-def test_decimation(fm_mission, monkeypatch, ignore_salinity_qc):
+def test_decimation(
+    fm_mission: pathlib.Path, monkeypatch: pytest.MonkeyPatch, ignore_salinity_qc: bool
+) -> None:
     """Decimation keeps every Nth good point, with or without the salinity QC filter."""
     monkeypatch.setattr(FlightModel, "ignore_salinity_qc", ignore_salinity_qc)
     monkeypatch.setattr(FlightModel, "data_density_max_depth", 0)
     _, full_d = _load()
-    assert full_d is not None
 
     monkeypatch.setattr(FlightModel, "decimation", 2)
     dive_data, decimated_d = _load()
     assert dive_data.dive_data_ok
-    assert decimated_d is not None
     assert 0 < len(decimated_d["w"]) < len(full_d["w"])

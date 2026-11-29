@@ -28,17 +28,13 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""compass mag calibration"""
+"""compass mag calibration."""
 # fmt: off
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
 
 import argparse
 import contextlib
 import datetime
 import math
-import os
 import pdb
 import sys
 import traceback
@@ -72,7 +68,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -81,17 +77,31 @@ def DEBUG_PDB_F() -> None:
 
 
 def magcal(
-    path: str,
+    path: str | Path,
     glider: int,
     dives: list[int],
     softiron: bool,
     doplot: str,
     phase: str = "all",
 ) -> tuple[list, np.ndarray, float, float, Any]:
+    """Fits a compass calibration to a set of dives.
 
+    Args:
+        path: The mission directory.
+        glider: The glider's id.
+        dives: The dives to fit.
+        softiron: Fit soft iron too (otherwise hard iron only).
+        doplot: "png" or "html" to make the plot, "" for none.
+        phase: "dive", "climb" or "all" - the part of the dives to use.
+
+    Returns:
+        hard iron [x, y, z], soft iron (3x3), cover (always 0), the circularity of the fit and
+        the plot (png bytes or html string, None if not made). ([], [], 0, 0, None) if no
+        dive's netCDF file could be opened.
+    """
     nc_files = []
     for d in dives:
-        fname = os.path.join(path, f'p{glider:03d}{d:04d}.nc')
+        fname = Path(path) / f'p{glider:03d}{d:04d}.nc'
         with contextlib.suppress(Exception):
             nc_files.append(Utils.open_netcdf_file(fname))
 
@@ -130,7 +140,7 @@ def magcal(
 def build_fit_line_text(
     hard: list[float], abc0: np.ndarray, softiron: bool
 ) -> tuple[str, str]:
-    """Formats the fitted hard0 (and soft0, when computed) calibration text.
+    r"""Formats the fitted hard0 (and soft0, when computed) calibration text.
 
     Args:
         hard: Fitted hard-iron offset, [x, y, z].
@@ -162,7 +172,20 @@ def magcal_worker(
     title: str,
     phase: str = "all",
 ) -> tuple[list, np.ndarray, float, float, plotly.graph_objects.Figure | None, str]:
+    """Fits a compass calibration to the dives' magnetometer data.
 
+    Args:
+        dive_nc_file: The dives' netCDF files.
+        softiron: Fit soft iron too (otherwise hard iron only).
+        doplot: Non-empty to make the plot.
+        title: The plot's title.
+        phase: "dive", "climb" or "all" - the part of the dives to use.
+
+    Returns:
+        hard iron [x, y, z], soft iron (3x3), cover (always 0), the circularity of the fit,
+        the plot figure (or None) and the fit's tcm2mat text. ([], [], 0, 0, None, "") if
+        there is no magnetometer data.
+    """
     if "eng_mag_x" not in dive_nc_file[0].variables:
         return ([], np.array([]), 0, 0, None, "")
    
@@ -849,7 +872,12 @@ def magcal_worker(
         copy_text,
     )
 
-def main():
+def main() -> int:
+    """Command line app for compass calibration.
+
+    Returns:
+        0 on success, 1 on an error.
+    """
     base_opts = BaseOpts.BaseOptions("Command line app for compass calibration\nTypical usage (from glider mission directory): python Magcal.py -m ./ -i 235 --dives 3-5 --out results.html",
         additional_arguments={
             "dives": BaseOptsType.options_t(
@@ -945,13 +973,8 @@ def main():
                 log_error(f"No {phase} magcal plot made for dives {dives}")
                 return 1
             phase_out = out_path.with_stem(f"{out_path.stem}_{phase}")
-            if fmt == 'html':
-                fid = open(phase_out, 'w')
-            elif fmt == 'png':
-                fid = open(phase_out, 'wb')
-
-            fid.write(plt)
-            fid.close()
+            with phase_out.open('w' if fmt == 'html' else 'wb') as fid:
+                fid.write(plt)
 
             print(f"{phase}: hard = {hard}")
             print(f"{phase}: soft = {soft}")
@@ -965,13 +988,8 @@ def main():
         if plt is None:
             log_error(f"No magcal plot made for dives {dives}")
             return 1
-        if fmt == 'html':
-            fid = open(base_opts.out, 'w')
-        elif fmt == 'png':
-            fid = open(base_opts.out, 'wb')
-
-        fid.write(plt)
-        fid.close()
+        with Path(base_opts.out).open('w' if fmt == 'html' else 'wb') as fid:
+            fid.write(plt)
 
         print(f"hard = {hard}")
         print(f"soft = {soft}")

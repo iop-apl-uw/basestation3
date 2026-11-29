@@ -41,7 +41,7 @@ test_dive_inputs = (
 
 
 @pytest.mark.parametrize("reprocess_dive_extensions,ncf_exists", test_dive_inputs)
-def test_dive_extension(tmp_path, caplog, reprocess_dive_extensions, ncf_exists):
+def test_dive_extension(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, reprocess_dive_extensions: str, ncf_exists: bool) -> None:
     """Tests that the dive extension is being picked up and run and ignored under switch"""
     data_dir = pathlib.Path("testdata/sg171_EKAMSAT_Apr24")
     mission_dir = tmp_path / "mission_dir"
@@ -58,7 +58,7 @@ def test_dive_extension(tmp_path, caplog, reprocess_dive_extensions, ncf_exists)
     ]
 
     def create_dive_extension(mission_dir: pathlib.Path) -> None:
-        with open(mission_dir.joinpath(".extensions"), "w") as fo:
+        with (mission_dir / ".extensions").open("w") as fo:
             fo.write("[dive]\nSimpleNetCDF.py\n")
 
     testutils.run_mission(
@@ -83,7 +83,7 @@ test_mission_inputs = (
 @pytest.mark.parametrize(
     "reprocess_mission_extensions,report_divencf", test_mission_inputs
 )
-def test_mission_extension(tmp_path, caplog, reprocess_mission_extensions, report_divencf):
+def test_mission_extension(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, reprocess_mission_extensions: str, report_divencf: bool) -> None:
     """Tests that the mission extension is being picked up and run and ignored under switch"""
     data_dir = pathlib.Path("testdata/sg171_EKAMSAT_Apr24")
     mission_dir = tmp_path / "mission_dir"
@@ -100,7 +100,7 @@ def test_mission_extension(tmp_path, caplog, reprocess_mission_extensions, repor
     ]
 
     def create_dive_extension(mission_dir: pathlib.Path) -> None:
-        with open(mission_dir.joinpath(".extensions"), "w") as fo:
+        with (mission_dir / ".extensions").open("w") as fo:
             fo.write("[mission]\nSimpleExtension.py\n")
 
     testutils.run_mission(
@@ -128,7 +128,7 @@ def test_mission_extension(tmp_path, caplog, reprocess_mission_extensions, repor
     assert f_found_msg == report_divencf
 
 
-def test_reprocess_simw(tmp_path, caplog):
+def test_reprocess_simw(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Tests that the mission with a simw dive issues and error"""
     data_dir = pathlib.Path("testdata/sg561_provolo_lofoten_may2016_simw")
     mission_dir = tmp_path / "mission_dir"

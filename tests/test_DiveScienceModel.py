@@ -29,7 +29,9 @@
 
 import logging
 import pathlib
+from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import testutils
@@ -37,6 +39,7 @@ import yaml
 
 import Base  # noqa: F401 - normal import order
 import BaseLog
+import BaseOpts
 import BasePlot
 import DiveScienceModel
 
@@ -68,7 +71,7 @@ LG = {
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     BaseLog.BaseLogger.reset()
     yield
     BaseLog.BaseLogger.reset()
@@ -189,7 +192,7 @@ def test_config_files(tmp_path: pathlib.Path) -> None:
         (tmp_path / sub).mkdir(parents=True)
         (tmp_path / sub / "divescience.yml").write_text("{}\n")
     (tmp_path / "bs/etc/divescience.yml").unlink()
-    opts = SimpleNamespace(basestation_directory=tmp_path / "bs", group_etc=tmp_path / "group", mission_dir=tmp_path / "mission")
+    opts = cast("BaseOpts.BaseOptions", SimpleNamespace(basestation_directory=tmp_path / "bs", group_etc=tmp_path / "group", mission_dir=tmp_path / "mission"))
     assert DiveScienceModel.config_files(opts) == [
         tmp_path / "bs/config/divescience.yml",
         tmp_path / "group/divescience.yml",

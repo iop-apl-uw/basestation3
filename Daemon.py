@@ -21,7 +21,7 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""Disk And Execution MONitor (Daemon)
+"""Disk And Execution MONitor (Daemon).
 
 Configurable daemon behaviors:
 
@@ -46,6 +46,7 @@ __revision__ = "$Id$"
 # Standard Python modules.
 import contextlib
 import os  # Miscellaneous OS interfaces.
+import pathlib
 import sys  # System-specific parameters and functions.
 
 # Default daemon parameters.
@@ -61,23 +62,20 @@ if (hasattr(os, "devnull")):
 else:
    REDIRECT_TO = "/dev/null"
 
-def createDaemon(workdir, closehandles):
-   """Detach a process from the controlling terminal and run it in the
-   background as a daemon.
+def createDaemon(workdir: str | os.PathLike, closehandles: bool) -> int:
+   """Detach a process from the controlling terminal and run it in the background as a daemon.
 
-   workdir - working directory to start in
-   closehandles - boolean indicating that the child should close all
-                  inherited handles and redirect stdout/stderr/stdin to
-                  /dev/null
+   Args:
+       workdir: Working directory to start in.
+       closehandles: The child should close all inherited handles and redirect
+           stdout/stderr/stdin to /dev/null.
 
    Returns:
        0 - success
-       non-zero - failure
 
    Raises:
-       Failure to fork a child will raise a exception
+       Exception: A fork fails (with the OSError's message and errno).
    """
-
    try:
       # Fork a child process so the parent can exit.  This returns control to
       # the command-line or shell.  It also guarantees that the child will not
@@ -210,10 +208,10 @@ def createDaemon(workdir, closehandles):
    return 0
 
 if __name__ == "__main__":
-    print(os.getcwd())
+    print(pathlib.Path.cwd())
     print(sys.argv)
     try:
-        retCode = createDaemon(os.getcwd(), True)
+        retCode = createDaemon(pathlib.Path.cwd(), True)
     except Exception:
         print("Failure to launch daemon")
         
@@ -238,6 +236,6 @@ if __name__ == "__main__":
     """ % (retCode, os.getpid(), os.getppid(), os.getpgrp(), os.getsid(0),
            os.getuid(), os.geteuid(), os.getgid(), os.getegid(), sys.argv[1])
     
-    open("createDaemon.log", "w").write(procParams + "\n")
+    pathlib.Path("createDaemon.log").write_text(procParams + "\n")
 
     sys.exit(retCode)

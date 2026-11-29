@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for analysis based plots for reduced TS profiles"""
+"""Routines for analysis based plots for reduced TS profiles."""
 
 import os
 import pathlib
@@ -62,9 +62,21 @@ DEBUG_PDB = False
 #
 # Plots/Analysis
 #
-def plot_ts_profile(profile_file, dive_num, base_opts):
-    """Plot a text version of a reduced TS profile"""
-    with open(profile_file, "r") as fi:
+def plot_ts_profile(
+    profile_file: pathlib.Path, dive_num: int, base_opts: BaseOpts.BaseOptions
+) -> list[pathlib.Path]:
+    """Plot a text version of a reduced TS profile.
+
+    Args:
+        profile_file: The reduced profile (.npro or .npro_ct.dat) - a %first_bin_depth/%bin_width
+            header, then temperature and salinity columns.
+        dive_num: The dive number.
+        base_opts: Options object.
+
+    Returns:
+        The plot files written.
+    """
+    with profile_file.open("r") as fi:
         for ll in fi.readlines():
             if ll.startswith("%first_bin_depth"):
                 first_bin_depth = float(ll.split(":")[1])
@@ -80,9 +92,16 @@ def plot_ts_profile(profile_file, dive_num, base_opts):
     )
 
 
-def plot_ncdf_profile(ncf_file, base_opts):
-    """Plot a text version of a reduced TS and/or WetLabs profile"""
+def plot_ncdf_profile(ncf_file: pathlib.Path, base_opts: BaseOpts.BaseOptions) -> list[pathlib.Path]:
+    """Plot a network netCDF (.ncdf) file's reduced TS and/or WetLabs profile.
 
+    Args:
+        ncf_file: The network netCDF file.
+        base_opts: Options object.
+
+    Returns:
+        The plot files written.
+    """
     ds = xr.open_dataset(ncf_file)
 
     ret_val = []
@@ -122,12 +141,24 @@ WL_RAW_TO_CANONICAL = {
 }
 
 
-def plot_wl_profile(profile_file, dive_num, base_opts):
-    """Plot a text version of a reduced WetLabs (optical) profile"""
+def plot_wl_profile(
+    profile_file: pathlib.Path, dive_num: int, base_opts: BaseOpts.BaseOptions
+) -> list[pathlib.Path]:
+    """Plot a text version of a reduced WetLabs (optical) profile.
+
+    Args:
+        profile_file: The reduced profile (.npro_wl.dat) - a %first_bin_depth/%bin_width/%columns
+            header, then the columns.
+        dive_num: The dive number.
+        base_opts: Options object.
+
+    Returns:
+        The plot files written; empty if the header can't be read (logged).
+    """
     first_bin_depth = None
     bin_width = None
     names = None
-    with open(profile_file, "r") as fi:
+    with profile_file.open("r") as fi:
         for ll in fi.readlines():
             if ll.startswith("%first_bin_depth"):
                 first_bin_depth = float(ll.split(":")[1])
@@ -138,7 +169,7 @@ def plot_wl_profile(profile_file, dive_num, base_opts):
 
     if first_bin_depth is None or bin_width is None or names is None:
         log_error(f"Could not read header from {profile_file}")
-        return None
+        return []
 
     data = np.genfromtxt(profile_file, comments="%", names=names)
     depth = np.arange(first_bin_depth, bin_width * len(data[names[0]]), bin_width)
@@ -153,13 +184,23 @@ def plot_wl_profile(profile_file, dive_num, base_opts):
     return plot_wl_profile_core(depth, channels, dive_num, base_opts)
 
 
-def plot_wl_profile_core(depth, channels, dive_num, base_opts):
-    """Core plotting routine for a WetLabs optical profile (blue/red
-    scattering, chlorophyll fluorescence vs depth).
+def plot_wl_profile_core(
+    depth: np.ndarray, channels: dict[str, np.ndarray], dive_num: int, base_opts: BaseOpts.BaseOptions
+) -> list[pathlib.Path]:
+    """Core plotting routine for a WetLabs optical profile (blue/red scattering, chlorophyll fluorescence vs depth).
 
     Raw counts, not calibrated - this is a quick network preview, not the
     full per-dive WetLabs plot (see Plotting/DiveWetlabs.py for that),
     whose channel names/colors this mirrors for visual consistency.
+
+    Args:
+        depth: Bin depths (m).
+        channels: Raw counts per bin, keyed by canonical channel name (sig470nm, sig700nm, sig695nm).
+        dive_num: The dive number.
+        base_opts: Options object.
+
+    Returns:
+        The plot files written.
     """
     ret_val = []
 
@@ -218,8 +259,27 @@ def plot_wl_profile_core(depth, channels, dive_num, base_opts):
     return ret_val
 
 
-def plot_ts_profile_core(bin_width, depth, temperature, salinity, dive_num, base_opts):
-    """Core plotting routine"""
+def plot_ts_profile_core(
+    bin_width: float,
+    depth: np.ndarray | xr.DataArray,
+    temperature: np.ndarray | xr.DataArray,
+    salinity: np.ndarray | xr.DataArray,
+    dive_num: int | xr.DataArray,
+    base_opts: BaseOpts.BaseOptions,
+) -> list[pathlib.Path]:
+    """Core plotting routine for a reduced TS profile (temperature, salinity and density vs depth).
+
+    Args:
+        bin_width: Bin width (m).
+        depth: Bin depths (m).
+        temperature: Temperature per bin (degC).
+        salinity: Salinity per bin (PSU).
+        dive_num: The dive number (a scalar DataArray from a network netCDF file).
+        base_opts: Options object.
+
+    Returns:
+        The plot files written.
+    """
     ret_val = []
 
     fig = plotly.graph_objects.Figure()
@@ -499,7 +559,12 @@ def plot_ts_profile_core(bin_width, depth, temperature, salinity, dive_num, base
 
 def load_additional_arguments() -> tuple[list[str], dict, dict]:
     """Defines and extends arguments related to this extension.
-    Called by BaseOpts when the extension is set to be loaded
+
+    Called by BaseOpts when the extension is set to be loaded.
+
+    Returns:
+        (the BaseOpts options this extension also uses, its option groups (none), its own
+        options (none)).
     """
     return (
         # Add this module to these options defined in BaseOpts
@@ -533,18 +598,28 @@ def main(
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-):
-    """Basestation extension for plotting X3 compressed TS profiles
+) -> int:
+    """Basestation extension for plotting X3 compressed TS profiles.
+
+    Args:
+        cmdline_args: Command line arguments, when run stand-alone.
+        instrument_id: The glider's id (unused).
+        base_opts: Options object - None when run stand-alone (built from cmdline_args).
+        sg_calib_file_name: The mission's sg_calib_constants.m (unused).
+        dive_nc_file_names: The dive netCDF files processed in this run (unused).
+        nc_files_created: The netCDF files created or updated in this run (unused).
+        processed_other_files: The other files processed in this run - the reduced profiles to
+            plot are taken from it, and the plots written are appended to it. None when run
+            stand-alone (the --profile_filenames, or the mission's .ncdf/.npro_ct.dat/.npro_wl.dat).
+        known_mailer_tags: The tags .mailer accepts (unused).
+        known_ftp_tags: The tags .ftp accepts (unused).
+        processed_file_names: All the files processed in this run (unused).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-
     if base_opts is None:
         add_to_arguments, _, _ = load_additional_arguments()
 
@@ -655,7 +730,7 @@ def main(
             continue
         try:
             plots = plot_wl_profile(wl_profile_file_name, dive_num, base_opts)
-            if processed_other_files is not None and plots is not None:
+            if processed_other_files is not None:
                 for p in plots:
                     processed_other_files.append(p)
 

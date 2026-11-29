@@ -52,7 +52,7 @@ def _append_calib_const(mission_dir: pathlib.Path, line: str) -> None:
         mission_dir: mission directory containing sg_calib_constants.m.
         line: line to append (e.g. "smooth_truck_pressure = 1;").
     """
-    with open(mission_dir / "sg_calib_constants.m", "a") as f:
+    with (mission_dir / "sg_calib_constants.m").open("a") as f:
         f.write("\n" + line + "\n")
 
 
@@ -60,7 +60,7 @@ def _append_calib_const(mission_dir: pathlib.Path, line: str) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _skip_adcp_postnetcdf_extension(monkeypatch):
+def _skip_adcp_postnetcdf_extension(monkeypatch: pytest.MonkeyPatch) -> None:
     """Skips the unrelated adcp/BaseADCP.py postnetcdf extension for these tests.
 
     That extension is a separate, in-development ADCP inversion subsystem (its own
@@ -74,7 +74,7 @@ def _skip_adcp_postnetcdf_extension(monkeypatch):
     )
 
 
-def test_reprocess_default_unchanged(tmp_path, caplog):
+def test_reprocess_default_unchanged(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """With neither new flag set, no pressure_raw is added (regression guard)."""
     mission_dir = tmp_path / "mission_dir"
     testutils.run_mission(
@@ -90,7 +90,7 @@ def test_reprocess_default_unchanged(tmp_path, caplog):
         assert "pressure_raw" not in ds.variables
 
 
-def test_reprocess_smoothing_enabled(tmp_path, caplog):
+def test_reprocess_smoothing_enabled(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """With smooth_truck_pressure=1, pressure_raw is added and pressure is smoother."""
     mission_dir = tmp_path / "mission_dir"
 
@@ -117,7 +117,7 @@ def test_reprocess_smoothing_enabled(tmp_path, caplog):
         assert np.max(np.abs(press - press_raw)) < 5.0  # dbar
 
 
-def test_reprocess_gold_standard_slope_correction(tmp_path, caplog):
+def test_reprocess_gold_standard_slope_correction(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """With depth_slope_correction_gold_standard set, pressure tracks ad2cp_pressure better."""
     mission_dir = tmp_path / "mission_dir"
 
@@ -165,7 +165,7 @@ def _synthetic_press(
     return t, press
 
 
-def test_smooth_pressure_basic():
+def test_smooth_pressure_basic() -> None:
     t, press = _synthetic_press()
     smoothed = Utils.smooth_pressure(t, press, window_secs=42.0, polyorder=3)
     assert smoothed.shape == press.shape
@@ -173,7 +173,7 @@ def test_smooth_pressure_basic():
     assert np.std(np.diff(smoothed)) < np.std(np.diff(press))
 
 
-def test_smooth_pressure_too_short(caplog):
+def test_smooth_pressure_too_short(caplog: pytest.LogCaptureFixture) -> None:
     t = np.array([0.0, 2.0])
     press = np.array([1.0, 2.0])
     result = Utils.smooth_pressure(t, press)
@@ -183,7 +183,7 @@ def test_smooth_pressure_too_short(caplog):
     )
 
 
-def test_smooth_pressure_nan(caplog):
+def test_smooth_pressure_nan(caplog: pytest.LogCaptureFixture) -> None:
     t, press = _synthetic_press(n=20)
     press[3] = np.nan
     result = Utils.smooth_pressure(t, press)
@@ -193,7 +193,7 @@ def test_smooth_pressure_nan(caplog):
     )
 
 
-def test_smooth_pressure_non_positive_interval(caplog):
+def test_smooth_pressure_non_positive_interval(caplog: pytest.LogCaptureFixture) -> None:
     t = np.zeros(5)
     press = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     result = Utils.smooth_pressure(t, press)
@@ -204,7 +204,7 @@ def test_smooth_pressure_non_positive_interval(caplog):
     )
 
 
-def test_smooth_pressure_window_larger_than_profile(caplog):
+def test_smooth_pressure_window_larger_than_profile(caplog: pytest.LogCaptureFixture) -> None:
     t = np.arange(0, 10, 2.0)
     press = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     result = Utils.smooth_pressure(t, press, window_secs=100.0)
@@ -217,7 +217,7 @@ def test_smooth_pressure_window_larger_than_profile(caplog):
 # --- Direct unit tests: Utils.fit_pressure_slope ---
 
 
-def test_fit_pressure_slope_recovers_known_slope():
+def test_fit_pressure_slope_recovers_known_slope() -> None:
     t = np.arange(0, 600, 2.0)
     press = 10 + 0.01 * t
     ref_press = press * 1.15
@@ -226,7 +226,7 @@ def test_fit_pressure_slope_recovers_known_slope():
     assert abs(slope - 1.15) < 0.01
 
 
-def test_fit_pressure_slope_no_overlap(caplog):
+def test_fit_pressure_slope_no_overlap(caplog: pytest.LogCaptureFixture) -> None:
     t = np.arange(0, 600, 2.0)
     press = np.ones_like(t)
     slope = Utils.fit_pressure_slope(t, press, t + 100000, press)
@@ -236,7 +236,7 @@ def test_fit_pressure_slope_no_overlap(caplog):
     )
 
 
-def test_fit_pressure_slope_too_few_samples(caplog):
+def test_fit_pressure_slope_too_few_samples(caplog: pytest.LogCaptureFixture) -> None:
     slope = Utils.fit_pressure_slope(
         np.array([0.0]), np.array([1.0]), np.arange(0, 10, 2.0), np.ones(5)
     )
@@ -246,7 +246,7 @@ def test_fit_pressure_slope_too_few_samples(caplog):
     )
 
 
-def test_fit_pressure_slope_insufficient_valid_samples(caplog):
+def test_fit_pressure_slope_insufficient_valid_samples(caplog: pytest.LogCaptureFixture) -> None:
     t = np.arange(0, 20, 2.0)
     press = np.arange(len(t), dtype=float)
     ref_press = np.full(len(t), np.nan)
@@ -272,7 +272,7 @@ def _base_calib_consts() -> dict:
     }
 
 
-def test_process_truck_pressure_neither_enabled():
+def test_process_truck_pressure_neither_enabled() -> None:
     t, press = _synthetic_press()
     out_press, raw = MakeDiveProfiles.process_truck_pressure(
         _base_calib_consts(), t, press, {}
@@ -281,7 +281,7 @@ def test_process_truck_pressure_neither_enabled():
     assert raw is None
 
 
-def test_process_truck_pressure_smoothing_only():
+def test_process_truck_pressure_smoothing_only() -> None:
     t, press = _synthetic_press()
     calib_consts = _base_calib_consts()
     calib_consts["smooth_truck_pressure"] = 1
@@ -293,7 +293,7 @@ def test_process_truck_pressure_smoothing_only():
     assert not np.array_equal(out_press, press)
 
 
-def test_process_truck_pressure_gold_standard_only():
+def test_process_truck_pressure_gold_standard_only() -> None:
     t, press = _synthetic_press()
     ref_press = press * 1.2
     calib_consts = _base_calib_consts()
@@ -306,7 +306,7 @@ def test_process_truck_pressure_gold_standard_only():
     np.testing.assert_allclose(out_press, press * 1.2, rtol=0.05)
 
 
-def test_process_truck_pressure_both_enabled():
+def test_process_truck_pressure_both_enabled() -> None:
     t, press = _synthetic_press()
     ref_press = press * 1.2
     calib_consts = _base_calib_consts()
@@ -320,7 +320,7 @@ def test_process_truck_pressure_both_enabled():
     assert not np.array_equal(out_press, press)
 
 
-def test_process_truck_pressure_missing_reference(caplog):
+def test_process_truck_pressure_missing_reference(caplog: pytest.LogCaptureFixture) -> None:
     t, press = _synthetic_press()
     calib_consts = _base_calib_consts()
     calib_consts["depth_slope_correction_gold_standard"] = "ad2cp_pressure"
@@ -332,7 +332,7 @@ def test_process_truck_pressure_missing_reference(caplog):
     assert any("not found" in record.getMessage() for record in caplog.records)
 
 
-def test_process_truck_pressure_explicit_depth_slope_correction_wins():
+def test_process_truck_pressure_explicit_depth_slope_correction_wins() -> None:
     """A depth_slope_correction that differs from the default suppresses auto-correction."""
     t, press = _synthetic_press()
     ref_press = press * 1.2

@@ -29,10 +29,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # fmt: off
-""" Plots mission energy consumption and projections
-"""
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots mission energy consumption and projections."""
 
 import collections
 import pathlib
@@ -98,7 +95,18 @@ def mission_energy(
         generate_plots: bool = True,
         dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots mission energy consumption and projections"""
+    """Plots mission energy consumption and projections.
+
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     log_info(f"Starting mission_energy {dive}")
 
     if dbcon is None:
@@ -177,7 +185,7 @@ def mission_energy(
         )
 
         scenario_t = collections.namedtuple(
-            "scenario_type",
+            "scenario_t",
             ["type_str", "dive_col", "cap_col", "dive_time", "dive_end"],
         )
 

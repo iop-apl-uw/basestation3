@@ -28,27 +28,25 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines and variables for creating NetCDF files for Seagliders"""
+"""Routines and variables for creating NetCDF files for Seagliders."""
 
 # import configparser
 import contextlib
 import sys
 import time
+import typing
 import uuid
 import warnings
-from typing import TYPE_CHECKING, Literal
 
 import netCDF4
 import numpy as np
 
+import BaseOpts
 import Globals
 import NODCModel
 import QC
 import Utils
 from BaseLog import log_critical, log_debug, log_error, log_warning
-
-if TYPE_CHECKING:
-    nc_var_metadata: dict[str, bool, Literal["i", "d", True, False], dict, tuple]
 
 nc_inf = np.array([np.inf], dtype=np.float64)[0]  # CF1.4 ensure double
 nc_nan = np.array([np.nan], dtype=np.float64)[0]  # CF1.4 ensure double
@@ -80,33 +78,86 @@ nc_ancillary_variables = "ancillary_variables"
 
 
 # Support functions for creating and merging global attributes
-def nc_ISO8601_date(epoch_time):
-    """return an epoch_time ala time.time() in required metadata standard format"""
+def nc_ISO8601_date(epoch_time: float) -> str:
+    """An epoch time (as time.time()) in the metadata standard's format.
+
+    Args:
+        epoch_time: The time.
+
+    Returns:
+        e.g. "2026-10-21T16:17:52Z".
+    """
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch_time))
 
 
 # These functions compare date strings for mergers
-def nc_earliest_date(global_name, master_value, slave_value):  # pylint: disable=unused-argument
-    """Returns ealiest date"""
+def nc_earliest_date[T: (str, float)](global_name: str, master_value: T, slave_value: T) -> T:
+    """The earlier of two dates (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return master_value if master_value <= slave_value else slave_value
 
 
-def nc_latest_date(global_name, master_value, slave_value):  # pylint: disable=unused-argument
-    """Returns ealiest date"""
+def nc_latest_date[T: (str, float)](global_name: str, master_value: T, slave_value: T) -> T:
+    """The later of two dates (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return master_value if master_value > slave_value else slave_value
 
 
-def nc_copy(global_name, master_value, slave_value):  # pylint: disable=unused-argument
-    """Returns a copy"""
+def nc_copy(global_name: str, master_value: object, slave_value: object) -> object:
+    """The slave's value (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return slave_value
 
 
-def nc_stet(global_name, master_value, slave_value):  # pylint: disable=unused-argument
-    """don't ask, don't tell"""
+def nc_stet(global_name: str, master_value: object, slave_value: object) -> object:
+    """The master's value, unchanged (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return master_value
 
 
-def nc_identical(global_name, master_value, slave_value):  # pylint: disable=unused-argument
+def nc_identical(global_name: str, master_value: object, slave_value: object) -> object:
+    """The master's value; a warning if the slave's differs (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     if master_value != slave_value:
         log_warning(
             "NC global values for %s don't match during merge ('%s' vs. '%s') -- using '%s'"
@@ -115,15 +166,45 @@ def nc_identical(global_name, master_value, slave_value):  # pylint: disable=unu
     return nc_stet(global_name, master_value, slave_value)
 
 
-def nc_remove(global_name, master_value, slave_value):  # pylint: disable=unused-argument
+def nc_remove(global_name: str, master_value: object, slave_value: object) -> object:
+    """None - drop the global (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return None  # signal to delete the entry from globals
 
 
-def nc_max(global_name, master_value, slave_value):  # pylint: disable=unused-argument
+def nc_max[T: (str, float)](global_name: str, master_value: T, slave_value: T) -> T:
+    """The larger value (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return max(master_value, slave_value)
 
 
-def nc_min(global_name, master_value, slave_value):  # pylint: disable=unused-argument
+def nc_min[T: (str, float)](global_name: str, master_value: T, slave_value: T) -> T:
+    """The smaller value (a global's merge rule).
+
+    Args:
+        global_name: The global attribute.
+        master_value: The accumulated value.
+        slave_value: The value being merged in.
+
+    Returns:
+        The merged value.
+    """
     return min(master_value, slave_value)
 
 
@@ -134,7 +215,7 @@ def nc_min(global_name, master_value, slave_value):  # pylint: disable=unused-ar
 # during make_mission_profiles/timeseries:
 # [cnf_override,init_fn,merge_fn]
 
-nc_global_variables = {
+nc_global_variables: dict[str, list[typing.Any]] = {
     "project": [True, nc_copy, nc_stet],  # mission title
     "title": [
         True,
@@ -285,16 +366,13 @@ nc_global_variables = {
 # key/value present in slave but absent in master: decide if slave should be copied
 # NOT HANDLED: key/value present in master but absent in slave: decide if master should be removed
 # key/value absent in master and slave -- nothing to do; caller will fill if need be
-def merge_nc_globals(master_globals_d, slave_globals_d):
-    """Merge NC global attributes from slave into master dictionary
-    Input:
-    master_globals_d -- accumulating dict of global key/value pairs
-    slave_globals_d  -- dict of global key/value pairs that might update master
+def merge_nc_globals(master_globals_d: dict, slave_globals_d: dict) -> None:
+    """Merges netCDF global attributes from slave into master, by each global's merge rule.
 
-    Output: None
-    Side-effect: master_globals_d dictionary is updated, if appropriate
+    Args:
+        master_globals_d: The accumulating globals (updated).
+        slave_globals_d: Globals that might update master.
     """
-
     for key, slave_value in list(slave_globals_d.items()):
         try:
             merge_fns = nc_global_variables[key]
@@ -302,7 +380,7 @@ def merge_nc_globals(master_globals_d, slave_globals_d):
             # unknown global
             # remove it and note it here
             log_warning(f"Unknown NC global attribute during merge '{key}' -- skipping")
-            merge_fns = [False, nc_remove, nc_remove]
+            merge_fns = (False, nc_remove, nc_remove)
 
         _, init_fn, merge_fn = merge_fns
         try:
@@ -320,8 +398,13 @@ def merge_nc_globals(master_globals_d, slave_globals_d):
                 del master_globals_d[key]  # remove it if it exists
 
 
-def merge_instruments(master_instruments_d, slave_instruments_d):
-    """Combine master and slave dictionaries into the master"""
+def merge_instruments(master_instruments_d: dict, slave_instruments_d: dict) -> None:
+    """Combines the slave's instruments into the master's.
+
+    Args:
+        master_instruments_d: The accumulating instruments (updated).
+        slave_instruments_d: Instruments to add.
+    """
     for key, slave_value in list(slave_instruments_d.items()):
         try:
             # values for both master and slave: merge
@@ -338,13 +421,17 @@ def merge_instruments(master_instruments_d, slave_instruments_d):
                 del master_instruments_d[key]  # remove it if it exists
 
 
-def update_globals_from_nodc(base_opts, globals_d):
+def update_globals_from_nodc(base_opts: BaseOpts.BaseOptions, globals_d: dict) -> None:
     """Updates globals_d from the site, group (--group_etc) and mission NODC.yml files, if any.
 
     Checked and merged by NODCModel (site, then group, then mission, each overriding
     the earlier ones; a null leaves the earlier or default value). A bad key is dropped and an unusable
     file skipped, each logged at file:line with the NODC_CONFIG alert; the rest
     still applies. Check a mission's files with NODCModel.py check_merged.
+
+    Args:
+        base_opts: The options (basestation_etc, group_etc, mission_dir).
+        globals_d: The globals (updated).
     """
     result = NODCModel.load_merged(NODCModel.config_files(base_opts))
     for change in result.changes:
@@ -358,9 +445,17 @@ def update_globals_from_nodc(base_opts, globals_d):
         globals_d[k] = v
 
 
-def form_NODC_title(instruments, nodc_globals_d, nc_globals_d, mission_title):
-    """Form an NODC-acceptable title for a per-dive nc file
-    NODC requests this for better search support
+def form_NODC_title(instruments: list[str], nodc_globals_d: dict, nc_globals_d: dict, mission_title: str) -> str:
+    """Forms an NODC-acceptable title for a per-dive netCDF file (NODC asks for it, for search).
+
+    Args:
+        instruments: The dive's instruments.
+        nodc_globals_d: The NODC globals.
+        nc_globals_d: The file's globals.
+        mission_title: The mission's title.
+
+    Returns:
+        The title.
     """
     # We always report 'physical' (e.g., CT, depth, etc.) info
     data_types = ["physical"]
@@ -390,15 +485,14 @@ def form_NODC_title(instruments, nodc_globals_d, nc_globals_d, mission_title):
 
 
 # See load_dive_profile_data() in MDP for the 'reader'
-def write_nc_globals(nc_file, globals_d, base_opts):
-    """Write global attributes to the NC file
-    Input:
-    nc_file -- file handle to writable NC file
-    globals_d -- dict of global key/value pairs
-    base_opts -- dict of basestation options
-    Output: None
-    """
+def write_nc_globals(nc_file: netCDF4.Dataset, globals_d: dict, base_opts: BaseOpts.BaseOptions) -> None:
+    """Writes global attributes to a netCDF file.
 
+    Args:
+        nc_file: The writable netCDF file.
+        globals_d: The globals.
+        base_opts: The options.
+    """
     # Ensure these global attribute values on any new file we write
     now_date = nc_ISO8601_date(time.time())
     # local_date = time.asctime(time.localtime(time.time()))
@@ -584,8 +678,25 @@ nc_ctd_time_var = "ctd_time"
 # called from init_sensors, which registers the truck info as well
 
 
+# Set (and reset) by set_globals() - declared here so type checkers know them
+nc_mdp_data_info: dict[str, str]  # info -> dim_name
+nc_mdp_time_vars: dict[str, str]  # registered dim_name -> time_var
+nc_mdp_instrument_vars: dict[str, str]  # dim_info to instrument variable
+nc_mdp_mmt_vars: dict[str, str]  # registered dim_name -> constructed var to hold dive numbers in MMT
+nc_data_infos: list[str]  # registered infos with time_vars
+nc_instrument_to_data_kind: dict[str, str]  # e.g., sbe41 => 'physical', etc.
+nc_dim_profile: str
+nc_dim_depth: str
+nc_dim_dives: str
+nc_char_dims: dict[int, str]
+nc_string_dim_format: str
+nc_var_metadata: dict[str, list]  # var -> [include in mission files, nc type, attributes, dim_infos]
+ensure_long_names: bool
+after_static_check: bool
+
+
 def set_globals() -> None:
-    """Allows global varaibles to be reset externally"""
+    """Allows global varaibles to be reset externally."""
     global \
         nc_mdp_data_info, \
         nc_mdp_time_vars, \
@@ -3799,10 +3910,16 @@ set_globals()
 
 
 def register_sensor_dim_info(
-    dim_info, dim_name, time_var, data=False, instrument_var=None
-):
-    """Register the default dimension name and associated time nc var for dim info
-    Also registers the dim_info, of course.
+    dim_info: str, dim_name: str, time_var: str | None, data: bool | str = False, instrument_var: str | None = None
+) -> None:
+    """Registers a dim_info: its default dimension name and its time variable.
+
+    Args:
+        dim_info: The dim_info, e.g. "sbect_data_info".
+        dim_name: Its default dimension name.
+        time_var: Its time variable, or None.
+        data: The data kind (e.g. "physical") if it holds sensor data, else False.
+        instrument_var: Its instrument variable, or None.
     """
     if dim_info in nc_mdp_data_info:
         log_error(f"Duplicate registration of {dim_info} -- ignored", "parent")
@@ -3840,8 +3957,15 @@ def register_sensor_dim_info(
         nc_mdp_instrument_vars[dim_info] = instrument_var
 
 
-def fetch_instrument_metadata(dim_info):
-    """Find instrument metadata, given the dimension info"""
+def fetch_instrument_metadata(dim_info: str) -> dict:
+    """Finds a dim_info's instrument metadata.
+
+    Args:
+        dim_info: The dim_info.
+
+    Returns:
+        The instrument's metadata (the table's own dict - callers update it), or an empty dict if it has none.
+    """
     if dim_info in nc_mdp_instrument_vars:
         instrument_var = nc_mdp_instrument_vars[dim_info]
         try:
@@ -3850,15 +3974,20 @@ def fetch_instrument_metadata(dim_info):
             _, _, meta_data_d, _ = nc_var_metadata[instrument_var]
             return meta_data_d
         except KeyError:
-            return None
+            return {}
     else:
-        return None
+        return {}
 
 
-def assign_dim_info_dim_name(nc_info_d, dim_info, dim_name):
-    """During processing of an nc file assign what actual dimension to use
-    for a specific dim_info.  This is recorded in a transient nc_info dictionary
-    associated with a specific file.
+def assign_dim_info_dim_name(nc_info_d: dict, dim_info: str, dim_name: str) -> None:
+    """Assigns the actual dimension a dim_info uses, while processing a netCDF file.
+
+    Recorded in the file's transient nc_info dictionary.
+
+    Args:
+        nc_info_d: The file's dimension info (updated).
+        dim_info: The dim_info.
+        dim_name: The dimension.
     """
     if dim_name:
         try:
@@ -3888,10 +4017,15 @@ def assign_dim_info_dim_name(nc_info_d, dim_info, dim_name):
         log_error(f"Missing dimension name to assign to {dim_info}", "parent")
 
 
-def assign_dim_info_size(nc_info_d, dim_info, size):
-    """During processing of an nc file assign a size to a dimension
-    for a specific dim_info.  This is recorded in a transient nc_info dictionary
-    associated with a specific file.
+def assign_dim_info_size(nc_info_d: dict, dim_info: str, size: int) -> None:
+    """Assigns the size of a dim_info's dimension, while processing a netCDF file.
+
+    Recorded in the file's transient nc_info dictionary.
+
+    Args:
+        nc_info_d: The file's dimension info (updated).
+        dim_info: The dim_info.
+        size: The size.
     """
     if size is None or size == 0:
         # this can happen for very old missions where, e.g., there is no gc_state_info ($STATE)
@@ -3927,20 +4061,26 @@ def assign_dim_info_size(nc_info_d, dim_info, size):
 
 
 def form_nc_metadata(
-    nc_var=None,
-    include_in_mission_profile=False,
-    nc_data_type="d",
-    meta_data_d=None,
-    mdp_dim_info=nc_scalar,
-):
-    """Create a valid nc_var metadata entry for the table above
-    Encodes default policies and ensures CF compliance in metadata, etc.
+    nc_var: str | None = None,
+    include_in_mission_profile: bool | str = False,
+    nc_data_type: str | None = "d",
+    meta_data_d: dict | None = None,
+    mdp_dim_info: tuple = nc_scalar,
+) -> list | None:
+    """Creates a valid metadata entry for nc_var_metadata.
 
-    If var is specified, updates the table with a warning on replacement
+    Encodes default policies and ensures CF compliance in metadata, etc. If nc_var is given, the entry is put
+    in the table, with a warning if it replaces one.
+
+    Args:
+        nc_var: The variable, or None to only build the entry.
+        include_in_mission_profile: Whether (and how - "f" for both files) it goes into the mission files.
+        nc_data_type: Its netCDF type code ("d", "f", "i", "c", "Q").
+        meta_data_d: Its attributes.
+        mdp_dim_info: Its dim_infos.
 
     Returns:
-    md - the metadata entry
-    None - if error
+        The entry, or None for an error (logged).
     """
     global after_static_check
     if after_static_check:
@@ -4004,19 +4144,16 @@ def form_nc_metadata(
     return md
 
 
-def ensure_CF_compliance():
-    """Map over (combined) metadata table and ensure attributes, units, names, etc
-    are compliant with the nc_convention_version declared above.
+def ensure_CF_compliance() -> None:
+    """Makes the (combined) metadata table's attributes, units, names, etc. CF compliant.
 
-    Input: None
-    Output: None
-    Side-effect: nc_var_metadata attribute hashes are updated, if needed
+    Per the nc_convention_version declared above; nc_var_metadata is updated in place.
     """
     # Write this code so it converts table entries once and is a NOP if called several times
     global after_static_check
 
     well_formed = True  # assume all metadata are well-formed
-    nc_coordinate_vars_local = {}  # reset
+    nc_coordinate_vars_local: dict[str, dict[str, str]] = {}  # dim_info -> axis -> var_name
     for var_name, md in list(nc_var_metadata.items()):
         if len(md) < 4:
             log_error(f"No dim info for {var_name} {md}")
@@ -4058,7 +4195,8 @@ def ensure_CF_compliance():
     # coordinates_d for each dim_info maps an axis to a var_name
     # form a documentation string that maps an axis to a variable name
     # all coordinates must be pre-declared
-    for dim_info, coordinates_d in list(nc_coordinate_vars_local.items()):
+    coordinate_strings: dict[str, str] = {}  # dim_info -> "T X Y Z" variable names
+    for dim_info, coordinates_d in nc_coordinate_vars_local.items():
         coordinates = ""
         prefix = ""
         for axis in ["T", "X", "Y", "Z"]:  # order matters to NODC
@@ -4068,10 +4206,10 @@ def ensure_CF_compliance():
                 prefix = " "
             except KeyError:
                 pass  # no such axis is ok...
-        nc_coordinate_vars_local[dim_info] = coordinates  # replace with string
+        coordinate_strings[dim_info] = coordinates
 
     # fix up meta_data_d for coordinates
-    # can only do this after nc_coordinate_vars_local is computed above
+    # can only do this after coordinate_strings is computed above
     # mmt_time_vars = list(nc_mdp_time_vars.values())
     for _, md in list(nc_var_metadata.items()):
         include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
@@ -4091,21 +4229,21 @@ def ensure_CF_compliance():
             #             ] = "[TIME]"  # this would be replaced with the associated time variable
 
             if (
-                mdi in nc_coordinate_vars_local
+                mdi in coordinate_strings
                 and "axis" not in meta_data_d  # we have some coordinates
                 and mdi == nc_ctd_results_info  # this is not a primary axis
             ):  # limit this to ctd_results only per NODC
-                meta_data_d[nc_coordinates] = nc_coordinate_vars_local[
+                meta_data_d[nc_coordinates] = coordinate_strings[
                     mdi
                 ]  # update coordinates string for documentation
     after_static_check = True
 
 
-def init_tables(init_dict):
-    """Updates global structures based on configured loggers/sensors in the basestation installation
+def init_tables(init_dict: dict[str, dict]) -> None:
+    """Updates global structures based on configured loggers/sensors in the basestation installation.
 
-    @param init_dict: A dictionary of initialization dictionaries
-
+    Args:
+        init_dict: Extension name -> its initialization dictionary.
     """
     for d in init_dict.values():
         if "netcdf_metadata_adds" in d:
@@ -4144,13 +4282,22 @@ def init_tables(init_dict):
             log_critical(f"Undeclared instrument_var var {instrument_var}")
 
 
-def reset_nc_char_dims():
-    """Reset the dictionary of string dimensions for the a new NC file"""
+def reset_nc_char_dims() -> None:
+    """Reset the dictionary of string dimensions for the a new NC file."""
     global nc_char_dims  # just for clarity
     nc_char_dims = {}
 
 
-def find_string_dim(string_size, nc_file):
+def find_string_dim(string_size: int, nc_file: netCDF4.Dataset) -> str:
+    """The string dimension of a size in a netCDF file, created the first time it's needed.
+
+    Args:
+        string_size: The strings' length.
+        nc_file: The file being written.
+
+    Returns:
+        The dimension's name.
+    """
     global nc_char_dims
     try:
         var_dims = nc_char_dims[
@@ -4165,36 +4312,33 @@ def find_string_dim(string_size, nc_file):
 
 
 def create_nc_var(
-    nc_file,
-    var_name,
-    var_dims,
-    profile,
-    value=None,
-    additional_meta_data_d=None,
-    remove_meta_data=None,
-    timeseries_val=False,
-):
-    """Given a netCDF variable name, construct a netCDF variable, with the
-    specified dimension of the type and missing value specified in the var metadata
-    table.  If no metadata derive defaults from type.  Handle character-based strings
-    by adding an appropriate dimension, if needed.
+    nc_file: netCDF4.Dataset,
+    var_name: str,
+    var_dims: tuple[str, ...],
+    profile: bool,
+    value: typing.Any = None,  # noqa: ANN401 - a scalar, string or array, by var_dims and the metadata
+    additional_meta_data_d: dict | None = None,
+    remove_meta_data: list[str] | None = None,
+    timeseries_val: bool | str = False,
+) -> netCDF4.Variable | None:
+    """Creates a netCDF variable with the type, dimensions and missing value from the metadata table.
 
-    Input:
-        nc_file - file to create variable in
-        var_name - name of the netCDF variable
-        var_dims  - tuple of names of any netCDF dimensions
-        profile - True if the netCDF file is a profile file, False if it is a timeseries file
-        value - the value to be assigned (optional, in case the caller wants to do it)
-        additional_meta_data_d - an optional dictonary of attributes for this variable; will override existing
-        remove_meta_data - an optional list of attribute tags to remove from the metadata
+    With no metadata, defaults are derived from the type. Character strings get a string dimension as needed
+    (nc_char_dims holds those in use by nc_file).
 
-    Output:
-        Returns an instance of a netCDF vaiable
-        None if variable cannot be created
+    Args:
+        nc_file: The file to create it in.
+        var_name: The variable.
+        var_dims: Its dimensions.
+        profile: Whether the file is a profile file (else a timeseries file).
+        value: A value to assign, if the caller wants it done here.
+        additional_meta_data_d: Attributes overriding the metadata table's.
+        remove_meta_data: Attributes to leave out.
+        timeseries_val: Whether value is a timeseries value - or, for one, a type code ("d", "f", "i",
+            "c") to store it as.
 
-    Uses:
-        nc_var_metadata - dictionary for netcdf variables metadata
-        nc_char_dims - dictionary of character dimensions currently in use by nc_file
+    Returns:
+        The variable, or None if it can't be created (logged).
     """
     if var_name in nc_file.variables:
         log_debug(f"{var_name} already defined")
@@ -4215,6 +4359,8 @@ def create_nc_var(
             None, nc_data_type=None
         )  # default scalar metadata with nc_data_type explicitly None -- see below
 
+    if md is None:
+        return None  # form_nc_metadata logged why
     include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
     if timeseries_val:
         if isinstance(timeseries_val, str):
@@ -4264,7 +4410,7 @@ def create_nc_var(
 
     if nc_data_type == "Q":  # Handle QC encoding
         nc_data_type = "c"  # coerce type and value
-        value = QC.encode_qc(value)
+        value = typing.cast(typing.Any, QC.encode_qc(value))
 
     if var_dims == nc_scalar:  # scalar variable?
         # DEBUG print "create_dim: %s None" % var_name
@@ -4282,11 +4428,11 @@ def create_nc_var(
                 )
                 return None
             size = len(value)
-            var_dims = find_string_dim(size, nc_file)
+            var_dims = (find_string_dim(size, nc_file),)
             nc_var = nc_file.createVariable(
                 var_name,
                 "c",
-                (var_dims,),
+                var_dims,
                 compression="zlib",
                 complevel=9,
                 fill_value=meta_data_d.get("_FillValue", False),

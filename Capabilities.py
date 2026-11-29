@@ -38,8 +38,6 @@ runs) would still hold CAP_SETUID/CAP_SETGID and could make itself root.
 drop_all_capabilities() closes that gap.
 """
 
-from __future__ import annotations
-
 import ctypes
 import os
 import sys

@@ -39,12 +39,12 @@ import MakeMissionTimeSeries
 import Reprocess
 
 
-def test_reprocess(tmp_path, caplog):
+def test_reprocess(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     extension_filename = pathlib.Path.cwd().joinpath("etc/.extensions")
     if not extension_filename.exists():
-        pytest.skip(reason=f"{extension_filename} does not exist")
+        pytest.skip(f"{extension_filename} does not exist")  # ty: ignore[too-many-positional-arguments]
 
-    with open(extension_filename) as fi:
+    with extension_filename.open() as fi:
         f_found_base_adcp = False
         for line in fi.readlines():
             if line.startswith("#"):
@@ -53,7 +53,7 @@ def test_reprocess(tmp_path, caplog):
                 f_found_base_adcp = True
 
         if not f_found_base_adcp:
-            pytest.skip(reason=f"BaseADCP.py not installed in {extension_filename}")
+            pytest.skip(f"BaseADCP.py not installed in {extension_filename}")  # ty: ignore[too-many-positional-arguments]
 
     data_dir = pathlib.Path("testdata/sg171_EKAMSAT_Apr24")
     mission_dir = tmp_path / "mission_dir"
@@ -91,12 +91,14 @@ def test_reprocess(tmp_path, caplog):
         assert dsi.variables[v].dtype == t
 
 
-def test_whole_mission(tmp_path, caplog):
+def test_whole_mission(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     extension_filename = pathlib.Path.cwd().joinpath("etc/.extensions")
     if not extension_filename.exists():
-        pytest.skip(reason=f"{extension_filename} does not exist")
+        pytest.skip(f"{extension_filename} does not exist")  # ty: ignore[too-many-positional-arguments]
 
-    with open(extension_filename) as fi:
+    with extension_filename.open() as fi:
         f_found_base_adcp = False
         for line in fi.readlines():
             if line.startswith("#"):
@@ -105,7 +107,7 @@ def test_whole_mission(tmp_path, caplog):
                 f_found_base_adcp = True
 
         if not f_found_base_adcp:
-            pytest.skip(reason=f"BaseADCP.py not installed in {extension_filename}")
+            pytest.skip(f"BaseADCP.py not installed in {extension_filename}")  # ty: ignore[too-many-positional-arguments]
 
     data_dir = pathlib.Path("testdata/sg171_EKAMSAT_Apr24_with_adcp")
     mission_dir = tmp_path / "mission_dir"

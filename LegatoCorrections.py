@@ -28,25 +28,40 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Thermal-iniertia corrections for legato ctd
-"""
+"""Thermal-iniertia corrections for legato ctd."""
 import gsw
 import numpy as np
 import scipy.interpolate
 import seawater
+import seawater.constants
 from scipy import signal
 
+import BaseOpts
 import QC
 from BaseLog import log_debug, log_info
 
 
-def interp1(t1, data, t2, assume_sorted=False, extrapolate=False, extend=False):
-    """
-    Interpolates to find Vq, the values of the
-    underlying function V=F(X) at the query points Xq.
-    """
+def interp1(
+    t1: np.ndarray,
+    data: np.ndarray,
+    t2: np.ndarray,
+    assume_sorted: bool = False,
+    extrapolate: bool = False,
+    extend: bool = False,
+) -> np.ndarray:
+    """Interpolates to find Vq, the values of the underlying function V=F(X) at the query points Xq.
 
+    Args:
+        t1: The sample points (X).
+        data: The values at t1 (V).
+        t2: The query points (Xq).
+        assume_sorted: t1 is already in ascending order.
+        extrapolate: Extrapolate outside t1's range (otherwise NaN there).
+        extend: First copy the end values out to t2's range.
+
+    Returns:
+        The values at t2.
+    """
     if extend:
         # add 'nearest' data item to the ends of data and t1
         if t2[0] < t1[0]:
@@ -72,31 +87,43 @@ def interp1(t1, data, t2, assume_sorted=False, extrapolate=False, extend=False):
 
 
 def legato_correct_ct(
-    base_opts,
-    sg_calib_consts_d,
-    legato_time,
-    legato_press,
-    legato_temp,
-    legato_temp_qc,
-    legato_conduc,
-    legato_conduc_qc,
-    legato_salin,
-    legato_salin_qc,
-    legato_conductemp,
-):
-    """
-    Performs thermal iniertia corrections for the legato ctd
+    base_opts: BaseOpts.BaseOptions,
+    sg_calib_consts_d: dict,
+    legato_time: np.ndarray,
+    legato_press: np.ndarray,
+    legato_temp: np.ndarray,
+    legato_temp_qc: np.ndarray,
+    legato_conduc: np.ndarray,
+    legato_conduc_qc: np.ndarray,
+    legato_salin: np.ndarray,
+    legato_salin_qc: np.ndarray,
+    legato_conductemp: np.ndarray,
+) -> tuple[
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+]:
+    """Performs thermal iniertia corrections for the legato ctd.
 
-    Input:
-        legato_time - time of observations in seconds
-        legato_press - pressure from the legato instrument
-        legato_temp - temperature from the legato instrument
-        legato_temp_qc - QC vector for temperature
-        legato_conduc - conductivity from the legato instrument
-        legato_cond_qc - QC vector for cond
-        legato_salin - salinity derived from the legato instrument (currently unused)
-        legato_salin_qc - QC vector for salinity
-        legato_conductemp - conductivity temp from the legato instrument
+    Args:
+        base_opts: Options object (use_gsw picks the salinity routine).
+        sg_calib_consts_d: The calibration constants (legato_time_lag, legato_ctcoeff, legato_tau,
+            legato_alpha, legato_cond_press_correction).
+        legato_time: time of observations in seconds
+        legato_press: pressure from the legato instrument
+        legato_temp: temperature from the legato instrument
+        legato_temp_qc: QC vector for temperature
+        legato_conduc: conductivity from the legato instrument
+        legato_conduc_qc: QC vector for cond
+        legato_salin: salinity derived from the legato instrument (currently unused)
+        legato_salin_qc: QC vector for salinity
+        legato_conductemp: conductivity temp from the legato instrument
+
     Returns:
         corr_pressure - smoothed pressure signal used in the corrections
         corr_temperature - temperature corrected for time lag and termal error

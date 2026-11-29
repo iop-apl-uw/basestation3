@@ -28,11 +28,11 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for computing corrected temperature, salinity, glider speed and angle"""
+"""Routines for computing corrected temperature, salinity, glider speed and angle."""
 
 import math
-import os
 import time
+from pathlib import Path
 
 import gsw
 import numpy as np
@@ -42,6 +42,7 @@ import seawater
 from scipy.integrate import cumulative_trapezoid
 from scipy.interpolate import RectBivariateSpline
 
+import BaseOpts
 import QC
 import TraceArray
 import Utils
@@ -86,16 +87,26 @@ thermal_cond_polyurethane = (
 mode_cache = {}
 
 
-def load_thermal_inertia_modes(base_opts, num_modes=5, force=False, cell_type="SGgun"):
-    """Load thermal-inertia mode tables
-    base_opts -- options from which we get path to mode files
-    num_modes -- How many modes to use; should be an odd number
-                 - 1 is somewhat equivalent to previous version; though better, not best
-                 - 3 is a little better than 1 and quicker than 5
-                 - 5 is what CCE prefers
-                 - 0 disables modal correction and uses previous version
-    force     -- Force reloading of modal data
-    cell_type -- The type of CT instrument
+def load_thermal_inertia_modes(
+    base_opts: BaseOpts.BaseOptions,
+    num_modes: int = 5,
+    force: bool = False,
+    cell_type: str = "SGgun",
+) -> None:
+    """Load thermal-inertia mode tables.
+
+    Args:
+        base_opts: options from which we get path to mode files
+        num_modes: How many modes to use; should be an odd number
+            - 1 is somewhat equivalent to previous version; though better, not best
+            - 3 is a little better than 1 and quicker than 5
+            - 5 is what CCE prefers
+            - 0 disables modal correction and uses previous version
+        force: Force reloading of modal data
+        cell_type: The type of CT instrument.
+
+    Raises:
+        RuntimeError: The mode tables couldn't be read.
     """
     try:
         modes = mode_cache["modes"]
@@ -111,12 +122,12 @@ def load_thermal_inertia_modes(base_opts, num_modes=5, force=False, cell_type="S
         if num_modes > 0:
             # mode support
 
-            base_dir = os.path.join(base_opts.basestation_directory, "tsv_mat")
+            base_dir = Path(base_opts.basestation_directory) / "tsv_mat"
             # Explicitly bind filename for any error report below
-            filename = os.path.join(base_dir, "Bim%s" % cell_type)
+            filename = base_dir / f"Bim{cell_type}.mat"
             data_d = scipy.io.loadmat(filename)
             Bim = data_d["Bim"]
-            filename = os.path.join(base_dir, "Bem%s" % cell_type)
+            filename = base_dir / f"Bem{cell_type}.mat"
             data_d = scipy.io.loadmat(filename)
             Bem = data_d["Bem"]
             # Biot number bounds of the mode tables
@@ -130,9 +141,9 @@ def load_thermal_inertia_modes(base_opts, num_modes=5, force=False, cell_type="S
             mode_data = ()
             for mode in range(num_modes):
                 data_d = {}
-                filename = os.path.join(base_dir, "Tau%d%s" % (mode + 1, cell_type))
+                filename = base_dir / f"Tau{mode + 1}{cell_type}.mat"
                 scipy.io.loadmat(filename, data_d)
-                filename = os.path.join(base_dir, "Ai%d%s" % (mode + 1, cell_type))
+                filename = base_dir / f"Ai{mode + 1}{cell_type}.mat"
                 scipy.io.loadmat(filename, data_d)
                 # create interp2 'linear' spline closures.
                 mode_data = mode_data + (
@@ -158,19 +169,17 @@ def load_thermal_inertia_modes(base_opts, num_modes=5, force=False, cell_type="S
 
 
 # From MATLAB, not found in numpy
-def triang(L):
+def triang(L: float) -> np.ndarray:
     """Return an L-point triangular window in a vector w.
-    See matlab doc on triang(L), adjusted for 0-based indices
-    http://www.mathworks.com/access/helpdesk/help/toolbox/signal/triang.html
 
-    Input:
-      L - size of the vector
+    See matlab doc on triang(L), adjusted for 0-based indices
+    http://www.mathworks.com/access/helpdesk/help/toolbox/signal/triang.html.
+
+    Args:
+        L: size of the vector
 
     Returns:
-      w_v - triangular window
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
+        w_v - triangular window
     """
     L = int(L)  # ensure integer
     w_v = np.zeros(L)
@@ -179,28 +188,25 @@ def triang(L):
     midpoint = L_1 // 2
     for n in range(1, midpoint + 1):
         w_v[n - 1] = 2.0 * n / L_1 if odd else 2.0 * n / L
-    for n in range(midpoint + 1 if odd else L / 2 + 1 + 1, L_1):
+    for n in range(midpoint + 1 if odd else L // 2 + 1 + 1, L_1):
         w_v[n - 1] = 2.0 * (L - n + 1) / L_1 if odd else 2.0 * (L - n + 1) / L
     return w_v
 
 
-def trifilt(x_v, n):
-    """xf_v is x_v filtered with a triangular filter of half-width n
+def trifilt(x_v: np.ndarray, n: float) -> np.ndarray:
+    """Filters x_v with a triangular filter of half-width n.
+
     xf_v has the same length as x_v so that features in xf_v and x_v
     line up.  Endpoints are corrected by filter area so that
     effective filter area is half at the endpoints and progressively
-    increases to unity 2*n points from the ends of the series x_v
+    increases to unity 2*n points from the ends of the series x_v.
 
-    Input:
-      x_v - input vector
-      n - half-width size desired
+    Args:
+        x_v: input vector
+        n: half-width size desired
 
     Returns:
-      xf_v - filtered version of x_v
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
-
+        xf_v - filtered version of x_v
     """
     n = int(n)  # ensure integer
     m = len(x_v)
@@ -219,13 +225,26 @@ def trifilt(x_v, n):
 
 
 def filter_unsteady(
-    tau_i,
-    r_elapsed_time_s_v,
-    time_fine_s_v,
-    r_dt,
-    hdm_speed_steady_cm_s_v,
-    hdm_glide_angle_steady_rad_v,
-):
+    tau_i: float,
+    r_elapsed_time_s_v: np.ndarray,
+    time_fine_s_v: np.ndarray,
+    r_dt: float,
+    hdm_speed_steady_cm_s_v: np.ndarray,
+    hdm_glide_angle_steady_rad_v: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Adjusts the steady flight speeds and glide angles for unsteady flight.
+
+    Args:
+        tau_i: The flight's inertial lag (s); 0 leaves the steady values.
+        r_elapsed_time_s_v: The sample times (s).
+        time_fine_s_v: The fine (1 s) time grid the filtering is done on.
+        r_dt: The fine grid's step (s).
+        hdm_speed_steady_cm_s_v: The steady flight speeds (cm/s).
+        hdm_glide_angle_steady_rad_v: The steady glide angles (radians).
+
+    Returns:
+        The unsteady speeds (cm/s) and glide angles (degrees).
+    """
     if tau_i:
         # We deal with unsteady flight by smoothing accelerations assuming flight speed
         # is a 1st order inertial process with lag tau_i seconds
@@ -280,54 +299,71 @@ def filter_unsteady(
 #  e,g, np.logical_and(np.where(x > 2), np.where(y < 5))
 # empty index arrays no longer a problem?  But iteration still requires fancy footwork
 def TSV_iterative(
-    base_opts,
-    elapsed_time_s_v,
-    start_of_climb_i,
+    base_opts: BaseOpts.BaseOptions,
+    elapsed_time_s_v: np.ndarray,
+    start_of_climb_i: int,
     # measurements, corrected
-    temp_init_cor_v,
-    temp_init_cor_qc_v,
-    cond_init_cor_v,
-    cond_init_cor_qc_v,
-    salin_init_cor_v,
-    salin_init_cor_qc_v,
-    pressure_v,
-    vehicle_pitch_degrees_v,
+    temp_init_cor_v: np.ndarray,
+    temp_init_cor_qc_v: np.ndarray,
+    cond_init_cor_v: np.ndarray,
+    cond_init_cor_qc_v: np.ndarray,
+    salin_init_cor_v: np.ndarray,
+    salin_init_cor_qc_v: np.ndarray,
+    pressure_v: np.ndarray,
+    vehicle_pitch_degrees_v: np.ndarray,
     # info about the glider and the instrument
-    calib_consts,
-    directives,
-    volume_v,
+    calib_consts: dict,
+    directives: QC.ProfileDirectives,
+    volume_v: np.ndarray,
     # how to make the calculations
-    perform_thermal_inertia_correction,
-    interpolate_extreme_tmc_points,
-    use_averaged_speeds,
+    perform_thermal_inertia_correction: bool,
+    interpolate_extreme_tmc_points: bool,
+    use_averaged_speeds: bool,
     # initial guess about flight
-    gsm_speed_cm_s_v,
-    gsm_glide_angle_deg_v,
-    longitude,
-    latitude,
-):
-    """Compute and return corrected salinity (and possibly temperature) and glider speed consistent with
-    the buoyancy the corrected salinity implies.
+    gsm_speed_cm_s_v: np.ndarray,
+    gsm_glide_angle_deg_v: np.ndarray,
+    longitude: float,
+    latitude: float,
+) -> tuple[
+    bool,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+]:
+    """Compute corrected salinity (and possibly temperature) and consistent glider speed.
 
-    Input:
-      elapsed_time_s_v - elapsed time of each sample [s]
-      start_of_climb_i - start of climb (2nd apogee pump)
-      temp_init_cor_v - initial corrected temperature
-      temp_init_cor_qc_v - initial corrected temperature QC tags
-      cond_init_cor_v - initial corrected conductivity
-      cond_init_cor_qc_v - initial corrected conductivity QC tags
-      salin_init_cor_v - initial corrected salinity
-      salin_init_cor_qc_v - initial corrected salinity QC tags
-      pressure_v - observed pressure corrected for latitude [psi]?
-      vehicle_pitch_degrees_v - measured vehicle pitch [degrees]
-      calib_consts - dictionary of glider calibation constants
-      directives - instance of ProfileDirectives for this profile
-      volume_v - volume [cc]
-      perform_thermal_inertia_correction - whether to do this correction
-      interpolate_extreme_tmc_points - whether to do this correction
-      use_averaged_speeds - how to average speeds if iterative
-      gsm_speed_cm_s_v - initial guess of total glider speed [cm/s] -- NOT observed w
-      gsm_glide_angle_deg_v - initial guess of glide angle [deg] UNUSED HERE
+    The speed is consistent with the buoyancy the corrected salinity implies.
+
+    Args:
+      base_opts: options (use_gsw picks the seawater routines)
+      elapsed_time_s_v: elapsed time of each sample [s]
+      start_of_climb_i: start of climb (2nd apogee pump)
+      temp_init_cor_v: initial corrected temperature
+      temp_init_cor_qc_v: initial corrected temperature QC tags
+      cond_init_cor_v: initial corrected conductivity
+      cond_init_cor_qc_v: initial corrected conductivity QC tags
+      salin_init_cor_v: initial corrected salinity
+      salin_init_cor_qc_v: initial corrected salinity QC tags
+      pressure_v: observed pressure corrected for latitude [psi]?
+      vehicle_pitch_degrees_v: measured vehicle pitch [degrees]
+      calib_consts: dictionary of glider calibation constants
+      directives: instance of ProfileDirectives for this profile
+      volume_v: volume [cc]
+      perform_thermal_inertia_correction: whether to do this correction
+      interpolate_extreme_tmc_points: whether to do this correction
+      use_averaged_speeds: how to average speeds if iterative
+      gsm_speed_cm_s_v: initial guess of total glider speed [cm/s] -- NOT observed w
+      gsm_glide_angle_deg_v: initial guess of glide angle [deg] UNUSED HERE
+      longitude: the dive's longitude (for the seawater calculations)
+      latitude: the dive's latitude (for the seawater calculations)
+
     Returns:
       converged - boolean whether we converged
       temp_cor_v - possibly corrected temperature (via interpolation)
@@ -340,12 +376,7 @@ def TSV_iterative(
       final_speed_cm_s_v - total speed through the water
       final_glide_angle_rad_v - glider angle
       speed_qc_v - QC tags for final speeds
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
-
     """
-
     sg_np = len(elapsed_time_s_v)
     full_i_v = list(range(sg_np))
     valid_i_v = np.array(full_i_v)
@@ -414,7 +445,7 @@ def TSV_iterative(
     )  # +1 for matlab
     salin_init_cor_qc_v = salin_cor_qc_v  # RESET!!  we want to restart from this state
 
-    valid_i_v = Utils.setdiff(full_i_v, uncorrectable_i_v)
+    valid_i_v = np.array(Utils.setdiff(full_i_v, uncorrectable_i_v))
     salin_cor_v[uncorrectable_i_v] = np.nan  # set once...
     # We will mark these as QC_BAD in caller
     final_speed_cm_s_v[uncorrectable_i_v] = np.nan
@@ -467,7 +498,7 @@ def TSV_iterative(
         mode_data = mode_cache["mode_data"]
     else:
         log_debug("Thermal-inertia correction disabled.")
-        perform_thermal_inertia_correction = 0  # False
+        perform_thermal_inertia_correction = False
 
     previous_max_residual_speed = (
         1000000.0  # [cm/s] start with an impossibly large value
@@ -609,7 +640,7 @@ def TSV_iterative(
             r_sg_np = len(valid_i_v)
             if r_sg_np < 3:
                 # insufficient valid points to continue (labsea sep04 sg015 240)
-                valid_i_v = full_i_v  # return our initial guesses...
+                valid_i_v = np.array(full_i_v)  # return our initial guesses...
                 break  # can't converge
 
             r_elapsed_time_s_v = elapsed_time_s_v[valid_i_v]
@@ -1607,43 +1638,40 @@ def TSV_iterative(
 # pylint: disable=unused-argument
 # these are full arrays, not reduced
 def ts_interpolate(
-    temp_cor_v,
-    temp_cor_qc_v,
-    salin_cor_v,
-    salin_cor_qc_v,
-    full_suspects_i_v,
-    uncorrectable_i_v,
-    valid_i_v,
-    start_of_climb_i,
-    sbect_unpumped,
-    interpolate_extreme_tmc_points,
-    directives,
-    loop,
-):
+    temp_cor_v: np.ndarray,
+    temp_cor_qc_v: np.ndarray,
+    salin_cor_v: np.ndarray,
+    salin_cor_qc_v: np.ndarray,
+    full_suspects_i_v: list[int] | np.ndarray,
+    uncorrectable_i_v: list[int] | np.ndarray,
+    valid_i_v: list[int] | np.ndarray,
+    start_of_climb_i: int,
+    sbect_unpumped: bool,
+    interpolate_extreme_tmc_points: bool,
+    directives: QC.ProfileDirectives,
+    loop: int,
+) -> list[int]:
     """Determine TS interpolation points given a list (full_suspects_i_v) of starting points.
+
     Returns results in updated QC tags and a list of 'stable' points that can be used as interpolation anchors
     Does NOT interpolate; caller is responsible for this.
 
-    Input:
-        temp_cor_v - corrected temperature
-        temp_cor_qc_v - initial corrected temperature QC tags
-        salin_cor_v - corrected salinity
-        salin_cor_qc_v - initial corrected conductivity QC tags
-        full_suspects_i_v - the initial locations where TMC corrections are suspect
-        uncorrectable_i_v - locations of points that cannot be interpolated
-        valid_i_v - locations of valid points within temp_cor_v and salin_cor_v
-        start_of_climb_i - start of climb (2nd apogee pump)
-        sbect_unpumped - whether the CT is unpumped
-        interpolate_extreme_tmc_points - whether to interpolate
-        directives - instance of ProfileDirectives for this profile
-        loop - current iteration loop for trace_array and friends
+    Args:
+        temp_cor_v: corrected temperature
+        temp_cor_qc_v: initial corrected temperature QC tags
+        salin_cor_v: corrected salinity
+        salin_cor_qc_v: initial corrected conductivity QC tags
+        full_suspects_i_v: the initial locations where TMC corrections are suspect
+        uncorrectable_i_v: locations of points that cannot be interpolated
+        valid_i_v: locations of valid points within temp_cor_v and salin_cor_v
+        start_of_climb_i: start of climb (2nd apogee pump)
+        sbect_unpumped: whether the CT is unpumped
+        interpolate_extreme_tmc_points: whether to interpolate
+        directives: instance of ProfileDirectives for this profile
+        loop: current iteration loop for trace_array and friends
 
-    Output:
+    Returns:
         interp_ts_i_v - what points should be interpolated to handle the full_suspects
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
-
     """
     ts_threshold = 0.09  # PARAMETER [degC/psu] When was there a major move in TS space?
 
@@ -1930,19 +1958,19 @@ def ts_interpolate(
     return interp_ts_i_v
 
 
-def init_speed_qc(sg_np, salin_cor_qc_v, vehicle_pitch_degrees_v):
-    """Initialize speed QC vector
-    Input:
-      sg_np - number of points
-      salin_cor_qc_v - initial salinity QC tags
-      vehicle_pitch_degrees_v - measured vehicle pitch
+def init_speed_qc(
+    sg_np: int, salin_cor_qc_v: np.ndarray, vehicle_pitch_degrees_v: np.ndarray
+) -> tuple[np.ndarray, list[int]]:
+    """Initialize speed QC vector.
+
+    Args:
+        sg_np: number of points
+        salin_cor_qc_v: initial salinity QC tags
+        vehicle_pitch_degrees_v: measured vehicle pitch.
 
     Returns:
-      speed_qc_v - initial speed QC tags
-      bad_speed_i_v - initial locations of bad QC tags
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
-
+        speed_qc_v - initial speed QC tags
+        bad_speed_i_v - initial locations of bad QC tags
     """
     speed_qc_v = QC.initialize_qc(sg_np, QC.QC_GOOD)
     QC.inherit_qc(salin_cor_qc_v, speed_qc_v, "corrected salin", "speed")

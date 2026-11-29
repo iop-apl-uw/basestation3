@@ -27,12 +27,14 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 import testutils
 
+import CommLog
 import GliderEarlyGPS
 
 
@@ -281,10 +283,10 @@ def test_process_comm_log_wrapper_dispatches_received_for_extension_known_file(
 
     calls: list[tuple[str, str, int]] = []
 
-    def fake_received(self, filename, size):
+    def fake_received(self: object, filename: str, size: int) -> None:
         calls.append(("received", filename, size))
 
-    def fake_transfered(self, filename, size):
+    def fake_transfered(self: object, filename: str, size: int) -> None:
         calls.append(("transfered", filename, size))
 
     monkeypatch.setattr(
@@ -525,8 +527,8 @@ def test_process_comm_log_wrapper_keeps_its_place_after_an_error(tmp_path: Path)
     client = _make_client(tmp_path, base_opts)
     client._first_time = False
     client._start_pos = 123
-    session = object()
-    client._commlog_session = session  # ty: ignore[invalid-assignment]
+    session = CommLog.ConnectSession(time.gmtime(0), "UTC")
+    client._commlog_session = session
     client._commlog_linecount = 7
     # No comm.log: process_comm_log returns (None, None, None, None, 1)
     assert client.process_comm_log_wrapper() == 1

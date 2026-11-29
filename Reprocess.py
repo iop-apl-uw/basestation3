@@ -28,9 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Rebuilds per-dive nc files from log and eng files (no comm.log or dat/asc processing)
-"""
+"""Rebuilds per-dive nc files from log and eng files (no comm.log or dat/asc processing)."""
 
 import cProfile
 import os
@@ -73,8 +71,11 @@ from CalibConst import getSGCalibrationConstants
 DEBUG_PDB = False
 
 
-def main(cmdline_args: list[str] = sys.argv[1:]):
-    """Command line driver for reprocessing per-dive and other nc files
+def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
+    """Command line driver for reprocessing per-dive and other nc files.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
         0 - success
@@ -466,7 +467,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_filename = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

@@ -31,9 +31,11 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
+import BaseOpts
 import CommLog
 from Plotting import MissionCallStats
 
@@ -47,8 +49,8 @@ def test_no_dive_numbers_skips_plot(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(CommLog, "process_comm_log", lambda *_args, **_kw: (comm_log, None, None, None, None))
     messages: list[str] = []
     monkeypatch.setattr(MissionCallStats, "log_info", messages.append, raising=False)
-    base_opts = SimpleNamespace(mission_dir=tmp_path)
-    assert MissionCallStats.mission_callstats(base_opts, ["sg627"]) == ([], [])
+    base_opts = cast("BaseOpts.BaseOptions", SimpleNamespace(mission_dir=tmp_path))
+    assert MissionCallStats.mission_callstats(base_opts, "sg627") == ([], [])
     assert messages == ["No calls with a dive number in comm.log yet - skipping mission_callstats"]
 
 

@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Definition of the options_t class
+"""Definition of the options_t class.
 
 Defined here to prevent issues with circular refrences when loading
 """
@@ -40,7 +40,7 @@ import typing
 
 @dataclasses.dataclass
 class options_t:
-    """Data that drives options processing"""
+    """Data that drives options processing."""
 
     default_val: typing.Any
     group: set[str] | None
@@ -48,8 +48,12 @@ class options_t:
     var_type: typing.Any
     kwargs: dict
 
-    def __post_init__(self):
-        """Type conversions"""
+    def __post_init__(self) -> None:
+        """Type conversions.
+
+        Raises:
+            ValueError: args isn't a tuple, or kwargs isn't a dict.
+        """
         if not isinstance(self.args, tuple):
             raise ValueError("args is not a tuple")
         if self.group is not None and not isinstance(self.group, set):
@@ -77,9 +81,6 @@ def same_option(a: options_t, b: options_t) -> bool:
 
     Returns:
         True if both have the same default, arguments, type and other kwargs.
-
-    Raises:
-        Nothing.
     """
     if a is b:
         return True
@@ -119,7 +120,7 @@ def check_options_dict(options: object, source: str) -> dict[str, options_t]:
             raise TypeError(
                 f"{source}: option {name} is a {type(opt).__name__}, not an options_t"
             )
-    return options
+    return typing.cast("dict[str, options_t]", options)  # every key and value checked above
 
 
 def option_conflicts(
@@ -137,9 +138,6 @@ def option_conflicts(
 
     Returns:
         None if the option can be added, otherwise what it conflicts with.
-
-    Raises:
-        Nothing.
     """
     if name in options:
         if same_option(options[name], opt):
@@ -159,17 +157,14 @@ def merge_options(
     """Adds new options to a dict of options, refusing any that conflict.
 
     An option already present with the same definition is fine (the new copy replaces it).
+    new_options is checked first by check_options_dict (TypeError if it isn't a dict of name to options_t).
 
     Args:
         options: the options already defined - updated in place
         new_options: the options to add
         source: where the new options came from, for the error message
 
-    Returns:
-        Nothing.
-
     Raises:
-        TypeError: new_options isn't a dict of name to options_t
         ValueError: a new option conflicts with one already defined
     """
     check_options_dict(new_options, source)
@@ -180,11 +175,27 @@ def merge_options(
     options |= new_options
 
 
-# Deprecated options to warn and issue alerts on
-deprecated_options = {}
+# Deprecated options to warn and issue alerts on: flag -> its help text
+deprecated_options: dict[str, str | None] = {}
 
 
 class DeprecateAction(argparse.Action):
-    def __call__(self, parser, namespace, values, option_string=None):
+    """An option that's been retired: using it records a warning and drops the value."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        """Records the option in deprecated_options and removes it from the parsed namespace.
+
+        Args:
+            parser: The parser (unused).
+            namespace: The namespace being filled in.
+            values: The option's value(s).
+            option_string: The option as given on the command line (unused).
+        """
         deprecated_options[self.option_strings[0]] = self.help
         delattr(namespace, self.dest)

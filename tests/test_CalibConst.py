@@ -32,18 +32,18 @@
 import logging
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-import Base  # noqa: F401 - normal import order (CalibConst on its own is a circular import)
 import CalibConst
 import MakeDiveProfiles
 from BaseLog import BaseLogger, log_alerts
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     BaseLogger.reset()
     yield
     BaseLogger.reset()

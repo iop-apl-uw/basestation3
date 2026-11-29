@@ -27,22 +27,25 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Piecewise cubic Hermite interpolation (a port of MATLAB's pchip)."""
+
+from collections.abc import Sequence
+
 import numpy as np
 
 
-def pchip(x,y,xx,expected_index=None): # pchip_m
-    """Interpolate xx using piecewise cubic Hermite polynomials based on x, y
-    Input:
-        x - input array of real x values, assumed ascending 
-        y - input array of real y values corresponding to xi values
-        xx - input array of real x points to interpolate
+def pchip(x: Sequence[float] | np.ndarray, y: Sequence[float] | np.ndarray, xx: Sequence[float] | np.ndarray, expected_index: Sequence[float] | np.ndarray | None = None) -> np.ndarray: # pchip_m
+    """Interpolate xx using piecewise cubic Hermite polynomials based on x, y.
+
+    Args:
+        x: input array of real x values, assumed ascending
+        y: input array of real y values corresponding to xi values
+        xx: input array of real x points to interpolate.
+        expected_index: unused (for comparing the bin indices with MATLAB dumps).
 
     Returns:
-        yy - interpolated values of x
+        yy - interpolated values of x (empty if xx is empty)
 
-    Raises:
-    
-                
     References:
        Author:   David K. Kahaner,   National Bureau of Standards
        From the book "Numerical Methods and Software" by
@@ -73,7 +76,7 @@ def pchip(x,y,xx,expected_index=None): # pchip_m
        /Applications/MATLAB_R2007b/toolbox/matlab/polyfun/...
     """
     if (len(xx) == 0): # anything to do?
-        return []
+        return np.array([])  # an array, as callers do arithmetic on it
     # Matlab works with transposed arrays.  We don't in this version.
     # M: x = x';
     # M: y = y';
@@ -205,16 +208,26 @@ def pchip(x,y,xx,expected_index=None): # pchip_m
     # end ppval
     return yy
 
-def pchip_test(x,y,xx,yy,index=None):
+def pchip_test(x: Sequence[float] | np.ndarray, y: Sequence[float] | np.ndarray, xx: Sequence[float] | np.ndarray, yy: Sequence[float] | np.ndarray, index: Sequence[float] | np.ndarray | None = None) -> None:
+    """Interpolates xx and prints whether the result matches yy.
+
+    Args:
+        x: input x values, ascending
+        y: input y values
+        xx: x points to interpolate
+        yy: the expected interpolated values
+        index: passed to pchip as expected_index
+    """
     yy_computed = pchip(x, y, xx, index)
-    diff_yy = yy - yy_computed
+    diff_yy = np.asarray(yy) - np.asarray(yy_computed)
     if (max(abs(diff_yy)) > 0.0001):
         print('Differences!') # beyond printing resolution
     else:
         print('Good!')
     return None
 
-def main():
+def main() -> None:
+    """Runs two pchip test cases."""
     y_new = pchip_test([0.5, 1., 2., 3., 4., 5.],
                        [0.25, 1., 4., 9., 16., 25.],
                        [1., 4., 6., -2.],

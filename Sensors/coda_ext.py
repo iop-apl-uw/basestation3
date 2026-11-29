@@ -21,9 +21,9 @@
 ## ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
-"""
-RBR codeTODO basestation sensor extension
-"""
+"""RBR codeTODO basestation sensor extension."""
+
+import typing
 
 import numpy as np
 
@@ -41,19 +41,25 @@ from QC import (
     nc_qc_type,
 )
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
+
 instruments = ["codaTODO", "codaTODO2"]
 canonical_data_to_results_d = {}
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
@@ -309,17 +315,25 @@ def init_sensor(module_name, init_dict=None):
 
 
 def remap_engfile_columns_netcdf(
-    base_opts, module, calib_consts=None, column_names=None
-):
-    """
-    Called from MakeDiveProfiles.py to remap column headers from older .eng files to
-    current naming standards for netCDF output
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_consts: dict | None = None,
+    column_names: list[str] | None = None,
+) -> int:
+    """Remaps column headers from older .eng files to the current names for netCDF output.
+
+    Called from MakeDiveProfiles.py.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        calib_consts: The calibration constants.
+        column_names: The eng file's column names (renamed in place).
 
     Returns:
-    0 - match found and processed
-    1 - no match found
+        0 - match found and processed
+        1 - no match found
     """
-
     instrument = "codaTODO"
     replace_dict = {
         f"{instrument}_doxy21": f"{instrument}_compensated_O2",
@@ -332,22 +346,26 @@ def remap_engfile_columns_netcdf(
 
 
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
     """
-
     if (
         l_dict is None
         or eng_f is None
@@ -397,8 +415,8 @@ def sensor_data_processing(
         if "ancillary_variables" in instrument_metadata_d:
             del instrument_metadata_d["ancillary_variables"]  # eliminate
 
-        (eng_coda_present, coda_uncomp_o2_v) = eng_f.find_col([eng_uncomp_o2_var])
-        if eng_coda_present:
+        (_, coda_uncomp_o2_v) = eng_f.find_col([eng_uncomp_o2_var])
+        if coda_uncomp_o2_v is not None:
             if not required_vars_present:
                 log_error(
                     f"Missing variables for {instrument} eng correction - bailing out",

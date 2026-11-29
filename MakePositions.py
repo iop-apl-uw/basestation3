@@ -29,7 +29,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-"""Extension for creating a text file containing glider positions from the comm.log"""
+"""Extension for creating a text file containing glider positions from the comm.log."""
 
 import os
 import pathlib
@@ -53,16 +53,24 @@ def main(
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-):
-    """Extension for creating a text file containing glider positions from the comm.log
+) -> int:
+    """Extension for creating a text file containing glider positions from the comm.log.
+
+    Args:
+        instrument_id: The glider's id (unused).
+        base_opts: Options object - None when run stand-alone (built from the command line).
+        sg_calib_file_name: The mission's sg_calib_constants.m (unused).
+        dive_nc_file_names: The dive netCDF files processed in this run (unused).
+        nc_files_created: The netCDF files created or updated in this run (unused).
+        processed_other_files: Output list - the positions files written are appended here.
+        known_mailer_tags: The tags .mailer accepts (unused).
+        known_ftp_tags: The tags .ftp accepts (unused).
+        processed_file_names: All the files processed in this run (unused).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     if base_opts is None:
         base_opts = BaseOpts.BaseOptions(

@@ -28,15 +28,13 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots optode data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots optode data."""
 
 import pathlib
 import typing
 
 import numpy as np
+import numpy.typing as npt
 import plotly.graph_objects
 import scipy
 
@@ -52,8 +50,18 @@ from BaseLog import log_warning
 from Plotting import plotdivesingle
 
 
-def find_matching_time(ncf, nc_var):
-    """Given a variable from the netcdf file, locate the matching time vector"""
+def find_matching_time(
+    ncf: scipy.io._netcdf.netcdf_file, nc_var: scipy.io._netcdf.netcdf_variable
+) -> npt.NDArray | None:
+    """Given a variable from the netcdf file, locate the matching time vector.
+
+    Args:
+        ncf: The dive's netCDF file, open.
+        nc_var: The variable.
+
+    Returns:
+        The values of the variable's *_time variable (same dimensions), or None.
+    """
     dim = nc_var.dimensions
     for k, v in ncf.variables.items():
         if v.dimensions == dim and k.endswith("_time"):
@@ -68,8 +76,17 @@ def plot_optode(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots optode data and sat O2"""
+    """Plots optode data and sat O2.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
     optode_type = None
@@ -110,7 +127,6 @@ def plot_optode(
     min_temp = max_temp = None
     try:
         sg_time = dive_nc_file.variables["time"][:]
-        sg_depth = None
         try:
             sg_depth = dive_nc_file.variables["depth"][:]
         except KeyError:
@@ -118,6 +134,7 @@ def plot_optode(
                 sg_depth = dive_nc_file.variables["eng_depth"][:] / 100.0
             except KeyError:
                 log_warning("No depth variable found")
+                return ([], [])
         # Interpolate around missing depth observations
         sg_depth = PlotUtils.interp_missing_depth(sg_time, sg_depth)
 
@@ -153,7 +170,12 @@ def plot_optode(
             )
             optode_instrument_O2_depth = f(optode_instrument_O2_time)
             if sat_O2 is not None:
-                sat_O2_depth = f(sat_O2_time)
+                if sat_O2_time is None:
+                    # No time variable of its own - on the glider's clock, as DiveSBE43 does
+                    sat_O2_time = sg_time
+                    sat_O2_depth = sg_depth
+                else:
+                    sat_O2_depth = f(sat_O2_time)
         else:
             # Truck
             optode_instrument_O2_time = sg_time
@@ -229,7 +251,7 @@ def plot_optode(
             optode_correctedO2_dive = optode_correctedO2[0, :]
             optode_correctedO2_climb = optode_correctedO2[1, :]
 
-        if sat_O2 is not None:
+        if sat_O2 is not None and sat_O2_depth is not None and sat_O2_time is not None:  # set together
             sat_O2_depth_dive = sat_O2_depth[0, :]
             sat_O2_depth_climb = sat_O2_depth[1, :]
 
@@ -291,7 +313,7 @@ def plot_optode(
             optode_correctedO2_dive = optode_correctedO2[0:max_depth_sample_index]
             optode_correctedO2_climb = optode_correctedO2[max_depth_sample_index:]
 
-        if sat_O2 is not None:
+        if sat_O2 is not None and sat_O2_depth is not None and sat_O2_time is not None:  # set together
             max_depth_satO2_index = np.argmax(sat_O2_depth)
             sat_O2_depth_dive = sat_O2_depth[0:max_depth_satO2_index]
             sat_O2_depth_climb = sat_O2_depth[max_depth_satO2_index:]
@@ -501,7 +523,7 @@ def plot_optode(
     )
     output_name = "dv%04d_aa%s" % (dive_nc_file.dive_number, optode_type)
 
-    update_dict = {
+    update_dict: dict[str, dict] = {
         "xaxis": {
             "title": r"Dissolved Oxygen (umol/kg)",
             "showgrid": True,

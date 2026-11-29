@@ -28,9 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Supporting routines for creating plots from netCDF data"""
-
-from __future__ import annotations
+"""Supporting routines for creating plots from netCDF data."""
 
 import io
 import json
@@ -63,43 +61,42 @@ thumbnail_height = 370
 #
 # Utility functions
 #
-def plotlyfig2json(fig, fpath=None):
-    """
-    Serialize a plotly figure object to JSON so it can be persisted to disk.
-    Figures persisted as JSON can be rebuilt using the plotly JSON chart API:
+def plotlyfig2json(fig: plotly.graph_objects.Figure, fpath: str | pathlib.Path | None = None) -> str:
+    """Serializes a plotly figure to JSON so it can be persisted to disk.
 
-    http://help.plot.ly/json-chart-schema/
+    Figures persisted as JSON can be rebuilt using the plotly JSON chart API
+    (http://help.plot.ly/json-chart-schema/). Modified from
+    https://github.com/nteract/nteract/issues/1229
 
-    If `fpath` is provided, JSON is written to file.
-
-    Modified from https://github.com/nteract/nteract/issues/1229
+    Args:
+        fig: The figure.
+        fpath: If given, the JSON is also written to this file.
 
     Returns:
-       Serialized json object
+        The figure's JSON.
     """
-
     redata = json.loads(json.dumps(fig.data, cls=plotly.utils.PlotlyJSONEncoder))
     relayout = json.loads(json.dumps(fig.layout, cls=plotly.utils.PlotlyJSONEncoder))
 
     fig_json = json.dumps({"data": redata, "layout": relayout})
 
     if fpath:
-        with open(fpath, "w") as f:
-            f.write(fig_json)
+        pathlib.Path(fpath).write_text(fig_json)
     return fig_json
 
 
-def plotlyfromjson(fpath):
-    """Render a plotly figure from a json file
-    - For documentation only - this is the display side of the above persistance
+def plotlyfromjson(fpath: str | pathlib.Path) -> plotly.graph_objects.Figure:
+    """Renders a plotly figure from a JSON file (the display side of plotlyfig2json).
 
-    Input:
-        fpath - file path to the json file defining the figure
+    For documentation only.
+
+    Args:
+        fpath: The JSON file defining the figure.
+
     Returns:
-        plotly figure object
+        The figure.
     """
-    with open(fpath, "r") as f:
-        v = json.loads(f.read())
+    v = json.loads(pathlib.Path(fpath).read_text())
 
     fig = plotly.graph_objects.Figure(data=v["data"], layout=v["layout"])
     # fig.show()
@@ -113,15 +110,16 @@ def write_output_files(
     post_script: str | list[str] | None = None,
     thumbnail_fig: plotly.graph_objects.Figure | None = None,
 ) -> list[pathlib.Path]:
-    """
-    Helper routine to output various file formats - .png and .div all the time
-    and standalone .html and .svg based on conf file settings
+    """Writes a figure's output files.
 
-    Input:
-        base_opts - all options
-        base_file_name - file name base for the output file names (i.e. no extension)
-        fig - plotly figure object
-        post_script - optional raw JS (str or list of str) run after the plot
+    The .div always; standalone .html and the image formats (.png, .jpg, .webp, .svg)
+    as the options say.
+
+    Args:
+        base_opts: Options object.
+        base_file_name: File name base for the output file names (i.e. no extension).
+        fig: The figure.
+        post_script: Optional raw JS (str or list of str) run after the plot
             renders, passed straight through to plotly's fig.write_html.
             Unused by default; only plots that need it (e.g. a custom
             copy-to-clipboard button) pass it. Applied to both the
@@ -131,7 +129,7 @@ def write_output_files(
             "{plot_id}" post_script placeholder, substituted with that
             plot's own div id) rather than assuming it's the only plot on
             the page.
-        thumbnail_fig - optional alternate figure used only for the
+        thumbnail_fig: Optional alternate figure used only for the
             matplotlib thumbnail-webp render (see PlotUtilsMatplotlib.
             render_thumbnail()), in place of `fig`. Unused by default; for
             a plot whose real figure is unsuitable for a *static* preview
@@ -142,6 +140,7 @@ def write_output_files(
             the state a thumbnail should freeze on and passes it here. The
             .div/.html/full-size-image outputs still render from `fig`
             unchanged - only the thumbnail is affected.
+
     Returns:
         List of fully qualified filenames that have been generated.
     """
@@ -178,14 +177,11 @@ def write_output_files(
 
     # For IOP site - raw div
     output_name = base_file_name.with_suffix(".div")
-    if base_opts.compress_div:
-        fo_t = io.StringIO()
-    else:
-        fo_t = output_name
+    fo_t = io.StringIO() if base_opts.compress_div else None  # compressed: written from memory below
 
     try:
         fig.write_html(
-            file=fo_t,
+            file=fo_t if fo_t is not None else output_name,
             include_plotlyjs=False,
             full_html=False,
             auto_open=False,
@@ -197,10 +193,9 @@ def write_output_files(
             div_id='plotly-plot-div',
         )
 
-        if base_opts.compress_div:
+        if fo_t is not None:
             fo_t.seek(0, 0)
-            with open(output_name, "wb") as fo:
-                fo.write(brotli.compress(fo_t.read().encode("utf-8")))
+            output_name.write_bytes(brotli.compress(fo_t.read().encode("utf-8")))
             fo_t.close()
         ret_list.append(output_name)
     except Exception:
@@ -278,7 +273,7 @@ def write_output_files(
         except Exception as e:
             log_error(f"Failed to write out {base_file_name}.{ext}: {e}")
 
-    def isnotebook():
+    def isnotebook() -> bool:
         try:
             shell = get_ipython().__class__.__name__  # ty: ignore[unresolved-reference]
             # print(shell)
@@ -302,8 +297,18 @@ def add_help_link(
     plot_name: str,
     x_pos: float = 1.0,
     # y_pos: float = -0.08,
-    y_pos=0.0,
+    y_pos: float = 0.0,
 ) -> dict:
+    """Builds the "Help for this plot" annotation, linking to the plot's help page.
+
+    Args:
+        plot_name: The plot's name (its /plothelp/<plot_name>.html page).
+        x_pos: The annotation's x position (paper coordinates).
+        y_pos: The annotation's y position (paper coordinates).
+
+    Returns:
+        A plotly layout annotation.
+    """
     root_dir_name = "/plothelp"
 
     plot_help_location = f"{root_dir_name}/{plot_name}.html"

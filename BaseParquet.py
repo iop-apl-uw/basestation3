@@ -27,6 +27,9 @@
 ## HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+"""Writes per-dive parquet files - one per dimension - from dive netCDF files."""
+
 import collections
 import cProfile
 import os
@@ -68,14 +71,29 @@ DEBUG_PDB = True
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
         pdb.post_mortem(traceb)
 
 
-def write_parquet_file(dive_nc_file_name, base_opts, timeseries_cfg_d):
+def write_parquet_file(
+    dive_nc_file_name: pathlib.Path,
+    base_opts: BaseOpts.BaseOptions,
+    timeseries_cfg_d: dict,
+) -> tuple[int, list[pathlib.Path]]:
+    """Writes one dive's parquet files, one per netCDF dimension, into parquet/ beside the netCDF file.
+
+    Args:
+        dive_nc_file_name: The dive netCDF file.
+        base_opts: Options object (unused - the signature matches write_parquet_files').
+        timeseries_cfg_d: Per-variable timeseries settings (False drops a variable, a type code
+            converts it).
+
+    Returns:
+        (0 for success or 1 if the netCDF file can't be opened, the parquet files written).
+    """
     output_files = []
     try:
         dsi = Utils.open_netcdf_file(dive_nc_file_name, "r")
@@ -171,7 +189,7 @@ def write_parquet_file(dive_nc_file_name, base_opts, timeseries_cfg_d):
                     var[qc_vals != QC.QC_GOOD] = np.nan
                 common_dims[dim_name].pop(qc_name)
 
-            def lookup_typecode(string_val):
+            def lookup_typecode(string_val: str) -> type | str | None:
                 if string_val == "d":
                     return np.float64
                 elif string_val == "f":
@@ -221,27 +239,26 @@ def write_parquet_file(dive_nc_file_name, base_opts, timeseries_cfg_d):
     return (0, output_files)
 
 
-def write_parquet_files(dive_nc_file_names, base_opts):
-    """Creates a single time series from a list of dive netCDF files
+def write_parquet_files(
+    dive_nc_file_names: list[pathlib.Path], base_opts: BaseOpts.BaseOptions
+) -> tuple[int, list[pathlib.Path]]:
+    """Writes the parquet files for a list of dive netCDF files.
 
-    Input:
-        dive_nc_profile_names - A list of fully qualified dive profile filenames.
-        base_opts - command-line options structure
+    Args:
+        dive_nc_file_names: The dive netCDF files.
+        base_opts: Options object.
 
     Returns:
-        tuple(ret_val, mission_timeseries_name)
-        ret_val
-            0 - success
-            1 - failure
-        mission_timeseries_name - the name possibly changed from the input parameter
+        (0 for success or 1 if any dive failed, the parquet files written); (0, []) after
+        dumping the whole-mission config (--dump_whole_mission_config); (1, []) if the config
+        templates can't be merged.
     """
-
     ret_val = 0
     out_files = []
 
     if base_opts.dump_whole_mission_config:
         Utils.dump_mission_cfg(sys.stdout, BaseNetCDF.nc_var_metadata)
-        return (0, None)
+        return (0, [])
 
     _, timeseries_cfg_d = Utils.whole_mission_cfg(
         base_opts.whole_mission_config, BaseNetCDF.nc_var_metadata
@@ -271,15 +288,13 @@ def write_parquet_files(dive_nc_file_names, base_opts):
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Command line driver for creating mission timeseries from single dive netCDF files
+    """Command line driver for creating parquet files from dive netCDF files.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
-        0 - success
-        1 - failure
-
-    Raises:
-        None - all exceptions are caught and logged
-
+        0 for success, 1 for failure.
     """
     base_opts = BaseOpts.BaseOptions(
         "Command line driver for creating parquet files from a mission directory or a list of dive netcdf files",
@@ -287,7 +302,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         additional_arguments={
             "netcdf_files": BaseOptsType.options_t(
                 None,
-                ("BaseParquet",),
+                {"BaseParquet"},
                 ("netcdf_files",),
                 str,
                 {
@@ -356,7 +371,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

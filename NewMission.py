@@ -29,11 +29,14 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Prepares a new deployment directory: symlinks and stubbed-out files."""
+
 import argparse
 import os
 import pathlib
 import pdb
 import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -49,23 +52,19 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
         pdb.post_mortem(traceb)
 
 
-def main():
-    """Prepares a new deployment directory by setting up appropriate symlinks and stubbing out needed files
+def main() -> int:
+    """Prepares a new deployment directory by setting up appropriate symlinks and stubbing out needed files.
 
     Returns:
         0 for success
         1 for failure
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
-
     """
     # Get options
     base_opts = BaseOpts.BaseOptions(
@@ -122,10 +121,9 @@ def main():
             log_error("Failed to figure out instrument_id", "exc")
             return 1
 
-    new_mission_dir = pathlib.Path(
-        os.path.abspath(base_opts.glider_home / base_opts.new_mission_dir)
-    )
-    current_symlink = pathlib.Path(os.path.abspath(base_opts.glider_home / "current"))
+    new_mission_dir = (base_opts.glider_home / base_opts.new_mission_dir).resolve()
+    # glider_home is already absolute; current is a symlink, so not resolve()d
+    current_symlink = base_opts.glider_home / "current"
 
     if new_mission_dir.is_dir():
         log_error(f"{new_mission_dir} exists - bailing out")
@@ -256,11 +254,9 @@ def main():
 
     try:
         # Create the link relative to the glider_home to support the jail case
-        rel_new_mission_dir = os.path.relpath(
-            new_mission_dir, start=base_opts.glider_home
-        )
+        rel_new_mission_dir = new_mission_dir.relative_to(base_opts.glider_home, walk_up=True)
         log_info(f"rel_new_mission_dir {rel_new_mission_dir}")
-        os.symlink(rel_new_mission_dir, current_symlink, target_is_directory=True)
+        current_symlink.symlink_to(rel_new_mission_dir, target_is_directory=True)
     except Exception:
         log_error("Failed to create symlink {rel_new_mission_dir} - bailing out", "exc")
         return 1
@@ -269,9 +265,7 @@ def main():
     if base_opts.initdb:
         base_opts.mission_dir = pathlib.Path(new_mission_dir)
         BaseDB.createDB(base_opts)
-        items.append(
-            os.path.join(new_mission_dir, f"sg{base_opts.instrument_id:03d}.db")
-        )
+        items.append(new_mission_dir / f"sg{base_opts.instrument_id:03d}.db")
 
     # Update permissions
     for item in items:
@@ -294,7 +288,7 @@ def main():
             return 1
 
         try:
-            os.chmod(item, stat_st.st_mode)
+            item.chmod(stat_st.st_mode)
         except Exception:
             log_info(
                 f"Failed to set permissions on {item}",
@@ -302,7 +296,7 @@ def main():
             )
 
     print(f"New Mission directory {new_mission_dir}")
-    os.system(f"ls -lta {new_mission_dir}")
+    subprocess.run(["ls", "-lta", new_mission_dir], check=False)
 
     return 0
 

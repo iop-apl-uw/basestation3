@@ -28,19 +28,19 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots dive vertical velocty and estimates C_VBD"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots dive vertical velocty and estimates C_VBD."""
 
 import pathlib
 import typing
 
 import numpy as np
+import numpy.typing as npt
 import plotly.graph_objects
 import scipy.interpolate
 
 if typing.TYPE_CHECKING:
+    import sqlite3
+
     import scipy
 
     import BaseOpts
@@ -61,16 +61,18 @@ from Plotting import plotdivesingle
 #
 # Utilities
 #
-def compute_smoothed_w(elapsed_time, dzdt, window=5):
-    """Computes a smoothed w, using a rolling average
-    Input:
-        elapsed_time - cumulative time
-        sample_depth - vehicle depth (corrected for latitude), in meters
-        window - window length, in seconds
+def compute_smoothed_w(
+    elapsed_time: npt.NDArray, dzdt: npt.NDArray, window: float = 5
+) -> npt.NDArray:
+    """Computes a smoothed w, using a rolling average.
 
-    Output:
-        smoothed vehicle vertical velocity in m/s
+    Args:
+        elapsed_time: Cumulative time (seconds).
+        dzdt: The vehicle's vertical velocity (m/s).
+        window: Window length, in seconds.
 
+    Returns:
+        The smoothed vehicle vertical velocity in m/s.
     """
     w_smoothed_v = np.zeros(len(elapsed_time))
 
@@ -96,19 +98,18 @@ def compute_smoothed_w(elapsed_time, dzdt, window=5):
     return w_smoothed_v
 
 
-def compute_w_obs(elapsed_time, sample_depth):
-    """Computes w observed in a way similar to the glider
-    Input:
-        elapsed_time - cumulative time
-        sample_depth - vehicle depth (corrected for latitude), in meters
+def compute_w_obs(elapsed_time: npt.NDArray, sample_depth: npt.NDArray) -> npt.NDArray:
+    """Computes w observed in a way similar to the glider.
 
-    need the points on the timeline when the wObs is reset
+    Needs the points on the timeline when the wObs is reset.
 
-    Output:
-        w_obs_v - vehicle vertical velocity in m/s
+    Args:
+        elapsed_time: Cumulative time (seconds).
+        sample_depth: Vehicle depth (corrected for latitude), in meters.
 
+    Returns:
+        The vehicle vertical velocity in m/s.
     """
-
     w_obs_v = np.zeros(len(elapsed_time))
 
     dt = np.zeros(len(elapsed_time))
@@ -142,7 +143,24 @@ def compute_w_obs(elapsed_time, sample_depth):
     return w_obs_v
 
 
-def flightModelW(bu, ph, xl, a, b, c, rho, s):
+def flightModelW(
+    bu: float, ph: float, xl: float, a: float, b: float, c: float, rho: float, s: float
+) -> float:
+    """Computes the steady-flight vertical velocity, as the glider's flight model does.
+
+    Args:
+        bu: Buoyancy (grams, positive is upward).
+        ph: Pitch (degrees).
+        xl: The vehicle length.
+        a: hd_a (lift).
+        b: hd_b (drag).
+        c: hd_c (induced drag).
+        rho: Density.
+        s: hd_s (how drag scales by shape).
+
+    Returns:
+        The vertical velocity.
+    """
     gravity = 9.81
     tol = 0.001
 
@@ -185,23 +203,23 @@ def flightModelW(bu, ph, xl, a, b, c, rho, s):
     return umag * math.sin(th)
 
 
-def run_hydro(dv, buoy, vehicle_pitch_degrees_v, calib_consts):
-    """
-    Input:
-        dv - dive number
-        buoyancy_v - n_pts vector (grams, positive is upward)
-        vehicle_pitch_degrees_v - observed vehicle pitch (degrees (! not radians), positive nose up)
-        calib_consts - dictonary
-                        hd_a, hd_b, hd_c - hydrodynamic parameters for lift, drag, and induced drag
-                        hd_s - how drag scales by shape
-                        rho - density of deep water (maximum density encountered)
-                        glider_length - the length of the vehicle
+def run_hydro(
+    dv: int, buoy: npt.NDArray, vehicle_pitch_degrees_v: npt.NDArray, calib_consts: dict
+) -> tuple[npt.NDArray, npt.NDArray | list[int], bool]:
+    """Runs the hydrodynamic model, masking the stalled points.
 
-    Output:
-        vert_speed_hdm - vertical speed in cm/s
-        stalled_i_v - locations where stalled
-    """
+    Args:
+        dv: The dive number.
+        buoy: Buoyancy, n_pts vector (grams, positive is upward).
+        vehicle_pitch_degrees_v: Observed vehicle pitch (degrees (! not radians), positive nose up).
+        calib_consts: The calibration constants - hd_a, hd_b, hd_c (hydrodynamic parameters
+            for lift, drag, and induced drag), hd_s (how drag scales by shape), rho (density
+            of deep water - the maximum density encountered), glider_length.
 
+    Returns:
+        (vert_speed_hdm - vertical speed in cm/s, stalled_i_v - locations where stalled,
+        whether the model converged).
+    """
     (
         hm_converged,
         hdm_speed_unsteady_cm_s_v,
@@ -228,10 +246,20 @@ def run_hydro(dv, buoy, vehicle_pitch_degrees_v, calib_consts):
 def plot_vert_vel(
     base_opts: BaseOpts.BaseOptions,
     dive_nc_file: scipy.io._netcdf.netcdf_file,
-    generate_plots=True,
-    dbcon=None,
+    generate_plots: bool = True,
+    dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots various measures of vetical velocity and estimates volmax and C_VBD"""
+    """Plots various measures of vetical velocity and estimates volmax and C_VBD.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     # There is a significant difference in what MDP is creating for vertical velocity and what is done below.
     # Some traced back to a difference in calculated volume of the vehicle.  Results are about 30-50 cc difference in
     # buoyancy (sg124 NISKEN dives 124 and 160) even when both models are feed (far as I can tell) the same input.
@@ -454,8 +482,8 @@ def plot_vert_vel(
             # volmax = vol0 - (c_vbd - vbd_min)/calib_consts['vbd_cnts_per_cc']
         else:
             calib_consts["rho0"] = rho0
-            vol0 = calib_consts["mass"] / rho0 * 1e6
-            mass = calib_consts["mass"]
+            mass = float(calib_consts["mass"])
+            vol0 = mass / rho0 * 1e6
 
         log_info(
             "Using: hd_a:%f hd_b:%f hd_c:%f mass:%.3f rho:%.1f"
@@ -483,7 +511,7 @@ def plot_vert_vel(
                 -0.25,
             )
 
-        biases = [-450, 450, 0]
+        biases: list[float] = [-450, 450, 0]
         w_diff = []
         low = 0
         high = 1
@@ -576,14 +604,14 @@ def plot_vert_vel(
         #             min_val = v[0]
         #     biases = [min_val]
 
-        biases = (-450, 500)
+        search_biases = (-450, 500)
 
-        # log_info(f"Starting biases {biases}")
+        # log_info(f"Starting biases {search_biases}")
 
         bias_w_diff = np.zeros(21)
         bias_cc = np.zeros(21)
-        bias_cc[0] = min(biases)
-        bias_cc[1] = max(biases)
+        bias_cc[0] = min(search_biases)
+        bias_cc[1] = max(search_biases)
         bias_cc[2] = 0
         low = 0
         high = 1
@@ -738,7 +766,7 @@ def plot_vert_vel(
     except Exception:
         log_error("Failed to add values to database", "exc")
 
-    if dbcon is None:
+    if dbcon is None and conn is not None:  # opened here (None if it failed to open)
         try:
             conn.commit()
         except Exception as e:

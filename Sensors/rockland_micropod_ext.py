@@ -22,25 +22,32 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-Rockland Micropod logdev basestation sensor extension
-"""
+"""Rockland Micropod logdev basestation sensor extension."""
 
 import os
+import pathlib
 import shutil
+import typing
 
 import BaseNetCDF
 import Strip1A
 from BaseLog import log_error
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import FileMgr
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_loggers
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
     """
     if init_dict is None:
         log_error("No datafile supplied for init_loggers - version mismatch?")
@@ -90,22 +97,29 @@ def init_logger(module_name, init_dict=None):
 
 
 def process_data_files(
-    base_opts,
-    module_name,
-    calib_consts,
-    fc,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes other files
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    calib_consts: dict,
+    fc: FileMgr.FileCode,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes the logger's uploaded data files.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        calib_consts: The calibration constants.
+        fc: The file code of the logger file.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
         1 - failure
     """
-
     if fc.is_down_data() or fc.is_up_data():
-        root, ext = os.path.splitext(fc.full_filename())
+        root, ext = os.path.splitext(fc.full_filename())  # noqa: PTH122 - a glider file name (see FileMgr)
         fragment_1a = root + ".1a" + ext
         ret_val = Strip1A.strip1A(fc.full_filename(), fragment_1a)
         if ret_val:

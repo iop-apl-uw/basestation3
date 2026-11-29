@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots PMAR data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots PMAR data."""
 
 import collections
 import pathlib
@@ -55,8 +52,19 @@ from Plotting import plotdivesingle
 # import QC
 
 
-def pmar_create_stats_lines(dive_nc_file, ch_tag, plot_type):
-    """Creates the line of text for all the statistics included in the pmar eng files"""
+def pmar_create_stats_lines(
+    dive_nc_file: scipy.io._netcdf.netcdf_file, ch_tag: str, plot_type: str
+) -> tuple[str, str, str]:
+    """Creates the line of text for all the statistics included in the pmar eng files.
+
+    Args:
+        dive_nc_file: The dive's netCDF file, open.
+        ch_tag: The channel tag the pmar statistics' names end in.
+        plot_type: "logavg" or "base" - which statistics to report.
+
+    Returns:
+        (profile, dive, climb) statistics lines - all empty for an unknown plot_type.
+    """
     profile_stats = collections.OrderedDict()
     dive_stats = collections.OrderedDict()
     climb_stats = collections.OrderedDict()
@@ -139,8 +147,17 @@ def plot_PMAR(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots PMAR data"""
+    """Plots PMAR data.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     pmar_present = False
     for v in dive_nc_file.variables:
         if "pmar_" in v:
@@ -346,7 +363,7 @@ def plot_PMAR(
                     )
                 )
 
-        bp = collections.namedtuple(
+        base_plot = collections.namedtuple(
             "base_plot",
             [
                 "x_label",
@@ -363,7 +380,7 @@ def plot_PMAR(
         )
 
         bp_plots = [
-            bp(
+            base_plot(
                 "Signal StdDev",
                 "Signal StdDev dive",
                 pmar_depth_dive,
@@ -375,7 +392,7 @@ def plot_PMAR(
                 "Magenta",
                 dive_stats_line,
             ),
-            bp(
+            base_plot(
                 "Signal StdDev",
                 "Signal StdDev climb",
                 pmar_depth_climb,
@@ -387,7 +404,7 @@ def plot_PMAR(
                 "Red",
                 climb_stats_line,
             ),
-            bp(
+            base_plot(
                 "Signal Mean Abs",
                 "Signal Mean Abs dive",
                 pmar_depth_dive,
@@ -399,7 +416,7 @@ def plot_PMAR(
                 "Black",
                 dive_stats_line,
             ),
-            bp(
+            base_plot(
                 "Signal Mean Abs",
                 "Signal Mean Abs climb",
                 pmar_depth_climb,
@@ -415,7 +432,7 @@ def plot_PMAR(
 
         if clip_count_dive_normalized is not None:
             bp_plots.append(
-                bp(
+                base_plot(
                     "Clip Count Normalized",
                     "Clip Count dive normalized",
                     pmar_depth_dive,
@@ -430,7 +447,7 @@ def plot_PMAR(
             )
         elif clip_count_dive is not None:
             bp_plots.append(
-                bp(
+                base_plot(
                     "Clip Count",
                     "Clip Count dive",
                     pmar_depth_dive,
@@ -446,7 +463,7 @@ def plot_PMAR(
 
         if clip_count_climb_normalized is not None:
             bp_plots.append(
-                bp(
+                base_plot(
                     "Clip Count Normalized",
                     "Clip Count climb normalized",
                     pmar_depth_climb,
@@ -461,7 +478,7 @@ def plot_PMAR(
             )
         elif clip_count_climb is not None:
             bp_plots.append(
-                bp(
+                base_plot(
                     "Clip Count",
                     "Clip Count climb",
                     pmar_depth_climb,
@@ -683,8 +700,8 @@ def plot_PMAR(
         spectra = None
         spectra_time = None
         # spectra_qc = None
-        if spectra_dive is not None:
-            if spectra_climb is not None:
+        if spectra_dive is not None and spectra_time_dive is not None:
+            if spectra_climb is not None and spectra_time_climb is not None:
                 spectra = np.vstack((spectra_dive, spectra_climb))
                 # if spectra_dive_qc is not None and spectra_climb_qc is not None:
                 #     spectra_qc = np.concatenate(
@@ -698,7 +715,7 @@ def plot_PMAR(
                 # if spectra_dive_qc is not None:
                 #    spectra_qc = np.transpose(spectra_dive_qc)
                 spectra_time = np.transpose(spectra_time_dive)
-        elif spectra_climb is not None:
+        elif spectra_climb is not None and spectra_time_climb is not None:
             spectra = spectra_climb
             # if spectra_climb_qc is not None:
             #    specta_qc = np.transpose(spectra_climb_qc)
@@ -710,9 +727,8 @@ def plot_PMAR(
         # log_info("spectra_qc = %s" % spectra_qc)
         # log_info("spectra_qc mask = %s" % where(bad_qc(spectra_qc,mask=True))
 
-        if spectra is None:
+        if spectra is None or spectra_time is None or cf is None:  # set together
             continue
-            # return ret_val
 
         profile_stats_line, _, _ = pmar_create_stats_lines(
             dive_nc_file, ch_tag, "logavg"

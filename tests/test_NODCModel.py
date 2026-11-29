@@ -29,7 +29,9 @@
 
 import logging
 import pathlib
+from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -37,6 +39,7 @@ import yaml
 import Base  # noqa: F401 - normal import order
 import BaseLog
 import BaseNetCDF
+import BaseOpts
 import NODCModel
 
 SAMPLE = pathlib.Path("sg000/NODC.yml")
@@ -60,7 +63,7 @@ keywords: Water Temperature, Conductivity, Salinity, Oxygen
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     BaseLog.BaseLogger.reset()
     yield
     BaseLog.BaseLogger.reset()
@@ -136,7 +139,7 @@ def test_config_files(tmp_path: pathlib.Path) -> None:
     for sub in ("etc", "group", "mission"):
         (tmp_path / sub).mkdir()
     (tmp_path / "mission/NODC.yml").write_text("{}\n")
-    opts = SimpleNamespace(basestation_etc=tmp_path / "etc", group_etc=None, mission_dir=tmp_path / "mission")
+    opts = cast("BaseOpts.BaseOptions", SimpleNamespace(basestation_etc=tmp_path / "etc", group_etc=None, mission_dir=tmp_path / "mission"))
     assert NODCModel.config_files(opts) == [tmp_path / "mission/NODC.yml"]
     (tmp_path / "etc/NODC.yml").write_text("{}\n")
     (tmp_path / "group/NODC.yml").write_text("{}\n")
@@ -158,7 +161,7 @@ def test_update_globals_site_group_mission(tmp_path: pathlib.Path) -> None:
     ):
         (tmp_path / sub).mkdir()
         (tmp_path / sub / "NODC.yml").write_text(text)
-    opts = SimpleNamespace(basestation_etc=tmp_path / "etc", group_etc=tmp_path / "group", mission_dir=tmp_path / "mission")
+    opts = cast("BaseOpts.BaseOptions", SimpleNamespace(basestation_etc=tmp_path / "etc", group_etc=tmp_path / "group", mission_dir=tmp_path / "mission"))
     globals_d = {"creator_name": "default creator"}
     BaseNetCDF.update_globals_from_nodc(opts, globals_d)
     assert globals_d == {
@@ -175,7 +178,7 @@ def test_update_globals_from_nodc(tmp_path: pathlib.Path) -> None:
     (tmp_path / "mission").mkdir()
     (tmp_path / "etc/NODC.yml").write_text(SAMPLE.read_text())
     (tmp_path / "mission/NODC.yml").write_text("title: My title\nfeatureType: profile\n")
-    opts = SimpleNamespace(basestation_etc=tmp_path / "etc", mission_dir=tmp_path / "mission")
+    opts = cast("BaseOpts.BaseOptions", SimpleNamespace(basestation_etc=tmp_path / "etc", mission_dir=tmp_path / "mission"))
     globals_d = {"featureType": "trajectory", "title": "default"}
     BaseNetCDF.update_globals_from_nodc(opts, globals_d)
     assert globals_d == {"featureType": "trajectory", "title": "My title", **SAMPLE_VALUES}

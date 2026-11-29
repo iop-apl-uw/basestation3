@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots PMAR stats"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots PMAR stats."""
 
 import collections
 import pathlib
@@ -61,7 +58,7 @@ DEBUG_PDB = True
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -76,8 +73,18 @@ def mission_pmar_stats(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots disk stats"""
+    """Plots disk stats.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     plot_details = collections.namedtuple(
         "plot_details",
         (

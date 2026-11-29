@@ -27,7 +27,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Dumps the currently active missions from missions.yml
+"""Dumps the currently active missions from missions.yml.
+
+Prints "glider:<id> mission_dir:<path>" for each; scripts parse these lines.
+"""
 
 import argparse
 import os
@@ -36,7 +39,7 @@ import sys
 
 import yaml
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 import MissionsModel  # noqa: E402 - after the path setup
 
 # construct the argument parser and parse the arguments
@@ -45,7 +48,9 @@ ap.add_argument("missions_yml",
 	help="path to mission.yml")
 args = vars(ap.parse_args())
 
-missions_yml = os.path.abspath(os.path.expanduser(args["missions_yml"]))
+# The printed paths are built as strs, so they come out exactly as before (os.path normalizes "..";
+# Path would also drop a mission path's trailing slash)
+missions_yml = os.path.abspath(os.path.expanduser(args["missions_yml"]))  # noqa: PTH100, PTH111
 
 results_list = []
 # Report what's wrong with the file (MissionsModel) - the results below don't change
@@ -53,14 +58,14 @@ _, warnings, _ = MissionsModel.check_file(pathlib.Path(missions_yml), follow=Fal
 for warning in warnings:
     sys.stderr.write(f"WARNING: {warning}\n")
 try:
-    with open(missions_yml, "r") as fi:
+    with pathlib.Path(missions_yml).open("r") as fi:
         mission_config = yaml.safe_load(fi.read())
         missions = mission_config["missions"]
 except Exception:
     sys.stderr.write(f'Failed to process{missions_yml}')
     sys.exit(1)
 
-seaglider_mission_root = os.path.split(missions_yml)[0]
+seaglider_mission_root = str(pathlib.Path(missions_yml).parent)
     
 for m in missions:
     status = "active"
@@ -68,7 +73,7 @@ for m in missions:
         status = m["status"]
     if status == "active" and "path" in m:
         results_list.append(
-            (os.path.join(seaglider_mission_root, m["path"]), m["glider"])
+            (os.path.join(seaglider_mission_root, m["path"]), m["glider"])  # noqa: PTH118
         )
 
 for mission_dir, instrument_id in results_list:

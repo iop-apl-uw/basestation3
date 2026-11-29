@@ -28,7 +28,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-"""ExtractTimeseries.extractVars: variables on the time base of the best-sampled one."""
+"""ExtractTimeseries: extractVars on a common time base, timeSeriesToProfile, and missing sources."""
 
 import logging
 from pathlib import Path
@@ -71,10 +71,12 @@ def _timeseries_nc(path: Path) -> Path:
             ("dive_number", "trajectory", [1]),
             ("start_time", "trajectory", [0.0]),
             ("end_time", "trajectory", [100.0]),
+            ("deepest_sample_time", "trajectory", [_DEPTH_T[-1]]),
             ("time", "sg_data_point", _DEPTH_T),
             ("depth", "sg_data_point", _DEPTH),
             ("ctd_time", "ctd_data_point", _TEMP_T),
             ("temperature", "ctd_data_point", _TEMP),
+            ("ctd_depth", "ctd_data_point", _TEMP_T * 2.0),
             ("salin_time", "salin_data_point", _SALIN_T),
             ("salinity", "salin_data_point", _SALIN),
         ):
@@ -201,3 +203,65 @@ def test_time_series_to_profile_float_bins() -> None:
     assert d is not None
     assert d["depth"][:3] == [0.0, 2.5, 5.0]
     assert d["depth"][-1] == 100.0
+
+
+@pytest.mark.parametrize("which", [1, 2, 3, 4])
+def test_time_series_to_profile_netcdf_matches_parquet(
+    tmp_path: Path, which: int
+) -> None:
+    """The netCDF file and the parquet data give the same profiles (dive times from each source)."""
+    nc_d, _ = ExtractTimeseries.timeSeriesToProfile(
+        "temperature", which, 1, 2, 1, 0, 200, 20, _timeseries_nc(tmp_path / "ts.nc")
+    )
+    pq_d, _ = ExtractTimeseries.timeSeriesToProfile(
+        "temperature", which, 1, 2, 1, 0, 200, 20, None, pd_df_c=_profile_collection()
+    )
+    assert nc_d is not None
+    assert pq_d is not None
+    assert nc_d["dive"] == pq_d["dive"]
+    np.testing.assert_array_equal(nc_d["temperature"], pq_d["temperature"])
+    # every temperature sample is before the deepest one (95 s), so the up half (2) is all NaN
+    assert np.isfinite(nc_d["temperature"]).any() == (which != 2)
+
+
+def test_no_source_returns_none(caplog: pytest.LogCaptureFixture) -> None:
+    """No file name and no parquet data: each entry point logs it and returns its failure value."""
+    with caplog.at_level(logging.ERROR):
+        assert ExtractTimeseries.timeSeriesToProfile(
+            "temperature", 4, 1, 1, 1, 0, 100, 10, None
+        ) == (None, None)
+        assert ExtractTimeseries.getVarNames(None) == []
+        assert ExtractTimeseries.extractVars(None, ["depth"], 1, 1) is None
+        assert ExtractTimeseries.extractVarTimeDepth(None, "depth") is None
+    assert caplog.text.count("No timeseries file or parquet data given") == 4
+
+
+def test_unreadable_file_returns_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A file that won't open is logged, not raised."""
+    missing = tmp_path / "missing.nc"
+    with caplog.at_level(logging.ERROR):
+        assert ExtractTimeseries.timeSeriesToProfile(
+            "temperature", 4, 1, 1, 1, 0, 100, 10, missing
+        ) == (None, None)
+        assert ExtractTimeseries.getVarNames(missing) == []
+    assert caplog.text.count(f"Unable to open {missing}") == 2
+
+
+def test_parquet_without_gps_times_returns_none(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Parquet data with no log_gps_time: logged and None (was a TypeError on None)."""
+    pd_df_c = _profile_collection()
+    del pd_df_c.dataframes["gps_info"]
+    with caplog.at_level(logging.ERROR):
+        assert ExtractTimeseries.timeSeriesToProfile(
+            "temperature", 4, 1, 1, 1, 0, 100, 10, None, pd_df_c=pd_df_c
+        ) == (None, None)
+        assert (
+            ExtractTimeseries.extractVars(None, ["depth"], 1, 1, pd_df_c=pd_df_c)
+            is None
+        )
+    assert "No log_gps_time or depth in the parquet data" in caplog.text
+    assert "No trajectory or log_gps_time in the parquet data" in caplog.text

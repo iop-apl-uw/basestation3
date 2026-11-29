@@ -31,10 +31,12 @@
 
 import sqlite3
 import types
+import typing
 
 import numpy as np
 import pytest
 
+import BaseOpts
 import PlotUtilsPlotly
 from Plotting import MissionEnergy
 
@@ -106,9 +108,12 @@ def test_mission_energy_single_pack_fuel_gauge_trace(
         monkeypatch: pytest fixture, used to skip writing plot files to disk.
     """
     monkeypatch.setattr(PlotUtilsPlotly, "write_output_files", lambda *_: [])
-    base_opts = types.SimpleNamespace(
-        mission_energy_dives_back=5,
-        mission_energy_reserve_percent=0.15,
+    base_opts = typing.cast(
+        "BaseOpts.BaseOptions",
+        types.SimpleNamespace(
+            mission_energy_dives_back=5,
+            mission_energy_reserve_percent=0.15,
+        ),
     )
     conn = _make_single_pack_db()
 

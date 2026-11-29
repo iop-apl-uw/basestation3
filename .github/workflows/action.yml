@@ -107,6 +107,9 @@ jobs:
     - name: Check with ty
       run: uv run ty check --output-format=github
 
+    - name: Check docstrings with pydoclint
+      run: make doclint
+
     #- name: Setup completed, pausing for debugging
     #  run: sleep 3600 # Keeps the container alive for 1 hour
 

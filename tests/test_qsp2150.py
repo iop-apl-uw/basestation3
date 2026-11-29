@@ -39,6 +39,7 @@ manufacturer's example (mode B), and a mode C unit with capture-line prefixes.
 import pathlib
 import re
 import sys
+from collections.abc import Callable
 from unittest.mock import MagicMock
 
 import brotli
@@ -51,7 +52,7 @@ import Base
 import tools.GetQSPConstants
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import qsp2150_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import qsp2150_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 DATA_DIR = pathlib.Path("testdata/sg615_Shilshole_03Nov26_qsp")
 FULL = {"qsp_mode": "D", "qsp_cal_factor": 9.86e-4, "qsp_immersion": 0.5664, "qsp_dark": 0.0099}
@@ -152,7 +153,7 @@ def _div_text(path: pathlib.Path) -> str:
     return text.replace("\\u002f", "/")  # plotly's JSON escapes "/"
 
 
-def _calib_hook(keep: tuple[str, ...]):
+def _calib_hook(keep: tuple[str, ...]) -> Callable[[pathlib.Path], None]:
     """Leaves only the qsp_* entries in keep (calibcomm_qsp goes too unless kept)."""
 
     def hook(mission_dir: pathlib.Path) -> None:
@@ -197,7 +198,7 @@ def test_pipeline_calibrated(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFi
         assert "mode D" in raw.comment
         par = ds.variables["qsp_PAR"]
         assert par.units == "uE/m^2/sec"
-        expected = (raw[:] - FULL["qsp_dark"]) / (FULL["qsp_cal_factor"] * FULL["qsp_immersion"])
+        expected = (raw[:] - float(FULL["qsp_dark"])) / (float(FULL["qsp_cal_factor"]) * float(FULL["qsp_immersion"]))
         assert np.allclose(par[:], expected, equal_nan=True)
         assert "SN 50141" in ds.variables["sg_cal_calibcomm_qsp"][:].tobytes().decode()
 

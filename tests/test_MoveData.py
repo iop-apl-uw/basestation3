@@ -35,7 +35,7 @@ import testutils
 import MoveData
 
 
-def test_movedata(tmp_path, caplog):
+def test_movedata(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Tests MoveData"""
     data_dir = pathlib.Path("testdata") / "sg272_NANOOS_Feb26_MoveData"
     mission_dir = tmp_path / "mission_dir"
@@ -61,4 +61,4 @@ def test_movedata(tmp_path, caplog):
 
     for ff in mission_dir.iterdir():
         if ff.name not in ("sg_calib_constants.m", ".completed", "tmp"):
-            pytest.fail(f"{ff} was not moved")
+            pytest.fail(f"{ff} was not moved")  # ty: ignore[invalid-argument-type]

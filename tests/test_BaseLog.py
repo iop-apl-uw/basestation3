@@ -153,6 +153,27 @@ def test_string_capture_stop_detaches_handler() -> None:
     assert BaseLogger._handlers == before
 
 
+
+def test_missing_log_raises_named_error() -> None:
+    """BaseLogger.log cleared after construction: a named RuntimeError, not a bare assert (-O strips those)."""
+    BaseLogger(_opts())
+    logger = BaseLogger.self
+    assert logger is not None
+    logger.startStringCapture()
+    real_log = BaseLogger.log
+    BaseLogger.log = None
+    try:
+        with pytest.raises(RuntimeError, match=r"BaseLogger\.log is not set"):
+            logger.getLogger()
+        with pytest.raises(RuntimeError, match=r"BaseLogger\.log is not set"):
+            logger.setHandler(logging.NullHandler(), None, False)
+        with pytest.raises(RuntimeError, match=r"BaseLogger\.log is not set"):
+            logger.stopStringCapture()
+    finally:
+        # reset() only detaches handlers from a set log - put it back so the capture handler doesn't leak
+        BaseLogger.log = real_log
+        logger.stopStringCapture()
+
 def test_exc_outside_handler_logs_caller(caplog: pytest.LogCaptureFixture) -> None:
     """loc="exc" outside an except (19 call sites, e.g. Base.py's zero-size gzip arm) appended
     format_exc()'s "NoneType: None" and no location - now it logs the caller."""

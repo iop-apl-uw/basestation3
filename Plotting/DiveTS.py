@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots Temperature vs Salinity"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots Temperature vs Salinity."""
 
 import argparse
 import pathlib
@@ -80,8 +77,17 @@ def plot_TS(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots TS Data"""
+    """Plots TS Data.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "temperature" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
 

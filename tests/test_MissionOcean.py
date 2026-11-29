@@ -41,6 +41,7 @@ given --instrument_id.
 
 import logging
 import pathlib
+import typing
 
 import pytest
 import testutils
@@ -96,7 +97,7 @@ def reprocessed(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
         mission_dir,
         Reprocess.main,
         ["--verbose", "--mission_dir", str(mission_dir), "--skip_flight_model", "--force", "100:109"],
-        _NoCaplog(),
+        typing.cast("pytest.LogCaptureFixture", _NoCaplog()),
         [""],
     )
     assert next(mission_dir.glob("*_adcp_profile_timeseries.nc"), None) is not None

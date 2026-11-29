@@ -28,16 +28,14 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots surface depth and angle"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots surface depth and angle."""
 
 import pathlib
 import typing
 
 import pandas as pd
 import plotly
+import plotly.graph_objects
 
 # pylint: disable=wrong-import-position
 if typing.TYPE_CHECKING:
@@ -59,8 +57,18 @@ def mission_depthangle(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots surface depth and angle"""
+    """Plots surface depth and angle.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 

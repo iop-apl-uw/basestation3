@@ -118,7 +118,7 @@ def test_malformed_gps_timestamp_gives_no_fix(tmp_path: Path, caplog: pytest.Log
     assert CommLog.GPS_lat_lon_and_recov(None, False, session)[0] == "No GPS fix available for this call"
 
 
-def _session_with_fix(reboot_count):
+def _session_with_fix(reboot_count: int | None) -> CommLog.ConnectSession:
     session = CommLog.ConnectSession(time.gmtime(0), "UTC")
     session.gps_fix = GPS.GPSFix("GPS,260506,151750,4807.211,-12223.095,34,1.1,34,18.0")
     session.reboot_count = reboot_count
@@ -126,12 +126,34 @@ def _session_with_fix(reboot_count):
 
 
 @pytest.mark.parametrize("previous_count", [None, 3])
-def test_has_glider_rebooted_previous_count_missing(previous_count):
+def test_has_glider_rebooted_previous_count_missing(previous_count: int | None) -> None:
     """A previous session with no reboot count (a short counter line) answers 'no reboot', not TypeError."""
     comm_log = CommLog.CommLog([_session_with_fix(previous_count), _session_with_fix(3)], [], {}, {})
     assert comm_log.has_glider_rebooted() is None
 
 
-def test_last_surfacing_no_sessions():
+def test_gps_fix_position() -> None:
+    """position() gives lat, lon and time together, or None when the fix is invalid or one is missing."""
+    fix = GPS.GPSFix("GPS,260506,151750,4807.211,-12223.095,34,1.1,34,18.0")
+    pos = fix.position()
+    assert pos is not None
+    assert (pos.lat, pos.lon) == (4807.211, -12223.095)
+    assert time.strftime("%Y-%m-%d %H:%M:%S", pos.datetime) == "2006-05-26 15:17:50"
+    fix.lat = None
+    assert fix.position() is None
+    fix.isvalid = False
+    assert fix.position() is None
+
+
+def test_message_dict_fix_without_time() -> None:
+    """A fix whose time didn't parse leaves the message's position empty instead of raising."""
+    session = _session_with_fix(None)
+    assert session.gps_fix is not None
+    session.gps_fix.datetime = None
+    d = session.to_message_dict()
+    assert d["lat"] is None and d["epoch"] is None
+
+
+def test_last_surfacing_no_sessions() -> None:
     """A comm.log with no sessions (e.g. only a Disconnect line) has no last surfacing - None, not IndexError."""
     assert CommLog.CommLog([], [], {}, {}).last_surfacing() is None

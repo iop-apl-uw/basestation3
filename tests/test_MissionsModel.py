@@ -32,6 +32,7 @@ import logging
 import pathlib
 import subprocess
 import sys
+from collections.abc import Iterator
 
 import pytest
 import yaml
@@ -56,7 +57,7 @@ missions:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     BaseLog.BaseLogger.reset()
     yield
     BaseLog.BaseLogger.reset()
@@ -194,7 +195,7 @@ def test_cli(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, capsys: p
 def test_make_kml_ssh_missions_logs_warnings(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """MakeKMLSSHMissions logs the checker's warnings; what it loads doesn't change."""
     sys.path.insert(0, "ssh")
-    import MakeKMLSSHMissions
+    import MakeKMLSSHMissions  # ty: ignore[import-not-found]
 
     (tmp_path / "sg001").mkdir()
     path = _write(tmp_path, "missions:\n  - { glider: 1, path: sg001, status:active }\n")

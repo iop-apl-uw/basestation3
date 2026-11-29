@@ -32,6 +32,7 @@ import pathlib
 import shutil
 import time
 import types
+import typing
 
 import netCDF4
 import numpy as np
@@ -41,6 +42,7 @@ import testutils
 import Base
 import BaseLog
 import BaseNetCDF
+import BaseOpts
 import FlightModel
 import GPS
 import MakeDiveProfiles
@@ -62,7 +64,7 @@ test_cases = (
     "additional_options,required_msgs,allowed_msgs",
     test_cases,
 )
-def test_reprocess(tmp_path, caplog, additional_options, required_msgs, allowed_msgs):
+def test_reprocess(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, additional_options: str, required_msgs: list[str], allowed_msgs: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_makediveprofiles")
     mission_dir = tmp_path / "mission_dir"
 
@@ -133,7 +135,7 @@ def _make_legacy_int_pressure_nc(nc_path: pathlib.Path, value: str) -> None:
 
 
 @pytest.mark.parametrize("legacy_nc", [False, True])
-def test_reload_legacy_multi_value_log_string(tmp_path, caplog, legacy_nc):
+def test_reload_legacy_multi_value_log_string(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, legacy_nc: bool) -> None:
     """Pre-Apr 2026 netCDF files hold $INTERNAL_PRESSURE,psia,latch as one string -
     reloading must split it (as LogFile does) rather than fail and drop it"""
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_makediveprofiles")
@@ -171,7 +173,7 @@ def test_reload_legacy_multi_value_log_string(tmp_path, caplog, legacy_nc):
             assert ds.variables[var_name].getValue().item() == pytest.approx(expected)
 
 
-def test_ignore_truck_legato_columns_kept_without_errors(tmp_path, caplog):
+def test_ignore_truck_legato_columns_kept_without_errors(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """sg267 (WHIRLS, Sep 2026) sets ignore_truck_legato = 1, so its truck
     eng columns rbr_* are renamed ignore_rbr_* (Sensors/legato_ext.py) to
     keep them out of CT processing. Nothing registered netCDF metadata for
@@ -209,8 +211,57 @@ def test_ignore_truck_legato_columns_kept_without_errors(tmp_path, caplog):
         assert "eng_rbr_temp" not in ds.variables
 
 
-def _fix(time_s: float, lat_dd: float, lon_dd: float) -> types.SimpleNamespace:
-    return types.SimpleNamespace(time_s=time_s, lat_dd=lat_dd, lon_dd=lon_dd, error=10.0)
+_GPS2_LINE = "$GPS2,260506,151750,4807.211,-12223.095,34,1.1,34,18.0,0.1,90,9,12.5"
+
+
+def _fix(time_s: float, lat_dd: float, lon_dd: float) -> MakeDiveProfiles.DiveFix:
+    return MakeDiveProfiles.DiveFix(
+        fix=GPS.GPSFix(_GPS2_LINE), ok=True, error=10.0, time_s=time_s, lat_dd=lat_dd, lon_dd=lon_dd,
+        hdop=1.1,
+    )
+
+
+def test_make_dive_fix() -> None:
+    """Time and decimal degrees from the line; the HPE is the error and within the limit."""
+    gps_fix = GPS.GPSFix(_GPS2_LINE)
+    assert gps_fix.datetime is not None
+    dive_fix = MakeDiveProfiles.make_dive_fix("$GPS2", gps_fix, True, 100.0)
+    assert dive_fix.ok
+    assert dive_fix.qc == MakeDiveProfiles.QC.QC_GOOD
+    assert dive_fix.error == 12.5
+    assert dive_fix.time_s == time.mktime(gps_fix.datetime)
+    assert dive_fix.lat_dd == pytest.approx(48 + 7.211 / 60)
+    assert dive_fix.lon_dd == pytest.approx(-(122 + 23.095 / 60))
+    assert dive_fix.hdop == 1.1
+
+
+@pytest.mark.parametrize(
+    ("ok", "std_gps_error", "error"),
+    [
+        (False, 100.0, 12.5),  # a bad_gpsN directive or the $GPS2 stand-in
+        (True, 10.0, 12.5),  # HPE over GPS_position_error
+    ],
+)
+def test_make_dive_fix_not_ok(ok: bool, std_gps_error: float, error: float) -> None:
+    dive_fix = MakeDiveProfiles.make_dive_fix("$GPS2", GPS.GPSFix(_GPS2_LINE), ok, std_gps_error)
+    assert not dive_fix.ok
+    assert dive_fix.qc == MakeDiveProfiles.QC.QC_BAD
+    assert dive_fix.error == error
+
+
+def test_make_dive_fix_no_hpe() -> None:
+    """An old fix with no HPE gets GPS_position_error."""
+    old_line = "$GPS2,260506,151750,4807.211,-12223.095,34,1.1,34,18.0"
+    dive_fix = MakeDiveProfiles.make_dive_fix("$GPS2", GPS.GPSFix(old_line), True, 100.0)
+    assert dive_fix.ok
+    assert dive_fix.error == 100.0
+
+
+def test_make_dive_fix_garbled() -> None:
+    """A fix with no position can't be used - an error naming it, not a TypeError."""
+    bad_line = "$GPS2,260506,151750,48x7.211,-12223.095,34,1.1,34,18.0"
+    with pytest.raises(ValueError, match=r"\$GPS2 has no time, position or hdop"):
+        MakeDiveProfiles.make_dive_fix("$GPS2", GPS.GPSFix(bad_line), True, 100.0)
 
 
 def test_gps_surface_drift_northward() -> None:
@@ -243,7 +294,7 @@ def test_gps_surface_drift_no_time_advance(caplog: pytest.LogCaptureFixture, dt:
         ("% mass removed", "mass in sg_calib_constants.m is missing or not a number (None)"),
     ],
 )
-def test_bad_calib_mass_fails_cleanly(tmp_path, caplog, mass_line: str, required: str) -> None:
+def test_bad_calib_mass_fails_cleanly(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, mass_line: str, required: str) -> None:
     """A missing or non-numeric mass fails the dive with a clear error, not a traceback."""
     mission_dir = tmp_path / "mission_dir"
     shutil.copytree("testdata/sg272_NANOOS_Feb26_makediveprofiles", mission_dir)
@@ -265,7 +316,7 @@ def test_bad_calib_mass_fails_cleanly(tmp_path, caplog, mass_line: str, required
     assert "estimate_volmax" not in caplog.text
 
 
-def test_missing_end_gps_falls_back(tmp_path, caplog) -> None:
+def test_missing_end_gps_falls_back(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A log without $GPS uses $GPS2 as the end fix (its warning used to raise AttributeError, sg274 2026-11-03)."""
     mission_dir = tmp_path / "mission_dir"
 
@@ -295,6 +346,34 @@ def test_missing_end_gps_falls_back(tmp_path, caplog) -> None:
         assert nc.variables["log_gps_time"][2] == nc.variables["log_gps_time"][1]
 
 
+def _config_opts() -> BaseOpts.BaseOptions:
+    return typing.cast("BaseOpts.BaseOptions", types.SimpleNamespace(ignore_flight_model=False))
+
+
+def test_sg_config_constants_float_ct_type() -> None:
+    """A whole-number float from sg_calib_constants.m (sg_ct_type = 4.0) picks the same defaults as 4."""
+    calib_consts: dict[str, str | int | float] = {"id_str": "123", "mass": 52.0, "sg_ct_type": 4.0}
+    MakeDiveProfiles.sg_config_constants(_config_opts(), calib_consts)
+    assert calib_consts["sbect_unpumped"] == 1
+    assert "sbect_gpctd_u_f" not in calib_consts
+
+
+def test_sg_config_constants_non_integer_ct_type() -> None:
+    calib_consts: dict[str, str | int | float] = {"id_str": "123", "mass": 52.0, "sg_ct_type": "legato"}
+    with pytest.raises(ValueError, match=r"sg_ct_type = 'legato' in sg_calib_constants.m is not an integer"):
+        MakeDiveProfiles.sg_config_constants(_config_opts(), calib_consts)
+
+
+def test_sg_config_constants_non_integer_configuration(caplog: pytest.LogCaptureFixture) -> None:
+    """A non-integer sg_configuration warns and falls back to a stock Seaglider (was a TypeError)."""
+    calib_consts: dict[str, str | int | float] = {"id_str": "123", "mass": 52.0, "sg_configuration": 1.5}
+    with caplog.at_level(logging.WARNING):
+        MakeDiveProfiles.sg_config_constants(_config_opts(), calib_consts)
+    assert "sg_configuration = 1.5 is not an integer" in caplog.text
+    assert calib_consts["sg_configuration"] == 0
+    assert calib_consts["sg_ct_type"] == 0
+
+
 _GARBLED_GPS = {
     # position field garbled (line noise) - time parses, lat doesn't
     "$GPS1": ("$GPS1,030226,193327,4654.694,-12454.175,", "$GPS1,030226,193327,46#4.694,-12454.175,", "GPS2", 0),
@@ -306,7 +385,9 @@ _GARBLED_GPS = {
 
 
 @pytest.mark.parametrize("case", list(_GARBLED_GPS))
-def test_garbled_gps_line_marks_fix_bad(tmp_path, caplog, case: str) -> None:
+def test_garbled_gps_line_marks_fix_bad(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, case: str
+) -> None:
     """A garbled $GPS1/$GPS2/$GPS line marks that fix bad; the dive processes from the others (was a TypeError)."""
     old, new, stand_in, gps_i = _GARBLED_GPS[case]
     mission_dir = tmp_path / "mission_dir"
@@ -402,7 +483,7 @@ def test_gps2_without_magvar(
         assert nc.variables["log_gps_qc"][1].tobytes() == b"0"  # GPS2 bad (stored as chars)
 
 
-def test_all_gps_lines_garbled_fails_cleanly(tmp_path, caplog) -> None:
+def test_all_gps_lines_garbled_fails_cleanly(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """With no usable fix at all the dive fails with an error naming the log, not a traceback."""
     mission_dir = tmp_path / "mission_dir"
     shutil.copytree("testdata/sg272_NANOOS_Feb26_makediveprofiles", mission_dir)
@@ -482,7 +563,7 @@ def _malform(mission_dir: pathlib.Path, names: list[str], rafos_fix: str | None)
     [["$GPS"], ["$GPS1", "$GPS2", "$GPS"]],
     ids=["end_fix", "all_fixes"],
 )
-def test_malformed_gps_timestamp_uses_rafos_fix(tmp_path, caplog, names: list[str]) -> None:
+def test_malformed_gps_timestamp_uses_rafos_fix(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, names: list[str]) -> None:
     """A fix with a malformed date/time is marked bad and timed by the log's $RAFOS_FIX (sg262 BBOS_Sep26).
 
     With every fix malformed the dive used to process with 2012-2020 GPS times marked good; with the
@@ -513,7 +594,7 @@ def test_malformed_gps_timestamp_uses_rafos_fix(tmp_path, caplog, names: list[st
 
 
 @pytest.mark.parametrize("rafos_fix", [None, _RAFOS_FIX_PLACEHOLDER], ids=["none", "placeholder"])
-def test_malformed_gps_timestamp_without_rafos_fix(tmp_path, caplog, rafos_fix: str | None) -> None:
+def test_malformed_gps_timestamp_without_rafos_fix(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, rafos_fix: str | None) -> None:
     """Without a usable $RAFOS_FIX a malformed fix falls back to another fix's time and position, as a garbled one does."""
     mission_dir = tmp_path / "mission_dir"
     testutils.run_mission(
@@ -529,7 +610,7 @@ def test_malformed_gps_timestamp_without_rafos_fix(tmp_path, caplog, rafos_fix: 
     assert "$RAFOS_FIX's time" not in caplog.text
 
 
-def test_all_gps_timestamps_malformed_without_rafos_fix_fails_cleanly(tmp_path, caplog) -> None:
+def test_all_gps_timestamps_malformed_without_rafos_fix_fails_cleanly(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Every fix malformed and no $RAFOS_FIX: the dive fails with an error naming the log, not a traceback."""
     mission_dir = tmp_path / "mission_dir"
     shutil.copytree("testdata/sg272_NANOOS_Feb26_makediveprofiles", mission_dir)

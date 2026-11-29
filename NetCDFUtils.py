@@ -28,14 +28,19 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Utilities related to extensions processing netcdf files"""
+"""Utilities related to extensions processing netcdf files."""
+
+from typing import Literal, overload
 
 import numpy as np
+import numpy.typing as npt
 import scipy.interpolate
 from scipy.stats import binned_statistic
 
 
-def interp1_extend(t1, data, t2, fill_value=np.nan):
+def interp1_extend(
+    t1: npt.ArrayLike, data: npt.ArrayLike, t2: npt.ArrayLike, fill_value: float | str = np.nan
+) -> npt.NDArray[np.float64]:
     """Interpolates t1/data onto t2, extending t1/data to cover the range of t2.
 
     The nearest data item at each end is copied out to the end of t2, decided
@@ -86,26 +91,43 @@ def interp1_extend(t1, data, t2, fill_value=np.nan):
     return scipy.interpolate.interp1d(t1, data, fill_value=fill_value)(t2)
 
 
-def bindata(x, y, bins, sigma=False):
-    """
-    Bins y(x) onto bins by averaging, when bins define the right hand side of the bin
-    NaNs (in x or y) are ignored.  Values less then bin[0] LHS are included in bin[0],
-    values greater then bin[-1] RHS are included in bin[-1]
+@overload
+def bindata(
+    x: npt.ArrayLike, y: npt.ArrayLike, bins: npt.NDArray, sigma: Literal[False] = False
+) -> tuple[npt.NDArray, npt.NDArray]: ...
 
-    Input:
-        x: values to be binned
-        y: data upon which the averaging will be calculated
-        bins: right hand side of the bins
-        sigma: boolean to indicated if the standard deviation should also be calculated
+
+@overload
+def bindata(
+    x: npt.ArrayLike, y: npt.ArrayLike, bins: npt.NDArray, sigma: Literal[True]
+) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray]: ...
+
+
+@overload
+def bindata(
+    x: npt.ArrayLike, y: npt.ArrayLike, bins: npt.NDArray, sigma: bool
+) -> tuple[npt.NDArray, npt.NDArray] | tuple[npt.NDArray, npt.NDArray, npt.NDArray]: ...
+
+
+def bindata(
+    x: npt.ArrayLike, y: npt.ArrayLike, bins: npt.NDArray, sigma: bool = False
+) -> tuple[npt.NDArray, npt.NDArray] | tuple[npt.NDArray, npt.NDArray, npt.NDArray]:
+    """Bins y(x) onto bins by averaging, when bins define the right hand side of the bin.
+
+    NaNs (in x or y) are ignored.  Values less then bin[0] LHS are included in bin[0],
+    values greater then bin[-1] RHS are included in bin[-1]. Only the 1-D case is handled.
+
+    Args:
+        x: Values to be binned.
+        y: Data upon which the averaging will be calculated.
+        bins: Right hand side of the bins.
+        sigma: Also calculate the standard deviation.
 
     Returns:
-        b: binned data (averaged)
-        n: number of points in each bin
-        sigma: standard deviation of the data (if so requested)
-
-    Notes:
-        Current implimentation only handles the 1-D case
+        (averages, counts) per bin - plus the standard deviations if sigma.
     """
+    x = np.asarray(x)  # e.g. xarray DataArrays (BaseNetwork)
+    y = np.asarray(y)
     # NaN x too: binned_statistic raises on it ("contains at least one NaN") -
     # e.g. a climb whose later depths aren't in yet (sg244 AMOS_Jul25 dive 890)
     idx = np.logical_not(np.logical_or(np.isnan(y), np.isnan(x)))
@@ -141,8 +163,21 @@ def bindata(x, y, bins, sigma=False):
         return (avgs, bin_count)
 
 
-def merge_dict(a, b, path=None, allow_override=False):
-    "Merges dict b into dict a"
+def merge_dict(a: dict, b: dict, path: list[str] | None = None, allow_override: bool = False) -> dict:
+    """Merges dict b into dict a, recursively.
+
+    Args:
+        a: The dict merged into (updated).
+        b: The dict merged from.
+        path: The keys above a (for the conflict message).
+        allow_override: Let b's value win where they differ; else a difference raises.
+
+    Returns:
+        a.
+
+    Raises:
+        Exception: A leaf value differs and allow_override is False.
+    """
     if path is None:
         path = []
     for key in b:
@@ -160,8 +195,18 @@ def merge_dict(a, b, path=None, allow_override=False):
     return a
 
 
-def typecode_mapper(dtype):
-    """Maps a nectdf4 (numpy) type into a netcdf3 typecode"""
+def typecode_mapper(dtype: np.dtype) -> str:
+    """Maps a netcdf4 (numpy) type into a netcdf3 typecode.
+
+    Args:
+        dtype: The type.
+
+    Returns:
+        "d", "f", "i" or "c".
+
+    Raises:
+        Exception: A type with no netcdf3 typecode.
+    """
     if dtype == np.dtype(np.float64):
         return "d"
     elif dtype == np.dtype(np.float32):

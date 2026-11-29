@@ -30,6 +30,7 @@
 import dataclasses
 import pathlib
 import pwd
+from collections.abc import Iterator
 
 import pytest
 
@@ -49,7 +50,7 @@ ioptest:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     """SiteConfig.main sets up BaseLogger; start each test without one left by another test."""
     BaseLog.BaseLogger.reset()
     yield
@@ -63,7 +64,7 @@ def _fake_pwent(uid: int, gid: int) -> pwd.struct_passwd:
 
 
 @pytest.fixture
-def patch_lookup_user(monkeypatch):
+def patch_lookup_user(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[int, int]]:
     """Maps a fixed set of account names to fixed uid/gid pairs."""
     known = {
         "ioprunner": (5001, 6001),
@@ -81,7 +82,7 @@ def patch_lookup_user(monkeypatch):
     return known
 
 
-def test_load_sites_config_valid(tmp_path, patch_lookup_user):
+def test_load_sites_config_valid(tmp_path: pathlib.Path, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider" / "rundir"
     seaglider_dir.mkdir(parents=True)
     ioptest_dir = tmp_path / "ioptest" / "rundir"
@@ -122,7 +123,7 @@ def test_load_sites_config_valid(tmp_path, patch_lookup_user):
     assert ioptest.runner_gid == 6002
 
 
-def test_load_sites_config_unjailed_site_with_jail_root(tmp_path, patch_lookup_user):
+def test_load_sites_config_unjailed_site_with_jail_root(tmp_path: pathlib.Path, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     """A site can widen its containment root without being a real jail."""
     watch_dir = tmp_path / "rundir"
     watch_dir.mkdir()
@@ -140,7 +141,7 @@ def test_load_sites_config_unjailed_site_with_jail_root(tmp_path, patch_lookup_u
     assert sites["test"].jailed is False
 
 
-def test_load_sites_config_jailed_true_requires_jail_root(tmp_path, caplog):
+def test_load_sites_config_jailed_true_requires_jail_root(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     config_path = tmp_path / "sites.yaml"
     watch_dir = tmp_path / "rundir"
     watch_dir.mkdir()
@@ -154,7 +155,7 @@ def test_load_sites_config_jailed_true_requires_jail_root(tmp_path, caplog):
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_site_config_is_frozen(tmp_path, patch_lookup_user):
+def test_site_config_is_frozen(tmp_path: pathlib.Path, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -167,34 +168,34 @@ def test_site_config_is_frozen(tmp_path, patch_lookup_user):
         sites["seaglider"].name = "not-seaglider"  # ty: ignore[invalid-assignment]
 
 
-def test_load_sites_config_missing_file(tmp_path, caplog):
+def test_load_sites_config_missing_file(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     missing = tmp_path / "does-not-exist.yaml"
     assert SiteConfig.load_sites_config(missing) is None
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_empty_file(tmp_path, caplog):
+def test_load_sites_config_empty_file(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     config_path = tmp_path / "sites.yaml"
     config_path.write_text("")
     assert SiteConfig.load_sites_config(config_path) is None
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_not_a_mapping(tmp_path, caplog):
+def test_load_sites_config_not_a_mapping(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     config_path = tmp_path / "sites.yaml"
     config_path.write_text("- just\n- a\n- list\n")
     assert SiteConfig.load_sites_config(config_path) is None
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_entry_not_a_mapping(tmp_path, caplog):
+def test_load_sites_config_entry_not_a_mapping(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     config_path = tmp_path / "sites.yaml"
     config_path.write_text("seaglider: just-a-string\n")
     assert SiteConfig.load_sites_config(config_path) is None
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_missing_required_key(tmp_path, caplog):
+def test_load_sites_config_missing_required_key(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     config_path = tmp_path / "sites.yaml"
     # Missing watch_dir
     config_path.write_text("seaglider:\n  runner_user: ioprunner\n")
@@ -202,7 +203,7 @@ def test_load_sites_config_missing_required_key(tmp_path, caplog):
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_bad_scalar_value(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_bad_scalar_value(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -216,7 +217,7 @@ def test_load_sites_config_bad_scalar_value(tmp_path, caplog, patch_lookup_user)
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_cpu_fields_present(tmp_path, patch_lookup_user):
+def test_load_sites_config_cpu_fields_present(tmp_path: pathlib.Path, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -233,7 +234,7 @@ def test_load_sites_config_cpu_fields_present(tmp_path, patch_lookup_user):
     assert sites["seaglider"].cpu_weight == 50
 
 
-def test_load_sites_config_bad_cpu_quota_pct_value(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_bad_cpu_quota_pct_value(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -247,7 +248,7 @@ def test_load_sites_config_bad_cpu_quota_pct_value(tmp_path, caplog, patch_looku
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_bad_cpu_weight_value(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_bad_cpu_weight_value(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -261,7 +262,7 @@ def test_load_sites_config_bad_cpu_weight_value(tmp_path, caplog, patch_lookup_u
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_memory_fields_present(tmp_path, patch_lookup_user):
+def test_load_sites_config_memory_fields_present(tmp_path: pathlib.Path, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -278,7 +279,7 @@ def test_load_sites_config_memory_fields_present(tmp_path, patch_lookup_user):
     assert sites["seaglider"].memory_max_mb == 1024
 
 
-def test_load_sites_config_bad_memory_high_mb_value(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_bad_memory_high_mb_value(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -292,7 +293,7 @@ def test_load_sites_config_bad_memory_high_mb_value(tmp_path, caplog, patch_look
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_bad_memory_max_mb_value(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_bad_memory_max_mb_value(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -306,7 +307,7 @@ def test_load_sites_config_bad_memory_max_mb_value(tmp_path, caplog, patch_looku
     assert any(r.levelname == "ERROR" for r in caplog.records)
 
 
-def test_load_sites_config_unknown_runner_user(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_unknown_runner_user(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
     config_path = tmp_path / "sites.yaml"
@@ -318,8 +319,10 @@ def test_load_sites_config_unknown_runner_user(tmp_path, caplog, patch_lookup_us
 
 
 def test_load_sites_config_one_bad_entry_fails_whole_file(
-    tmp_path, caplog, patch_lookup_user
-):
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    patch_lookup_user: dict[str, tuple[int, int]],
+) -> None:
     """A single malformed site must abort the whole load, not just skip it."""
     seaglider_dir = tmp_path / "seaglider"
     seaglider_dir.mkdir()
@@ -331,7 +334,7 @@ def test_load_sites_config_one_bad_entry_fails_whole_file(
     assert SiteConfig.load_sites_config(config_path) is None
 
 
-def test_lookup_user_delegates_to_pwd(monkeypatch):
+def test_lookup_user_delegates_to_pwd(monkeypatch: pytest.MonkeyPatch) -> None:
     sentinel = _fake_pwent(1234, 5678)
 
     def _fake_getpwnam(name: str) -> pwd.struct_passwd:
@@ -342,7 +345,7 @@ def test_lookup_user_delegates_to_pwd(monkeypatch):
     assert SiteConfig.lookup_user("someone") == sentinel
 
 
-def test_resolve_ids_success(monkeypatch):
+def test_resolve_ids_success(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         SiteConfig, "lookup_user", lambda name: _fake_pwent(42, 43)
     )
@@ -357,53 +360,53 @@ def test_resolve_ids_success(monkeypatch):
     assert site.runner_gid == 43
 
 
-def test_is_contained_true_for_root_itself(tmp_path):
+def test_is_contained_true_for_root_itself(tmp_path: pathlib.Path) -> None:
     assert SiteConfig.is_contained(tmp_path, tmp_path) is True
 
 
-def test_is_contained_true_for_descendant(tmp_path):
+def test_is_contained_true_for_descendant(tmp_path: pathlib.Path) -> None:
     child = tmp_path / "a" / "b"
     child.mkdir(parents=True)
     assert SiteConfig.is_contained(child, tmp_path) is True
 
 
-def test_is_contained_false_for_unrelated_path(tmp_path):
+def test_is_contained_false_for_unrelated_path(tmp_path: pathlib.Path) -> None:
     sibling = tmp_path.parent / "not-related"
     assert SiteConfig.is_contained(sibling, tmp_path) is False
 
 
-def test_is_contained_false_for_parent_of_root(tmp_path):
+def test_is_contained_false_for_parent_of_root(tmp_path: pathlib.Path) -> None:
     # tmp_path's parent is NOT contained within tmp_path itself.
     assert SiteConfig.is_contained(tmp_path.parent, tmp_path) is False
 
 
-def test_is_contained_rejects_traversal_out_of_root(tmp_path):
+def test_is_contained_rejects_traversal_out_of_root(tmp_path: pathlib.Path) -> None:
     site_root = tmp_path / "site"
     site_root.mkdir()
     escaping = site_root / ".." / "escaped"
     assert SiteConfig.is_contained(escaping, site_root) is False
 
 
-def test_is_contained_false_when_resolve_raises(tmp_path, monkeypatch):
-    def _raise_resolve(self, *args, **kwargs):
+def test_is_contained_false_when_resolve_raises(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _raise_resolve(self: pathlib.Path, *args: object, **kwargs: object) -> None:
         raise OSError("simulated resolve failure")
 
     monkeypatch.setattr(pathlib.Path, "resolve", _raise_resolve)
     assert SiteConfig.is_contained(tmp_path / "x", tmp_path) is False
 
 
-def test_site_cgroup_path(tmp_path):
+def test_site_cgroup_path(tmp_path: pathlib.Path) -> None:
     assert SiteConfig.site_cgroup_path(tmp_path, "aoml") == tmp_path / "site-aoml"
 
 
-def test_job_cgroup_path(tmp_path):
+def test_job_cgroup_path(tmp_path: pathlib.Path) -> None:
     assert (
         SiteConfig.job_cgroup_path(tmp_path, "aoml", "job-123")
         == tmp_path / "site-aoml" / "job-job-123"
     )
 
 
-def test_resolve_ids_unknown_user(monkeypatch, caplog):
+def test_resolve_ids_unknown_user(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     def _raise(name: str) -> pwd.struct_passwd:
         raise KeyError(name)
 
@@ -439,7 +442,13 @@ ENTRY = "s:\n  watch_dir: /srv/s\n  runner_user: ioprunner\n"
         ("  python_version: ''\n", 4, "s.python_version: String should have at least 1 character"),
     ],
 )
-def test_check_sites_problem_at_line(tmp_path, patch_lookup_user, extra, line, message):
+def test_check_sites_problem_at_line(
+    tmp_path: pathlib.Path,
+    patch_lookup_user: dict[str, tuple[int, int]],
+    extra: str,
+    line: int,
+    message: str,
+) -> None:
     path = tmp_path / "sites.yaml"
     path.write_text(ENTRY + extra)
     sites, problems = SiteConfig.check_sites(path)
@@ -447,7 +456,7 @@ def test_check_sites_problem_at_line(tmp_path, patch_lookup_user, extra, line, m
     assert problems[0].startswith(f"{path}:{line}: ") and message in problems[0]
 
 
-def test_check_sites_reports_every_problem(tmp_path, patch_lookup_user):
+def test_check_sites_reports_every_problem(tmp_path: pathlib.Path, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     """Two bad sites and an unknown user are all reported in one load, and nothing loads (fail closed)."""
     path = tmp_path / "sites.yaml"
     path.write_text(
@@ -470,7 +479,7 @@ def test_check_sites_reports_every_problem(tmp_path, patch_lookup_user):
     assert not any("unknown account" in p for p in problems)
 
 
-def test_check_sites_unusable_file(tmp_path):
+def test_check_sites_unusable_file(tmp_path: pathlib.Path) -> None:
     syntax = tmp_path / "a.yaml"
     syntax.write_text("s: [x\n")
     assert SiteConfig.check_sites(syntax)[1][0].startswith(f"{syntax}:")
@@ -478,12 +487,12 @@ def test_check_sites_unusable_file(tmp_path):
 
 
 @pytest.mark.parametrize("path", ["docs/sites.example.yaml", "testlong/fixtures/sites.yaml"])
-def test_repo_samples_check_clean(path):
+def test_repo_samples_check_clean(path: str) -> None:
     sites, problems = SiteConfig.check_sites(pathlib.Path(path), resolve_users=False)
     assert problems == [] and sites
 
 
-def test_load_sites_config_logs_each_problem_without_traceback(tmp_path, caplog, patch_lookup_user):
+def test_load_sites_config_logs_each_problem_without_traceback(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     path = tmp_path / "sites.yaml"
     path.write_text(ENTRY + "  cpu_quota: 60\n  archive: maybe\n")
     assert SiteConfig.load_sites_config(path) is None
@@ -494,7 +503,7 @@ def test_load_sites_config_logs_each_problem_without_traceback(tmp_path, caplog,
     assert "Traceback" not in caplog.text
 
 
-def test_cli(tmp_path, caplog, capsys, patch_lookup_user):
+def test_cli(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], patch_lookup_user: dict[str, tuple[int, int]]) -> None:
     import logging
 
     import yaml

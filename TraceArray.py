@@ -25,18 +25,30 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# Routines for dumping array contents to a file for later comparison w/
-# another program.  See trace_results_stop, trace_array, etc.
-# for ((i=1; i<280; i=i+1)); do echo -n $i; diff trace_$i.ptrc trace_$i.mtrc | wc; done
-# Results are dumped in a form that could be easily modified to be
-# readable in either MATLAB or python for progreammatic comparison
+"""Routines for dumping array contents to a file for later comparison w/ another program.
 
+See trace_results_stop, trace_array, etc.
+for ((i=1; i<280; i=i+1)); do echo -n $i; diff trace_$i.ptrc trace_$i.mtrc | wc; done
+Results are dumped in a form that could be easily modified to be
+readable in either MATLAB or python for progreammatic comparison
+"""
+
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 TRACE_DATA:list[Any] = []
 TRACE_STATUS:list[Any] = []
 
 def trace_results(file:str, tag:str)->None:
+    """Starts a trace, closing any trace still open.
+
+    Args:
+        file: The trace file to write.
+        tag: A comment written at the start of the trace.
+    """
     global TRACE_DATA
     if (trace_disabled()):
         return None
@@ -44,7 +56,7 @@ def trace_results(file:str, tag:str)->None:
         trace_comment('Trace file not properly closed!!')
         trace_results_stop()
         
-    fid = open(file, 'w') # was 'a'
+    fid = Path(file).open('w') # was 'a'
     # PARAMETER was 10, no more than 16 since 2^53 = 9007199254740992L
     # if zero, just use normal significance
     # if < 9, no changes in reported small differences 
@@ -62,22 +74,27 @@ def trace_results(file:str, tag:str)->None:
     trace_comment('Starting trace in %s, precision %d' % (file, precision))
     trace_comment(tag)
 
-# disable tracing
 def trace_enable()->None:
+    """Enables tracing."""
     global TRACE_STATUS
     TRACE_STATUS = []
 
 def trace_disable()->None:
+    """Disables tracing."""
     global TRACE_STATUS
     TRACE_STATUS = [1]
 
-# is tracing enabled?
 def trace_disabled()->int:
+    """Is tracing disabled?
+
+    Returns:
+        Non-zero if tracing is disabled.
+    """
     global TRACE_STATUS
     return len(TRACE_STATUS)
 
-# stop tracing
 def trace_results_stop()->None:
+    """Stops tracing, closing the trace file."""
     global TRACE_DATA
     if (trace_disabled()):
         trace_enable()
@@ -87,7 +104,13 @@ def trace_results_stop()->None:
         fid.close()
         TRACE_DATA = []
 
-def trace_array(tag:str, x:Any)->None:
+def trace_array(tag:str, x:Sequence[float] | np.ndarray)->None:
+    """Writes an array to the trace file.
+
+    Args:
+        tag: The array's name in the trace.
+        x: The values.
+    """
     global TRACE_DATA
     if (trace_disabled()):
         return None
@@ -116,8 +139,12 @@ def trace_array(tag:str, x:Any)->None:
     fid.write(']\n') # no continuation here
 
 
-# dump a comment to the trace file
 def trace_comment(tag:str)->None:
+    """Writes a comment to the trace file.
+
+    Args:
+        tag: The comment.
+    """
     global TRACE_DATA
     if (trace_disabled()):
         return
@@ -128,8 +155,8 @@ def trace_comment(tag:str)->None:
     comment = TRACE_DATA[5]
     fid.write('%s %s\n' % (comment, tag))
 
-# ensure there is a trace file
 def trace_ensure_file() -> None:
+    """Prints a reminder if no trace file is open."""
     global TRACE_DATA
     if (len(TRACE_DATA) == 0):
         print("Run trace_results() before calling trace routines!\n")

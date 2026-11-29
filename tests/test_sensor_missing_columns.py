@@ -64,6 +64,19 @@ def _datafile(present: list[str]) -> MagicMock:
 
 @pytest.mark.parametrize(
     ("module", "present"),
+    [("sbect_ext", ["sbect.CondFreq", "sbect.TempFreq"]), ("sbe43_ext", ["sbe43.O2Freq"])],
+)
+def test_asc2eng_no_version(module: str, present: list[str], caplog: pytest.LogCaptureFixture) -> None:
+    """The conversion depends on the version, so without one the sensor isn't converted."""
+    datafile = _datafile(present)
+    datafile.version = None
+    with caplog.at_level(logging.ERROR):
+        assert importlib.import_module(module).asc2eng(None, module, datafile) == -1
+    assert "No version" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("module", "present"),
     [
         ("aa3830_ext", ["aa3830.O2", "aa3830.temp"]),
         ("aa3830_ext", ["aa3830.O2", "aa3830.dphase"]),

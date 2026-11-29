@@ -5,6 +5,10 @@ all: rufflint typecheck testcov
 rufflint:
 	uv run ruff check .
 
+# pydoclint (docstring Args/Returns/Raises - what ruff's D rules don't check); settings and exclude in pyproject.toml
+doclint:
+	uv run pydoclint --config pyproject.toml --quiet *.py Plotting Sensors tools ssh mkdocs
+
 # To turn on checks for pathlib - add --select PTH to the above
 rufflintpath:
 	uv run ruff --select PTH

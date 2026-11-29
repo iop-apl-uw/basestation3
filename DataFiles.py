@@ -28,21 +28,21 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Contains all routines for extracting data from a glider's data file"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Contains all routines for extracting data from a glider's data file."""
 
 import collections
 import copy
 import os
+import pathlib
 import pdb
 import re
 import sys
 import time
 import traceback
+import typing
 
 import numpy as np
+from numpy.typing import NDArray
 
 import BaseOpts
 import BaseOptsType
@@ -65,7 +65,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -86,33 +86,63 @@ removed_tag = "REMOVED_"
 removed_re = re.compile("^%s" % removed_tag)
 
 
-class DataFile:
-    """Object representing a seaglider data file"""
+def _log_missing_columns(**columns: NDArray | None) -> None:
+    """Logs the columns that stop a conversion to eng.
 
-    def __init__(self, file_type, calib_consts):
+    Args:
+        columns: The columns the conversion needs, by name.
+    """
+    missing = [name for name, col in columns.items() if col is None]
+    log_error(f"Missing column(s) {missing} - can't convert to eng")
+
+
+class DataFile:
+    """Object representing a seaglider data file."""
+
+    # Set from the file by process_data_file (or the netCDF by MakeDiveProfiles), not by __init__
+    version: float | None = None
+    start_ts: time.struct_time | None = None
+    data: NDArray | None = None
+
+    def __init__(self, file_type: str, calib_consts: dict[str, str | int | float] | None) -> None:
+        """An empty data file of a type (see process_data_file).
+
+        Args:
+            file_type: "dat", "asc" or "eng".
+            calib_consts: The mission's calibration constants.
+
+        Raises:
+            ValueError: An unknown file_type.
+        """
         if file_type in ("dat", "asc", "eng"):
             self.file_type = file_type
         else:
             raise ValueError(
                 "file_type %s not valid - only dat, asc or eng are valid" % file_type
             )
-        self.version = None
         self.glider = None
         self.mission = None
         self.dive = None
         self.selftest = None
-        self.start_ts = None
-        self.columns = []
-        # self.data = []
-        self.data = None
-        self.eng_cols = None
-        self.eng_dict = None
-        self.calib_consts = calib_consts
+        self.columns: list[str] = []
+        # Only hold anything during asc_to_eng (the conversion and the sensors' asc2eng add to them)
+        self.eng_cols: list[str] = []
+        self.eng_dict: dict[str, typing.Any] = {}
+        # MakeDiveProfiles may not have the constants yet, and sets them once it does
+        self.calib_consts: dict[str, str | int | float] = calib_consts if calib_consts is not None else {}
         self.timeouts = collections.defaultdict(list)
         self.timeouts_obs = collections.defaultdict(list)
         self.timeouts_times = collections.defaultdict(str)
 
-    def lookup_class_name(self, col_name):
+    def lookup_class_name(self, col_name: str) -> str:
+        """The sensor (class) a column belongs to - its prefix, or "compass" for the compass columns.
+
+        Args:
+            col_name: The column, e.g. "sbect.tempFreq".
+
+        Returns:
+            The sensor, e.g. "sbect".
+        """
         if col_name in ("heading", "pitch", "roll", "mag.x", "mag.y", "mag.z"):
             return "compass"
         elif "." in col_name:
@@ -120,8 +150,12 @@ class DataFile:
         else:
             return col_name
 
-    def dat_to_asc(self):
-        """Converts a data file to a an ASC file"""
+    def dat_to_asc(self) -> None:
+        """Converts a data file to an ASC file (undoes the first differences).
+
+        Raises:
+            ValueError: The file isn't a dat (or already asc) file.
+        """
         if self.file_type == "asc":
             return
 
@@ -131,22 +165,25 @@ class DataFile:
                 % (self.file_type)
             )
 
-        row, col = self.data.shape
+        data = Utils.require(self.data, "data")
+        row, col = data.shape
         for i in range(1, row):
             for j in range(col):
-                if np.isfinite(self.data[i - 1][j]):
-                    self.data[i][j] = self.data[i][j] + self.data[i - 1][j]
+                if np.isfinite(data[i - 1][j]):
+                    data[i][j] = data[i][j] + data[i - 1][j]
 
         self.file_type = "asc"
 
-    def asc_to_eng(self, log_file):
-        """Converts an ASC format to a an ENG format.
-        Requires a log_file object
+    def asc_to_eng(self, log_file: LogFile.LogFile) -> int:
+        """Converts an ASC format to an ENG format.
 
-        Returns: 0 success, 1 failure
+        Any exception is a critical error, not expected.
 
-        Raises:
-                Any exceptions raised are considered critical errors and not expected
+        Args:
+            log_file: The dive's log file.
+
+        Returns:
+            0 for success, 1 for failure.
         """
         if self.file_type == "eng":
             return 0
@@ -158,8 +195,13 @@ class DataFile:
             )
             return 1
 
+        start_ts = self.start_ts
+        if start_ts is None:
+            log_error("No start time - can't convert to eng")
+            return 1
+
         self.eng_dict = {}
-        self.eng_cols: list[str] = []
+        self.eng_cols = []
 
         #
         # Truck processing
@@ -185,19 +227,10 @@ class DataFile:
         for c in ("volt1", "volt2", "curr1", "curr2", "GC_state"):
             optional_cols[c] = self.remove_col(c)
 
-        required = {
-            "elaps_t": elaps_t,
-            "depth": depth,
-            "heading": heading,
-            "pitch": pitchAng,
-            "roll": rollAng,
-            "rec": rec,
-        }
-        if AD_pitch is not None:
-            required |= {"AD_roll": AD_roll, "AD_vbd": AD_vbd, "GC_phase": GC_phase}
-        missing = [name for name, col in required.items() if col is None]
-        if missing:
-            log_error(f"Missing column(s) {missing} - can't convert to eng")
+        if elaps_t is None or depth is None or heading is None or pitchAng is None or rollAng is None or rec is None:
+            _log_missing_columns(
+                elaps_t=elaps_t, depth=depth, heading=heading, pitch=pitchAng, roll=rollAng, rec=rec
+            )
             return 1
 
         num_rows = len(elaps_t)
@@ -231,6 +264,9 @@ class DataFile:
         #
         # GC_phase is dropped because it has little meaning in the new code base
         if AD_pitch is not None:
+            if AD_roll is None or AD_vbd is None or GC_phase is None:
+                _log_missing_columns(AD_roll=AD_roll, AD_vbd=AD_vbd, GC_phase=GC_phase)
+                return 1
             pitchCtl = (AD_pitch - pitch_center) * pitch_cm_per_ad
 
             rollCtl = np.zeros(num_rows, float)
@@ -323,8 +359,8 @@ class DataFile:
                 self.data[i][j] = self.eng_dict[self.eng_cols[j]][i]
 
         self.columns = self.eng_cols
-        self.eng_cols = None
-        self.eng_dict = None
+        self.eng_cols = []
+        self.eng_dict = {}
 
         # Process timeouts
 
@@ -338,7 +374,7 @@ class DataFile:
             self.timeouts_obs[new_cls] = self.timeouts_obs.pop(old_cls)
 
         # Convert obs to epoch times and count up timeouts
-        start_time = time.mktime(self.start_ts)
+        start_time = time.mktime(start_ts)
         for cls, obs in self.timeouts_obs.items():
             try:
                 for ob in obs:
@@ -352,14 +388,15 @@ class DataFile:
         self.file_type = "eng"
         return 0
 
-    def dump(self, fo=sys.stdout, header_only=0, matlab_comment_override=0):
-        """Dumps the file back out - or optionally, just the header data
-        matlab_comment_override:
-        -1 don't use it
-        0 do whatever the file format says to
-        1 use
-        """
+    def dump(self, fo: typing.TextIO = sys.stdout, header_only: int = 0, matlab_comment_override: int = 0) -> None:
+        """Dumps the file back out - or optionally, just the header data.
 
+        Args:
+            fo: Where to write it.
+            header_only: Only the header.
+            matlab_comment_override: The header's comment character: -1 don't use %, 0 as the file format
+                says, 1 use %.
+        """
         self.eng_decimal_pts: dict[str, int] = {}
         Sensors.process_sensor_extensions(
             "eng_decimal_pts", self.columns, self.eng_decimal_pts
@@ -373,7 +410,7 @@ class DataFile:
             prefix = "%"
         else:
             prefix = ""
-        fo.write("%sversion: %2.2f\n" % (prefix, self.version))
+        fo.write("%sversion: %2.2f\n" % (prefix, Utils.require(self.version, "version")))
         fo.write("%sglider: %d\n" % (prefix, self.glider))
         fo.write("%smission: %d\n" % (prefix, self.mission))
         if self.dive is not None:
@@ -390,7 +427,7 @@ class DataFile:
             fo.write(f"%{cls}_timeouts_obs:{','.join([str(x) for x in obs])}\n")
         for cls, times in self.timeouts_times.items():
             fo.write(f"%{cls}_timeouts_times:{times}\n")
-        time_string = time.strftime("%m %d %y %H %M %S", self.start_ts)
+        time_string = time.strftime("%m %d %y %H %M %S", Utils.require(self.start_ts, "start_ts"))
         time_parts = time_string.split()
         fo.write(
             "%sstart: %s %s %3d %s %s %s\n"
@@ -415,19 +452,20 @@ class DataFile:
             fo.write("%s" % self.columns[-1].lstrip().rstrip())
             fo.write("\n")
             fo.write("%sdata:\n" % (prefix))
-            row, col = self.data.shape
+            data = Utils.require(self.data, "data")
+            row, col = data.shape
             for i in range(row):
                 for j in range(col):
-                    if np.isfinite(self.data[i][j]):
-                        # print >>fo, '%0.f' % self.data[i][j],
+                    if np.isfinite(data[i][j]):
+                        # print >>fo, '%0.f' % data[i][j],
                         if self.file_type == "eng":
                             fmt = "%.3f "
                             # Check to see if different decimal points of precision are needed
                             if self.columns[j] in self.eng_decimal_pts:
                                 fmt = f"%.{self.eng_decimal_pts[self.columns[j]]}f "
-                            fo.write(fmt % self.data[i][j])
+                            fo.write(fmt % data[i][j])
                         else:
-                            fo.write("%0.f " % self.data[i][j])
+                            fo.write("%0.f " % data[i][j])
                     else:
                         if self.file_type == "dat":
                             fo.write("N")
@@ -435,10 +473,17 @@ class DataFile:
                             fo.write("NaN ")
                 fo.write("\n")
 
-    def remove_col(self, label):
-        """Fetches the column of data matching the label
-        If successful, removes the column label from the colums list
+    def remove_col(self, label: str) -> NDArray | None:
+        """Fetches the column of data matching the label, and marks it removed in the columns list.
+
+        Args:
+            label: The column.
+
+        Returns:
+            The values, or None if there's no such column.
         """
+        if self.data is None:
+            return None
         try:
             ret_val = np.array(self.data[:, self.columns.index(label)], float)
             # we don't delete the data itself so make it inaccessible later
@@ -449,9 +494,14 @@ class DataFile:
 
         return ret_val
 
-    def remove_col_regex(self, regex):
-        """Fetches the first column of data matching the label regex
-        If successful, removes the column label from the colums list
+    def remove_col_regex(self, regex: str) -> NDArray | None:
+        """Fetches the first column matching the regex, and marks it removed in the columns list.
+
+        Args:
+            regex: The pattern (re.match against the column names).
+
+        Returns:
+            The values, or None if no column matches.
         """
         for c in self.columns:
             if re.match(regex, c):
@@ -459,14 +509,28 @@ class DataFile:
 
         return None
 
-    def removed_col(self, label):
-        """Tests whether the label refers to a removed column,
-        which really isn't removed, just labeled as such.
+    def removed_col(self, label: str) -> re.Match[str] | None:
+        """Tests whether the label refers to a removed column (which really isn't removed, just labeled as such).
+
+        Args:
+            label: The column label.
+
+        Returns:
+            A match if it's a removed column's label, else None.
         """
         return removed_re.search(label)
 
-    def get_col(self, label):
-        """Fetches the column of data matching the label"""
+    def get_col(self, label: str) -> NDArray | None:
+        """Fetches the column of data matching the label.
+
+        Args:
+            label: The column.
+
+        Returns:
+            The values, or None if there's no such column.
+        """
+        if self.data is None:
+            return None
         try:
             ret_val = np.array(self.data[:, self.columns.index(label)], float)
         except ValueError:
@@ -474,27 +538,36 @@ class DataFile:
 
         return ret_val
 
-    def update_col(self, label, data):
-        """Updates the data in an existing column"""
-        self.data[:, self.columns.index(label)] = data
+    def update_col(self, label: str, data: NDArray) -> None:
+        """Updates the data in an existing column.
 
-    def find_col(self, alternative_columns):
-        """Find one of the alternative_column names and returns the column name and the values"""
+        Args:
+            label: The column.
+            data: Its new values.
+        """
+        Utils.require(self.data, "data")[:, self.columns.index(label)] = data
+
+    def find_col(self, alternative_columns: list[str]) -> tuple[str, NDArray] | tuple[None, None]:
+        """Finds the first of the alternative column names present.
+
+        Args:
+            alternative_columns: The names, in order of preference.
+
+        Returns:
+            (name, values), or (None, None) if none is present.
+        """
         for column_name in alternative_columns:
             values_v = self.get_col(column_name)
             if values_v is not None:
                 return (column_name, values_v)
         return (None, None)
 
-    def remap_engfile_columns(self):
-        """Remaps column header names on self to canonical forms suitable for other languages
-        Including ourselves when we re-read in MDP:load_dive_profile_data()
-        Converts instrument.datacol and the general issue of '.' in netCDF names
-        Not every programming language supports these variables, specifically some Matlab toolbox functions
+    def remap_engfile_columns(self) -> None:
+        """Remaps column header names to canonical forms suitable for other languages.
 
-        Returns: None
-
-        Raises:
+        Including ourselves when we re-read in MDP:load_dive_profile_data(). Converts instrument.datacol and
+        the general issue of '.' in netCDF names - not every programming language supports these variables,
+        specifically some Matlab toolbox functions.
         """
         new_columns = []
         for column_name in self.columns:
@@ -509,20 +582,24 @@ class DataFile:
         self.columns = new_columns
         return None
 
-    def eliminate_rows(self, bad_rows):
-        """Removes the listed rows from the data set"""
+    def eliminate_rows(self, bad_rows: list[int]) -> None:
+        """Unimplemented (a no-op): would remove the listed rows from the data set.
+
+        Args:
+            bad_rows: The rows.
+        """
         # (row,col) = self.data.shape
         # temp = array ()
         pass
 
 
 def process_data_file(
-    in_filename,
-    file_type,
-    calib_consts,
+    in_filename: str | pathlib.Path,
+    file_type: str,
+    calib_consts: dict[str, str | int | float] | None,
     timeout_alert_threshold: int | None = None,
-):
-    """Processes any Seaglider data file
+) -> DataFile | None:
+    """Processes any Seaglider data file.
 
     Args:
         in_filename: The .dat/.asc/.eng file.
@@ -534,9 +611,6 @@ def process_data_file(
 
     Returns:
         A DataFile object, or None for an error.
-
-    Raises:
-        Nothing - errors are logged and None returned.
     """
     if timeout_alert_threshold is None:
         timeout_alert_threshold = BaseOpts.global_options_dict[
@@ -544,14 +618,13 @@ def process_data_file(
         ].default_val
 
     try:
-        raw_data_file = open(in_filename, "r")
+        raw_data_file = pathlib.Path(in_filename).open("r")
     except OSError:
-        log_error("Could not open " + in_filename + " for reading")
+        log_error(f"Could not open {in_filename} for reading")
         return None
 
     line_count = 0
     rows = []
-    found_start = False
     # Process the header
     while True:
         raw_line_temp = raw_data_file.readline()
@@ -597,7 +670,6 @@ def process_data_file(
             data_file.selftest = int(raw_strs[1])
             continue
         elif raw_strs[0] == "start" or raw_strs[0] == "%start":
-            found_start = True
             time_parts = raw_strs[1].split()
             if int(time_parts[2]) - 100 < 0:
                 year_part = int(time_parts[2])
@@ -648,7 +720,7 @@ def process_data_file(
             break
 
     # Every use of a data file needs the start time
-    if not found_start:
+    if data_file.start_ts is None:
         log_error(f"No start line in the header of {in_filename}")
         return None
 
@@ -729,15 +801,15 @@ def process_data_file(
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Processes seaglider data files from dat to asc
+    """Processes seaglider data files from dat to asc.
 
-    returns:
-        0 for success
-        1 for failure
+    Any exception is a critical error, not expected.
 
-    raises:
-        Any exceptions raised are considered critical errors and not expected
+    Args:
+        cmdline_args: The command line.
 
+    Returns:
+        0 for success, 1 for failure.
     """
     # Get options
     base_opts = BaseOpts.BaseOptions(

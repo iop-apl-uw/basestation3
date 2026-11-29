@@ -42,7 +42,7 @@ import pytest
 
 TOOLS = pathlib.Path(__file__).resolve().parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
-import CorrectSciconTime  # noqa: E402  # ty: ignore[unresolved-import]
+import CorrectSciconTime  # noqa: E402  # ty: ignore[import-not-found]
 
 TESTDATA = pathlib.Path(__file__).resolve().parent.parent / "testdata"
 
@@ -122,7 +122,7 @@ def test_sectiontimes_exit_status_no_sections(tmp_path: pathlib.Path) -> None:
 
 def test_extratargets_debug_pdb_off_by_default() -> None:
     """DEBUG_PDB comes from --debug_pdb (it defaulted to True, so any error opened pdb)."""
-    import ExtraTargetsAlongLine  # ty: ignore[unresolved-import]
+    import ExtraTargetsAlongLine  # ty: ignore[import-not-found]
 
     assert ExtraTargetsAlongLine.DEBUG_PDB is False
 

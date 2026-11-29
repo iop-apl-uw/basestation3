@@ -27,12 +27,11 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Ver65.py: contains classes for handling version 65 files in a glider home
-   directory
-"""
+"""Ver65.py: contains classes for handling version 65 files in a glider home directory."""
 
 import glob
 import os
+import pathlib
 import shutil
 import stat
 import sys
@@ -41,7 +40,15 @@ import BaseOpts
 from BaseLog import BaseLogger, log_debug, log_error, log_info, log_warning
 
 
-def ver_65_to_ver_66_filename(f_name):
+def ver_65_to_ver_66_filename(f_name: str) -> str | None:
+    """Maps a version 65 file name to its version 66 name.
+
+    Args:
+        f_name: The version 65 file name (no directory).
+
+    Returns:
+        The version 66 name, or None for a file that has no version 66 form.
+    """
     o_name = None
     
     # TODO - Leaving A and X out for the moment - this works for the basestation files only
@@ -84,9 +91,14 @@ def ver_65_to_ver_66_filename(f_name):
 
     return o_name
     
-def get_ver_65_conv_file_names(homedir):
-    """Builds a list of all version 65 files in a given directory
-       that are suiteable for conversion
+def get_ver_65_conv_file_names(homedir: str | pathlib.Path) -> list[str]:
+    """Builds a list of all version 65 files in a given directory that are suiteable for conversion.
+
+    Args:
+        homedir: The glider's home directory.
+
+    Returns:
+        The files' paths, sorted.
     """
     #for match in glob.glob(os.path.join(homedir, "sg[0-9][0-9][0-9][0-9][ldkp][uztg].[xar]??")): # seaglider
     ver_65_conv_file_names = []
@@ -96,11 +108,18 @@ def get_ver_65_conv_file_names(homedir):
         ver_65_conv_file_names.sort()
     return ver_65_conv_file_names
 
-def select_basestation_files(file_names):
-    """Given a list of files, weed out the Y versions if there is a Z version in the list
-       This is done for the case where the files are coming not directly from a glider, but from
-       an older basestation, which would back up the transmitted files to a Z form, before stripping
-       and Bogue processing the Y version - thus changing it.
+def select_basestation_files(file_names: list[str]) -> list[str]:
+    """Given a list of files, weed out the Y versions if there is a Z version in the list.
+
+    This is done for the case where the files are coming not directly from a glider, but from
+    an older basestation, which would back up the transmitted files to a Z form, before stripping
+    and Bogue processing the Y version - thus changing it.
+
+    Args:
+        file_names: The version 65 files' paths.
+
+    Returns:
+        The files to convert.
     """
     new_file_names = list(file_names)
     for i in range(len(file_names)):
@@ -115,8 +134,13 @@ def select_basestation_files(file_names):
     return new_file_names
             
             
-def conv_ver_65_files(destdir, file_names):
-    
+def conv_ver_65_files(destdir: str | pathlib.Path, file_names: list[str]) -> None:
+    """Copies version 65 files to their version 66 names, where the copy is missing or older.
+
+    Args:
+        destdir: Where the copies go.
+        file_names: The version 65 files' paths.
+    """
     # Copy files to new name
     for file_name in file_names:
         f_name = os.path.basename(file_name)
@@ -138,8 +162,11 @@ def conv_ver_65_files(destdir, file_names):
             os.utime(out_name, None)
         
 
-def main():
-    """ main - main entry point
+def main() -> int:
+    """Main - main entry point.
+
+    Returns:
+        0 (always).
     """
     base_opts = BaseOpts.BaseOptions("Test entry for version 65 conversion routines")
     BaseLogger(base_opts) # initializes BaseLog

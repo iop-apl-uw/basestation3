@@ -22,9 +22,9 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-sbe43 basestation sensor extension
-"""
+"""sbe43 basestation sensor extension."""
+
+import typing
 
 import numpy as np
 
@@ -34,21 +34,27 @@ import Utils
 import Utils2
 from BaseLog import log_error, log_info, log_warning
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
+
 nc_sbe43_data_info = "sbe43_data_info"  # from eng/scicon/gpctd
 nc_sbe43_results_info = "sbe43_results_info"
 nc_dim_sbe43_results = "sbe43_result_data_point"
 nc_sbe43_time_var = "sbe43_results_time"
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
@@ -216,14 +222,22 @@ def init_sensor(module_name, init_dict=None):
 
 
 # pylint: disable=unused-argument
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
     """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
@@ -243,6 +257,9 @@ def asc2eng(base_opts, module_name, datafile=None):
         sbe43_o2_freq = datafile.remove_col("sbe43.O2Freq")
 
     if sbe43_o2_freq is not None:
+        if datafile.version is None:
+            log_error("No version for the O2Freq conversion - not converting")
+            return -1
         for i in range(len(sbe43_o2_freq)):
             if np.isfinite(sbe43_o2_freq[i]):
                 # Rev E (67.00 and later) - just divide by 1000.
@@ -262,14 +279,25 @@ def asc2eng(base_opts, module_name, datafile=None):
 
 
 # pylint: disable=unused-argument
-def remap_engfile_columns_netcdf(base_opts, module, calib_constants, column_names=None):
-    """
-    Called from MakeDiveProfiles.py to remap column headers from older .eng files to
-    current naming standards for netCDF output
+def remap_engfile_columns_netcdf(
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_constants: dict | None,
+    column_names: list[str] | None = None,
+) -> int:
+    """Remaps column headers from older .eng files to the current names for netCDF output.
+
+    Called from MakeDiveProfiles.py.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        calib_constants: The calibration constants.
+        column_names: The eng file's column names (renamed in place).
 
     Returns:
-    0 - match found and processed
-    1 - no match found
+        0 - match found and processed
+        1 - no match found
     """
     replace_dict = {
         "O2Freq": "sbe43_O2Freq",
@@ -280,21 +308,26 @@ def remap_engfile_columns_netcdf(base_opts, module, calib_constants, column_name
 
 
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-     0 - match found and processed
-     1 - no match found
-    -1 - error during processing
-    """
+         0 - match found and processed
+         1 - no match found
+        -1 - error during processing
+    """  # noqa: DOC501,DOC503 - KeyError falls back to the old-style calibration; caught below
     if (
         l_dict is None
         or eng_f is None
@@ -321,7 +354,7 @@ def sensor_data_processing(
     (eng_SBE43_present, sbe43_o2_freq) = eng_f.find_col(
         ["o2_freq", "sbe43_o2_freq", "sbe43_O2Freq"]
     )
-    if eng_SBE43_present:
+    if sbe43_o2_freq is not None:
         sbe43_time_s_v = sg_epoch_time_s_v
         sbe43_results_dim = BaseNetCDF.nc_mdp_data_info[BaseNetCDF.nc_sg_data_info]
     elif "gpctd_oxygen" in results_d:

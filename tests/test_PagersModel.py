@@ -58,7 +58,7 @@ def test_endpoints_valid_and_required_fields(send_func: str, endpoint: dict) -> 
         with pytest.raises(ValidationError, match=required):
             model(**{k: v for k, v in endpoint.items() if k != required})
     with pytest.raises(ValidationError, match="Extra inputs"):
-        model(**endpoint, adress="typo")
+        model(**endpoint, adress="typo")  # ty: ignore[unknown-argument] - the typo is the test
 
 
 @pytest.mark.parametrize("bad", [{"filters": ["latepgs"]}, {"latlon": "dddddd"}, {"status": "maybe"}])
@@ -68,7 +68,7 @@ def test_common_fields_rejected(bad: dict) -> None:
 
 
 @pytest.mark.parametrize("value, expected", [(True, True), ("on", True), ("OFF", False), (False, False)])
-def test_status_on_off(value, expected: bool) -> None:
+def test_status_on_off(value: str | bool, expected: bool) -> None:
     assert PagersModel.UserSettings(status=value).status is expected
 
 
@@ -79,7 +79,7 @@ def test_ntfy_documented_list_form_is_a_mapping() -> None:
     with pytest.raises(ValidationError):
         PagersModel.NtfyEndpoint(topic="t", priority={"critical": 9})
     with pytest.raises(ValidationError):
-        PagersModel.NtfyEndpoint(topic="t", priority=[1, 2])
+        PagersModel.NtfyEndpoint(topic="t", priority=[1, 2])  # ty: ignore[invalid-argument-type] - the bad type is the test
 
 
 def test_subscribers_scalar_is_a_list() -> None:

@@ -33,7 +33,7 @@ import os
 import pathlib
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import pytest
 
@@ -56,9 +56,9 @@ def run_mission(
     main_func: Callable[[list[str]], int],
     cmd_line: list[str],
     caplog: pytest.LogCaptureFixture,
-    allowed_msgs: list[str],
+    allowed_msgs: Sequence[str],
     pre_test_hook: Callable[[pathlib.Path], None] | None = None,
-    required_msgs: list[str] | None = None,
+    required_msgs: Sequence[str] | None = None,
     capsys: pytest.CaptureFixture[str] | None = None,
 ) -> None:
     """Copies a mission to a test directory, executes it and checks warning and error output against a known list
@@ -142,9 +142,9 @@ def run_mission(
 
     for msg, value in req_msgs.items():
         if not value:
-            pytest.fail(f"Failed to find required message {msg} in output")
+            pytest.fail(f"Failed to find required message {msg} in output")  # ty: ignore[invalid-argument-type]
     if bad_errors:
-        pytest.fail(bad_errors)
+        pytest.fail(bad_errors)  # ty: ignore[invalid-argument-type]
 
 
 def is_logging_configured() -> bool:

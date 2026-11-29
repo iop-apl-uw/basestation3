@@ -58,8 +58,6 @@ Usage:
 The merged actions also use --basestation_etc and --group_etc (on the command line or from --config).
 """
 
-from __future__ import annotations
-
 import pathlib
 import sys
 from typing import Any
@@ -84,9 +82,6 @@ def _global_kinds() -> tuple[set[str], set[str]]:
 
     Returns:
         (overridable, computed) attribute names.
-
-    Raises:
-        Nothing.
     """
     import BaseNetCDF  # noqa: PLC0415 - BaseNetCDF imports this module
 
@@ -105,9 +100,6 @@ def check_file(path: pathlib.Path) -> tuple[YamlValidation.LoadedYaml | None, li
         used at all (not yaml, or not a mapping); otherwise it holds the whole file
         and bad_keys names the keys to drop. Each problem and warning is
         "file:line: key: message".
-
-    Raises:
-        Nothing.
     """
     try:
         data, locate = YamlValidation.load_yaml_with_lines(path)
@@ -155,15 +147,7 @@ class NodcResult:
     """
 
     def __init__(self) -> None:
-        """Args:
-            None
-
-        Returns:
-            None
-
-        Raises:
-            Nothing.
-        """
+        """An empty result, filled in by load_merged."""
         self.values: dict[str, Any] = {}
         self.problems: list[str] = []
         self.warnings: list[str] = []
@@ -178,9 +162,6 @@ def load_merged(paths: list[pathlib.Path]) -> NodcResult:
 
     Returns:
         The merged values, problems, warnings and changes.
-
-    Raises:
-        Nothing.
     """
     result = NodcResult()
     kept: list[YamlValidation.LoadedYaml] = []
@@ -196,7 +177,7 @@ def load_merged(paths: list[pathlib.Path]) -> NodcResult:
     return result
 
 
-def config_files(base_opts: Any) -> list[pathlib.Path]:
+def config_files(base_opts: BaseOpts.BaseOptions) -> list[pathlib.Path]:
     """The NODC.yml files a dive's netCDF globals come from, most general first.
 
     Args:
@@ -204,9 +185,6 @@ def config_files(base_opts: Any) -> list[pathlib.Path]:
 
     Returns:
         The files that exist, in merge order.
-
-    Raises:
-        Nothing.
     """
     dirs = [
         getattr(base_opts, "basestation_etc", None),
@@ -224,9 +202,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 if everything checked is valid, 1 if not (or the arguments are wrong).
-
-    Raises:
-        Nothing expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Check NODC.yml files",

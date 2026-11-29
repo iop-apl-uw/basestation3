@@ -34,21 +34,20 @@
 # pylint: disable=missing-function-docstring
 
 
-"""An attempt to turn 'experimental' regress_vbd.m into a Maytag washer, an automatic reliable appliance"""
-
-from __future__ import annotations
+"""An attempt to turn 'experimental' regress_vbd.m into a Maytag washer, an automatic reliable appliance."""
 
 import contextlib
 import copy
-import os
 import pathlib
 import pdb
 import pickle
 import shutil
 import stat
 import sys
+import threading
 import time
 import traceback
+import typing
 from dataclasses import dataclass
 
 import numpy as np
@@ -73,6 +72,9 @@ from BaseLog import (
 from CalibConst import getSGCalibrationConstants
 from Globals import flight_variables
 from HydroModel import hydro_model
+
+if typing.TYPE_CHECKING:
+    from matplotlib.font_manager import FontProperties
 
 DEBUG_PDB = False
 
@@ -121,9 +123,80 @@ m_per_cm = 1 / cm_per_m
 g_per_kg = 1000.0
 kg_per_g = 1 / g_per_kg
 
+# The globals set_globals() (re)sets - declared here so their types are known.
+# A flight_model.cnf can override any of them by name (see main()). The
+# figure state set_globals() also resets is declared before process_dive().
+dive_data_vector_names: list[str]
+old_basestation: bool
+force_alerts: bool
+compare_velo: int
+acceptable_w_rms: float
+grid_dive_sets: list[list[int]]
+predicted_hd_a_scale: float
+predicted_hd_b_scale: float
+generate_figures: bool
+show_implied_c_vbd: float
+fig_markersize: float
+show_previous_ab_solution: bool
+copy_figures_to_plots: bool
+generate_dac_figures: bool
+checkpoint_flight_dive_data: bool
+dump_checkpoint_data_matfiles: bool
+dump_fm_files: bool
+flush_ab_grid_cache_entries: list[int]
+early_volmax_adjust: int
+FM_default_rho0: float
+sg_hd_s: float
+hd_s_assumed_q: float
+vbdbias_search_range: float
+max_w_rms_vbdbias: float
+vbdbias_tolerance: float
+vbdbias_filter: int
+abs_compress_tolerance: float
+ac_min_start: float
+ac_max_start: float
+grid_spacing_d: dict[int, int]
+grid_spacing_keys: list[int]
+force_ab_report: bool
+ab_tolerance: float
+biofouling_scale: float
+w_rms_func_bad: float
+data_density_max_depth: float
+decimation: int
+ignore_salinity_qc: bool
+required_fraction_good: float
+non_stalled_percent: float
+limit_to_still_water: float
+max_speed: float
+vbddiffmax: float
+rollmin: float
+rollmax: float
+pitchmin: float
+pitchmax: int
+pressmin: float
+pressmax: float
+max_pitch_d: float
+min_pitch_diff: float
+angles: npt.NDArray | None
+flight_directory: pathlib.Path | None
+plots_directory: pathlib.Path | None
+flight_dive_data_filename: pathlib.Path | None
+flight_dive_data_d: dict
+mission_directory: pathlib.Path | None
+nc_path_format: str | None
+compress_cnf: dict
+flight_consts_d: dict
+HIST: list
+glider_type: int | None
+flight_dive_nums: list[int] | None
+hd_a_grid: npt.NDArray[np.float64] | None
+hd_b_grid: npt.NDArray[np.float64] | None
+ab_grid_cache_d: dict
+restart_cache_d: dict
+
 
 def set_globals() -> None:
-    """Allows globals to be reset externally"""
+    """Allows globals to be reset externally."""
     global \
         dive_data_vector_names, \
         old_basestation, \
@@ -308,7 +381,7 @@ def set_globals() -> None:
     grid_spacing_d = {1: 4, 16: 8, 40: 16}  # mapping of dive -> grid_spacing size
     # more frequent earlier or for short deployments: grid_spacing_d = {1: 4, 32: 8, 40: 16} # mapping of dive -> grid_spacing size
     # DEBUG grid_spacing_d = {1: 15} # disable expanding grid_spacing and use fixed stride
-    grid_spacing_keys = None
+    grid_spacing_keys = []
 
     # we decide to commit to a new a/b over a previous a/b if the *prior* RMS at the *new* a/b point exceeds this tolerance
     # otherwise the new a/b value was acceptable according to the prior calculation so don't change a/b
@@ -369,12 +442,12 @@ def set_globals() -> None:
     plots_directory = None
     flight_dive_data_filename = None
     # eventually a dict: dive -> <flight_data>, 'mass', etc. assumptions
-    flight_dive_data_d = None
+    flight_dive_data_d = {}
 
     mission_directory = None
     # set once in main()
     nc_path_format = None
-    compress_cnf = None
+    compress_cnf = {}
     # an updated copy of prevailing flight constants from flight_dive_data_d, etc. required by hydro_model()
     flight_consts_d = {}
 
@@ -385,8 +458,8 @@ def set_globals() -> None:
     flight_dive_nums = None
     hd_a_grid = None
     hd_b_grid = None
-    ab_grid_cache_d = None
-    restart_cache_d = None
+    ab_grid_cache_d = {}
+    restart_cache_d = {}
 
     # Figure state built from a mission's a/b grid (see process_dive()). Reset
     # per run: a second mission in the same process (e.g. the test suite) with
@@ -405,7 +478,16 @@ def set_globals() -> None:
 set_globals()
 
 
-def trusted_drag(pitch_diff):
+def trusted_drag(pitch_diff: float) -> bool | int:
+    """Says whether an a/b solution from dives with this spread of pitches is trusted.
+
+    Args:
+        pitch_diff: The spread of pitch_d (degrees) over the dives solved.
+
+    Returns:
+        compare_velo when it is set (velocimeter data is always trusted),
+        otherwise whether the spread exceeds min_pitch_diff.
+    """
     global compare_velo, min_pitch_diff
     return compare_velo or pitch_diff > min_pitch_diff
 
@@ -435,9 +517,14 @@ if generate_figures:
 
 
 class flight_data:  # deliberately no (object) so we can pickle these puppies
-    """Per-dive flight related data"""
+    """Per-dive flight related data."""
 
-    def __init__(self, dive_num):
+    def __init__(self, dive_num: int) -> None:
+        """Starts a dive's flight data with nothing known.
+
+        Args:
+            dive_num: The dive number.
+        """
         self.dive_num = dive_num
         self.last_updated = (
             0  # seconds since Jan 1, 1970 when nc file was created/updated
@@ -451,6 +538,8 @@ class flight_data:  # deliberately no (object) so we can pickle these puppies
         self.max_pitch = None
         self.bottom_rho0 = np.nan  # the bottom density recorded for this dive
         self.bottom_press = np.nan  # the bottom pressure recorded for this dive
+        self.bottom_temp = np.nan  # the coldest valid temperature (load_dive_data)
+        self.bottom_pden = np.nan  # the largest valid potential density (load_dive_data)
         self.dive_data_ok = None  # unknown; else True, the data is available or False, there was some issue (see load_dive_data())
         self.n_valid = 0  # how many valid points will this dive provide
         # values of parameters from nc file
@@ -474,15 +563,20 @@ class flight_data:  # deliberately no (object) so we can pickle these puppies
         self.hd_ab_trusted = (
             False  # whether the a/b values come from a trusted or untrusted estimate
         )
-        self.hd_a = 0
-        self.hd_b = 0
+        self.hd_a = 0.0
+        self.hd_b = 0.0
         self.volmax = np.nan
         self.vbdbias = np.nan  # critical for this to start as nan
         self.median_vbdbias = np.nan
         self.abs_compress = np.nan
         self.w_rms_vbdbias = np.nan  # w_rms at vbdbias (and abs_compress)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """Summarizes the dive's flight data.
+
+        Returns:
+            The summary.
+        """
         return (
             "<Dive %d pitch_d: %.1f p: %.1fdbar vbias: %.1fcc (%.1fcc) abs_compress=%g RMS%s=%5.4fcm/s>"
             % (
@@ -498,7 +592,17 @@ class flight_data:  # deliberately no (object) so we can pickle these puppies
         )
 
 
-def estimate_volmax(mass, density, vbd_adjust=660):
+def estimate_volmax(mass: float, density: float, vbd_adjust: float = 660) -> float:
+    """Estimates volmax from the vehicle's mass and a density.
+
+    Args:
+        mass: The vehicle mass (kg).
+        density: An insitu density measurement or estimate (kg/m^3).
+        vbd_adjust: A rough adjustment for the VBD volume at max pump (cc).
+
+    Returns:
+        The volmax estimate (cc).
+    """
     # Estimate of volmax given mass of the vehicle and an insitu density measurement or estimate
     # This estimate just has to get us within +/-1000cc; we'll adjust it based on vbdbias calculations per dive later
     # cm_per_m**3 == cc_per_m3 == 1e6
@@ -512,20 +616,31 @@ def estimate_volmax(mass, density, vbd_adjust=660):
 # Known bug: Since the FM code is run before MakePlot, the plots subdirectory might not exist
 # but after the first dive is complete it does exist.  So the initial dive (and its figures)
 # will not appear in plots...
-def write_figure(basename, delete=False):
+def write_figure(basename: str, delete: bool = False) -> None:
+    """Writes (or deletes) the current matplotlib figure in the flight directory.
+
+    The figure is also copied to (or deleted from) the plots directory, if set.
+
+    Args:
+        basename: The figure's file name.
+        delete: Delete the figure rather than writing it.
+    """
     global flight_directory, plots_directory
-    figure_output_name = os.path.join(flight_directory, basename)
+    if flight_directory is None:
+        log_error(f"flight_directory not set - {basename} not written")
+        return
+    figure_output_name = flight_directory / basename
     if delete:
-        if os.path.exists(figure_output_name):
-            os.remove(figure_output_name)
+        if figure_output_name.exists():
+            figure_output_name.unlink()
     else:
         plt.savefig(figure_output_name, format="webp")
     if plots_directory:
-        plots_figure_output_name = os.path.join(plots_directory, basename)
+        plots_figure_output_name = plots_directory / basename
         if delete:
             try:
-                if os.path.exists(plots_figure_output_name):
-                    os.remove(plots_figure_output_name)
+                if plots_figure_output_name.exists():
+                    plots_figure_output_name.unlink()
             except Exception:
                 log_warning(f"Failed to remove {plots_figure_output_name}", "exc")
         else:
@@ -560,15 +675,12 @@ def write_figure_plotly(
         fig: The plotly figure to save. May be None when delete is True.
         delete: If True, remove any previously written files for basename
             instead of writing new ones.
-
-    Returns:
-        None
-
-    Raises:
-        None
     """
     global flight_directory, plots_directory
-    flight_dir_path = pathlib.Path(flight_directory)
+    if flight_directory is None:
+        log_error(f"flight_directory not set - {basename} not written")
+        return
+    flight_dir_path = flight_directory
     saved_plot_directory = base_opts.plot_directory
     try:
         base_opts.plot_directory = flight_dir_path
@@ -579,7 +691,9 @@ def write_figure_plotly(
                 for f in pathlib.Path(plots_directory).glob(f"{basename}.*"):
                     f.unlink(missing_ok=True)
         else:
-            assert fig is not None  # only None is ever passed together with delete=True
+            if fig is None:
+                log_error(f"No figure to write for {basename}")
+                return
             output_files = PlotUtilsPlotly.write_output_files(base_opts, basename, fig)
             if plots_directory:
                 for f in output_files:
@@ -602,9 +716,6 @@ def _plotly_title_layout(title_text: str) -> dict[str, object]:
 
     Returns:
         A dict to merge into fig.update_layout(...).
-
-    Raises:
-        None
     """
     return {
         "title": {
@@ -634,9 +745,6 @@ def _plotly_footer_annotation(timelabel: str) -> dict[str, object]:
 
     Returns:
         An annotation dict for use in fig.update_layout({"annotations": [...]}).
-
-    Raises:
-        None
     """
     return {
         "text": timelabel,
@@ -667,9 +775,6 @@ def _contour_levels_to_plotly(levels: npt.NDArray[np.float64]) -> dict[str, floa
 
     Returns:
         A dict with "start", "end", "size" keys for go.Contour(contours=...).
-
-    Raises:
-        None
     """
     levels = np.asarray(levels, dtype=np.float64)
     size = float(np.min(np.diff(levels))) if len(levels) > 1 else 1.0
@@ -721,9 +826,6 @@ def render_dac_plot(
     Returns:
         A plotly Figure for the "plotly" engine, or None for the "matplotlib"
         engine (which draws into the current pyplot figure instead).
-
-    Raises:
-        None
     """
     # Plain text, not LaTeX/mathtext: kaleido's static image export (plotly
     # engine) silently drops multiple mixed LaTeX segments in one annotation
@@ -964,9 +1066,6 @@ def render_ab_grid_plot(
     Returns:
         A plotly Figure for the "plotly" engine, or None for the "matplotlib"
         engine (which draws into the current pyplot figure instead).
-
-    Raises:
-        None
     """
     hd_a_c = data.hd_a_grid[data.ia]
     hd_b_c = data.hd_b_grid[data.ib]
@@ -1266,7 +1365,7 @@ def render_vbdbias_plot(
     glider_mission_string: str,
     timestamp: str,
     vbdbias_filter: int,
-    show_implied_c_vbd,
+    show_implied_c_vbd: float | None,
     font: FontProperties | None = None,
 ) -> plotly.graph_objects.Figure | None:
     """Renders the mission-summary vbdbias (volume change) plot.
@@ -1280,7 +1379,7 @@ def render_vbdbias_plot(
         timestamp: Timestamp string for the footer annotation.
         vbdbias_filter: Number of dives used for the median-volume-change
             filter (only used for its label text).
-        show_implied_c_vbd: Falsy to skip the implied-C_VBD secondary axis, or
+        show_implied_c_vbd: None or 0 to skip the implied-C_VBD secondary axis, or
             the reference C_VBD (AD counts) to show it.
         font: matplotlib font to use for text (matplotlib engine only); a
             default is constructed if not provided.
@@ -1288,9 +1387,6 @@ def render_vbdbias_plot(
     Returns:
         A plotly Figure for the "plotly" engine, or None for the "matplotlib"
         engine (which draws into the current pyplot figure instead).
-
-    Raises:
-        None
     """
     aflight_dive_nums = np.array(flight_dive_nums)
     n_dives = len(aflight_dive_nums)
@@ -1510,9 +1606,6 @@ def render_abs_compress_plot(
     Returns:
         A plotly Figure for the "plotly" engine, or None for the "matplotlib"
         engine (which draws into the current pyplot figure instead).
-
-    Raises:
-        None
     """
     aflight_dive_nums = np.array(flight_dive_nums)
     dds = np.array([flight_dive_data_d[d_n] for d_n in aflight_dive_nums])
@@ -1661,9 +1754,6 @@ def render_ab_dives_plot(
     Returns:
         A plotly Figure for the "plotly" engine, or None for the "matplotlib"
         engine (which draws into the current pyplot figure instead).
-
-    Raises:
-        None
     """
     aflight_dive_nums = np.array(flight_dive_nums)
     # Use diamonds to distinguish the grid solution at a dive (with error bars) from the selected solution
@@ -1967,7 +2057,19 @@ def render_ab_dives_plot(
 # This function, which knows about the types we typically use in the program
 # returns the deep memory burden, in bytes, of an object d, while avoiding double counting
 # def deep_getsizeof(d, ids=set()):
-def deep_getsizeof(d, ids):
+def deep_getsizeof(d: typing.Any, ids: set[int]) -> int:  # noqa: ANN401 - dispatches on type(d)
+    """Measures the deep memory burden of an object, without double counting.
+
+    Knows about the types FM caches use: scalars, strings, lists, sets,
+    tuples, dicts, flight_data and numpy arrays (assumed float64).
+
+    Args:
+        d: The object to measure.
+        ids: The ids of the objects already counted (updated).
+
+    Returns:
+        The size in bytes.
+    """
     id_d = id(d)
     if id_d in ids:
         return 0
@@ -1992,8 +2094,12 @@ def deep_getsizeof(d, ids):
     return ssum
 
 
-def pfdd(verbose=False):
-    """print flight_dive_data_d status"""
+def pfdd(verbose: bool = False) -> None:
+    """Prints the flight database (flight_dive_data_d) status.
+
+    Args:
+        verbose: Also print a time stamp and each dive's flight data.
+    """
     if verbose:
         print(
             "Flight database as of %s:"
@@ -2013,7 +2119,7 @@ def pfdd(verbose=False):
             print(f" {flight_dive_data_d[dive_num]}")
 
 
-def assumption_in_kg(variable, value):
+def assumption_in_kg(variable: str, value: float) -> float:
     """Convert a mass assumption given in grams to kg, as main does when it creates the db.
 
     Args:
@@ -2030,7 +2136,7 @@ def assumption_in_kg(variable, value):
     return value
 
 
-def changed_assumptions(db_d, sg_calib_constants_d):
+def changed_assumptions(db_d: dict, sg_calib_constants_d: dict) -> list[str]:
     """Find the assumption variables sg_calib_constants sets differently from the flight db.
 
     Only variables present in sg_calib_constants_d are compared - the ones it doesn't
@@ -2053,30 +2159,43 @@ def changed_assumptions(db_d, sg_calib_constants_d):
 
 
 def load_flight_database(
-    base_opts, sg_calib_constants_d, verify=False, create_db=False
-):
-    """Load or create a flight database.  Recreate if assumptions have changed.
-    Returns True or False whether the database was (re)initialized
-    Side-effects: Sets several globals, including flight_dive_data_d and possibly the db filename
-    """
+    base_opts: BaseOpts.BaseOptions,
+    sg_calib_constants_d: dict,
+    verify: bool = False,
+    create_db: bool = False,
+) -> bool:
+    """Loads or creates a flight database, recreating it if assumptions have changed.
 
+    Side-effects: Sets several globals, including flight_dive_data_d and possibly the db filename.
+
+    Args:
+        base_opts: Options object.
+        sg_calib_constants_d: The mission's calibration constants.
+        verify: Check the loaded database's assumptions against
+            sg_calib_constants_d, rebuilding it if they differ.
+        create_db: Create the flight directory and database if missing.
+
+    Returns:
+        False if a database was already loaded or is loaded from the
+        flight directory; True if it was (re)created, or there's none and
+        create_db is False.
+    """
     global \
         flight_dive_data_d, \
         flight_directory, \
         flight_dive_data_filename, \
         ab_grid_cache_d, \
         restart_cache_d
-    if flight_dive_data_d is not None:
+    if flight_dive_data_d:
         return False
 
-    flight_directory = os.path.join(base_opts.mission_dir, "flight")
-    flight_directory_ok = os.path.exists(flight_directory)
+    flight_directory = base_opts.mission_dir / "flight"
+    flight_directory_ok = flight_directory.exists()
     if not flight_directory_ok and create_db:
         try:
-            os.mkdir(flight_directory)
+            flight_directory.mkdir()
             # Ensure that MoveData can move it as pilot if not run as the glider account
-            os.chmod(
-                flight_directory,
+            flight_directory.chmod(
                 stat.S_IRUSR
                 | stat.S_IWUSR
                 | stat.S_IXUSR
@@ -2093,15 +2212,15 @@ def load_flight_database(
 
     if flight_directory_ok:
         # this file either exists or can be created so set this global
-        flight_dive_data_filename = os.path.join(flight_directory, "flight.pkl")
+        flight_dive_data_filename = flight_directory / "flight.pkl"
         try:
-            fh = open(flight_dive_data_filename, "rb")
+            fh = flight_dive_data_filename.open("rb")
             (flight_dive_data_d) = pickle.load(fh)  # reload
             fh.close()
         except Exception:
             pass  # file corrupt or doesn't exist
 
-    if flight_dive_data_d is not None:  # prior version exists?
+    if flight_dive_data_d:  # prior version exists?
         rebuild = flight_dive_data_d["fm_version"] != fm_version
         if verify and not rebuild:
             changed = changed_assumptions(flight_dive_data_d, sg_calib_constants_d)
@@ -2112,9 +2231,9 @@ def load_flight_database(
         if rebuild:
             # assumptions differ somehow...
             log_warning("Assumptions changed; rebuilding flight data base.")
-            flight_dive_data_d = None  # rebuild this from scratch
+            flight_dive_data_d = {}  # rebuild this from scratch
 
-    if flight_dive_data_d is not None:
+    if flight_dive_data_d:
         # We have acceptable data from last time
         # DEBUG remove flush_ab_grid_cache_entries to force recomputation
         ab_grid_cache_d = flight_dive_data_d["ab_grid_cache"]
@@ -2259,17 +2378,25 @@ def load_flight_database(
 
 # Dump/checkpoint the flight database by pickling
 # pylint: disable=unused-argument
-def save_flight_database(base_opts, dump_mat=False):
-    global flight_dive_data_d, flight_dive_data_filename, flight_dive_nums
-    if flight_dive_data_filename is not None and flight_dive_data_d is not None:
+def save_flight_database(base_opts: BaseOpts.BaseOptions, dump_mat: bool = False) -> None:
+    """Checkpoints the flight database by pickling it, with the processing log so far.
+
+    Args:
+        base_opts: Options object (unused).
+        dump_mat: Also dump a matlab readable copy.
+    """
+    global flight_dive_data_d, flight_dive_data_filename, flight_dive_nums, flight_directory
+    if flight_dive_data_filename is not None and flight_dive_data_d:
         flight_dive_data_d["last_updated"] = time.time()
 
-        processing_log = BaseLogger.self.stopStringCapture()
-        flight_dive_data_d["history"] = flight_dive_data_d["history"] + processing_log
-        BaseLogger.self.startStringCapture()  # restart string capture
+        # No logger instance (FM used as a library) - no processing history to add
+        if BaseLogger.self is not None:
+            processing_log = BaseLogger.self.stopStringCapture()
+            flight_dive_data_d["history"] = flight_dive_data_d["history"] + processing_log
+            BaseLogger.self.startStringCapture()  # restart string capture
 
         try:
-            fh = open(flight_dive_data_filename, "wb")
+            fh = flight_dive_data_filename.open("wb")
             pickle.dump((flight_dive_data_d), fh)
             fh.close()
         except Exception:
@@ -2338,12 +2465,10 @@ def save_flight_database(base_opts, dump_mat=False):
             mat_filename = f"{flight_dive_data_filename}.mat"
             sio.savemat(mat_filename, {"flight_dive_data": mat_d})
         # flight_dive_nums is [] until the first dive is processed - max() raises on it
-        if checkpoint_flight_dive_data and flight_dive_nums:
-            global flight_directory
+        # flight_directory is set with flight_dive_data_filename (load_flight_database)
+        if checkpoint_flight_dive_data and flight_dive_nums and flight_directory is not None:
             # tag = time.strftime("%d%b%Y_%H%M%S", time.gmtime(time.time()))
-            output_basename = os.path.join(
-                flight_directory, "fdd_%04d" % max(flight_dive_nums)
-            )
+            output_basename = flight_directory / ("fdd_%04d" % max(flight_dive_nums))
             shutil.copyfile(flight_dive_data_filename, f"{output_basename}.pkl")
             if dump_mat:
                 shutil.copyfile(mat_filename, f"{output_basename}.mat")
@@ -2352,7 +2477,20 @@ def save_flight_database(base_opts, dump_mat=False):
 
 
 # called from MakeDiveProfile to update sg_calib_constants_d parameters for the dive
-def get_flight_parameters(dive_num, base_opts, sg_calib_constants_d):
+def get_flight_parameters(
+    dive_num: int, base_opts: BaseOpts.BaseOptions, sg_calib_constants_d: dict
+) -> None:
+    """Updates a dive's calibration constants with FM's flight parameters (called from MakeDiveProfiles).
+
+    Every flight variable gets FM's prevailing value, and hd_a/hd_b/vbdbias/
+    abs_compress the per-dive estimates of the most recent dive at or before
+    dive_num. Nothing changes if there's no flight database yet.
+
+    Args:
+        dive_num: The dive being processed.
+        base_opts: Options object.
+        sg_calib_constants_d: The dive's calibration constants (updated).
+    """
     global \
         flight_dive_data_d, \
         flight_dive_nums, \
@@ -2407,7 +2545,21 @@ def get_flight_parameters(dive_num, base_opts, sg_calib_constants_d):
 
 
 # def get_FM_defaults(consts_d={}, glider_type=None):
-def get_FM_defaults(consts_d, glider_type=None):
+def get_FM_defaults(consts_d: dict, glider_type: int | None = None) -> int:
+    """Fills in the default flight variables for a glider type.
+
+    Args:
+        consts_d: The calibration constants (updated): the flight variables
+            are set to the glider type's defaults (mass_comp only if missing).
+        glider_type: SEAGLIDER, DEEPGLIDER or OCULUS; None to decide it from
+            consts_d's sg_configuration.
+
+    Returns:
+        The glider type.
+
+    Raises:
+        RuntimeError: No glider_type and sg_configuration is missing or unknown.
+    """
     # TODO change parms.c to reflect new defaults
     # update/override variables in consts_d according to glider_type
     # Must supply a value for each of the flight_variables
@@ -2505,16 +2657,24 @@ def get_FM_defaults(consts_d, glider_type=None):
     return glider_type
 
 
-def dump_fm_values(dive_data):
+def dump_fm_values(dive_data: flight_data) -> None:
+    """Dumps a dive's flight model solution as a fm_NNNN.m file in the flight directory.
+
+    Args:
+        dive_data: The dive's flight data.
+    """
     # For anxious pilots who want to see the solutions for each dive, dump in a format they can abuse into sg_calib_constants.m if desired
     # TOOD eventually eliminate the per-dive option and only dump the data if the entire missions looks 'stable'
     # then just dump fm.m and only use flight_dive_data_d values
     global dump_fm_files, flight_dive_data_d, flight_directory, glider_mission_string
     if not dump_fm_files:
         return
-    fm_filename = os.path.join(flight_directory, "fm_%04d.m" % dive_data.dive_num)
+    if flight_directory is None:
+        log_error(f"flight_directory not set - no fm file for dive {dive_data.dive_num}")
+        return
+    fm_filename = flight_directory / ("fm_%04d.m" % dive_data.dive_num)
     try:
-        fh = open(fm_filename, "w")
+        fh = fm_filename.open("w")
         fh.write(
             "%% Dive %d as of %s\n"
             % (
@@ -2555,7 +2715,19 @@ def dump_fm_values(dive_data):
 
 # Given a dive_data instance, open the nc file and load the vectors and other data we need for regression processing
 # make if data is ok and avoid loading again if known bad
-def load_dive_data(base_opts, dive_data):
+def load_dive_data(base_opts: BaseOpts.BaseOptions, dive_data: flight_data) -> dict | None:
+    """Loads the vectors and other data FM's regressions need from a dive's netCDF file.
+
+    Updates dive_data (dive_data_ok, start_time, the pitch and bottom
+    values) as a side effect, and doesn't try again once a dive is known bad.
+
+    Args:
+        base_opts: Options object.
+        dive_data: The dive's flight data.
+
+    Returns:
+        The dive's data (vectors by name), or None if the dive is unusable.
+    """  # noqa: DOC501,DOC503 - the RuntimeError bail-outs are caught below
     global \
         nc_path_format, \
         angles, \
@@ -2567,6 +2739,10 @@ def load_dive_data(base_opts, dive_data):
     data_d = None
     if dive_data.dive_data_ok is False:
         # tried this before and it failed
+        return data_d
+    if nc_path_format is None or mission_directory is None or angles is None:
+        # Not the dive's fault - leave dive_data_ok alone (all three are set in main())
+        log_error(f"FM globals not set - dive {dive_data.dive_num} not loaded")
         return data_d
     # either we don't know (None) or it has worked in the past (True but we were called anyway)
     dive_data.dive_data_ok = False  # assume the worst
@@ -2669,10 +2845,14 @@ def load_dive_data(base_opts, dive_data):
         w = Utils.ctr_1st_diff(-depth * cm_per_m, ctd_time)
         # if the pressure sensor is noisy then we can get poor results when looking for still water
         w = Utils.medfilt1(w, L=min(num_pts, vbdbias_filter))
+        if w is None:
+            raise RuntimeError  # medfilt1 logged why
         abs_w = abs(w)
         if limit_to_still_water:
             dwdt = abs(Utils.ctr_1st_diff(w, ctd_time))
             mdwdt = Utils.medfilt1(dwdt, L=min(num_pts, vbdbias_filter))
+            if mdwdt is None:
+                raise RuntimeError  # medfilt1 logged why
         else:
             mdwdt = np.zeros(num_pts, np.float64)  # assert everywhere is still
         # SG227 SODA Aug19 post dive 70 had intermittent pressure sensor issues so wildly bad w's
@@ -2748,10 +2928,8 @@ def load_dive_data(base_opts, dive_data):
             except KeyError:
                 # no velo data in the nc file (from onboard data
                 # see of there is a velo mat file (from tracking range)
-                velo_pathname = os.path.join(
-                    mission_directory, "velo_%d.mat" % dive_num
-                )
-                if os.path.exists(velo_pathname):
+                velo_pathname = mission_directory / ("velo_%d.mat" % dive_num)
+                if velo_pathname.exists():
                     try:
                         velo_data_d = sio.loadmat(velo_pathname)
                         # MATLAB saves a vector as 2-D (row or column) - flatten it
@@ -2981,11 +3159,25 @@ def load_dive_data(base_opts, dive_data):
 
 # Used by w_rms_func() and solve_ab_DAC()
 def compute_buoyancy(
-    base_opts,
-    vbdbias,
-    abs_compress,  # these variables can be varied by various FM search routines
-    dive_data_d,
-):
+    base_opts: BaseOpts.BaseOptions,
+    vbdbias: float,
+    abs_compress: float | npt.NDArray[np.float64],  # these variables can be varied by various FM search routines
+    dive_data_d: dict,
+) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray, npt.NDArray]:
+    """Computes the buoyancy of a dive for a vbdbias and abs_compress.
+
+    The compressee volume and thermal expansion terms are cached in
+    dive_data_d on the first call.
+
+    Args:
+        base_opts: Options object - fm_isopycnal picks the density used.
+        vbdbias: The VBD bias (cc).
+        abs_compress: The hull compressibility - one value, or one per point (solve_ab_grid's combined dives).
+        dive_data_d: The dive's data, from load_dive_data() or load_dive_data_DAC().
+
+    Returns:
+        (buoyancy, pitch, w, vol) vectors.
+    """
     # compute buoyancy using given vbdbias (and, implicitly, the computed volmax)
     vbdc = dive_data_d["displaced_volume"] - vbdbias  # apply vbdbias
     press = dive_data_d["pressure"]
@@ -3052,15 +3244,54 @@ def compute_buoyancy(
 
 # Compute the RMS difference between observed and predicted 'w' given a set of flight constants
 # returns w_rms_func_bad when hydro_model fails to converge or there are too many points stalled or otherwise bad
+@typing.overload
 def w_rms_func(
-    base_opts,
-    vbdbias,
-    a,
-    b,
-    abs_compress,  # these variables can be varied by various FM search routines
-    dive_data_d,
-    return_components=False,
-):
+    base_opts: BaseOpts.BaseOptions,
+    vbdbias: float,
+    a: float,
+    b: float,
+    abs_compress: float | npt.NDArray[np.float64],
+    dive_data_d: dict,
+    return_components: typing.Literal[False] = False,
+) -> float: ...
+@typing.overload
+def w_rms_func(
+    base_opts: BaseOpts.BaseOptions,
+    vbdbias: float,
+    a: float,
+    b: float,
+    abs_compress: float | npt.NDArray[np.float64],
+    dive_data_d: dict,
+    return_components: typing.Literal[True],
+) -> tuple[float, list[float]]: ...
+def w_rms_func(
+    base_opts: BaseOpts.BaseOptions,
+    vbdbias: float,
+    a: float,
+    b: float,
+    abs_compress: float | npt.NDArray[np.float64],  # these variables can be varied by various FM search routines
+    dive_data_d: dict,
+    return_components: bool = False,
+) -> float | tuple[float, list[float]]:
+    """Computes the RMS difference between observed and predicted w for a set of flight constants.
+
+    With velocimeter data (compare_velo), the speed and/or velocimeter-w
+    misfits are added in.
+
+    Args:
+        base_opts: Options object.
+        vbdbias: The VBD bias (cc).
+        a: The hd_a to try.
+        b: The hd_b to try.
+        abs_compress: The hull compressibility - one value, or one per point (solve_ab_grid's combined dives).
+        dive_data_d: The dive's data, from load_dive_data().
+        return_components: Also return the individual misfits.
+
+    Returns:
+        The RMS (cm/s) - w_rms_func_bad when hydro_model fails to converge or
+        too many points are stalled - and, with return_components, the
+        individual misfits summed into it.
+    """
     global flight_consts_d, HIST, compare_velo
     # override from our current search variables
     flight_consts_d["hd_a"] = a
@@ -3091,7 +3322,7 @@ def w_rms_func(
     # TODO really we should record dive and climb profile numbers and ensure so fraction of both for each dive number are solved
     if hm_converged and valid_pts > 0 and valid_pts / num_pts > non_stalled_percent:
 
-        def rms(x):
+        def rms(x: npt.NDArray) -> float:
             return np.sqrt(np.nanmean(x**2))
 
         # compute rms of w (cm/s) over valid points
@@ -3160,9 +3391,16 @@ def w_rms_func(
 # exceeds the internal temperature reported by the compass at the
 # end of the dive and apply it retroactively to the start of this
 # dive.
-def solve_vbdbias_abs_compress(base_opts, dive_data):
-    """given a dive data instance, with updated a/b, sovle for this die's vbdbias (over prevailing volmax)
-    and abs_compress"""
+def solve_vbdbias_abs_compress(base_opts: BaseOpts.BaseOptions, dive_data: flight_data) -> bool:
+    """Solves for a dive's vbdbias (over the prevailing volmax) and abs_compress, given updated a/b.
+
+    Args:
+        base_opts: Options object.
+        dive_data: The dive's flight data (updated with the solution).
+
+    Returns:
+        Whether a vbdbias was found (True if it didn't need recomputing).
+    """
     global flight_dive_data_d, HIST, glider_type, max_w_rms_vbdbias
     if not dive_data.recompute_vbdbias_abs_compress:
         return True  # solved before and no reason to do it again
@@ -3284,19 +3522,36 @@ def solve_vbdbias_abs_compress(base_opts, dive_data):
     return True
 
 
-def solve_ab_grid(base_opts, dive_set, reprocess_count, dive_num=None):
-    """returns the w_rms grid for a set of dives and the min a/b"""
+def solve_ab_grid(
+    base_opts: BaseOpts.BaseOptions,
+    dive_set: list[int],
+    reprocess_count: int,
+    dive_num: int | None = None,
+) -> tuple[npt.NDArray, int, int] | None:
+    """Solves the w_rms grid over hd_a/hd_b for a set of dives.
+
+    Args:
+        base_opts: Options object.
+        dive_set: The dives to combine.
+        reprocess_count: Tags the debugging .mat file name.
+        dive_num: The dive the solution is for; the latest in dive_set if None.
+
+    Returns:
+        (W_misfit_RMS grid, a index, b index) of the minimum misfit, or
+        None if a dive's data isn't usable.
+    """
     # CONSIDER: for speed, pass tared prior W_misfit_RMS array, if any, and restrict search
     # to prior values of .3 or so
-    global HIST, flight_dive_data_d, dive_data_vector_names, hd_a_grid, hd_b_grid
+    global HIST, flight_dive_data_d, dive_data_vector_names, hd_a_grid, hd_b_grid, flight_directory
     HIST = []
+    if hd_a_grid is None or hd_b_grid is None:
+        log_error("The a/b grids aren't set - skipping grid solution")
+        return None
     if dive_num is None:
         dive_num = max(dive_set)
     abs_compress = np.array([], np.float64)
     # combine the data from the dives in the dive_set
-    combined_data_d = {}
-    for vector_name in dive_data_vector_names:
-        combined_data_d[vector_name] = []
+    combined_vectors: dict[str, list[float]] = {name: [] for name in dive_data_vector_names}
     n_velo = True
     correct_aoa_velo = False
     for dive_set_num in dive_set:
@@ -3309,13 +3564,13 @@ def solve_ab_grid(base_opts, dive_set, reprocess_count, dive_num=None):
                 % dive_set_num,
                 alert="FM_GRID_SOLUTION",
             )
-            return (None, None, None)
+            return None
         if not dive_data_d:
             log_error(
                 "Failed to load dive %d data - skipping grid solution!" % dive_set_num,
                 alert="FM Grid Solution",
             )
-            return (None, None, None)
+            return None
         if compare_velo and not dive_data_d["n_velo"]:
             n_velo = False  # a dive is missing velo points
             correct_aoa_velo = dive_data_d["correct_aoa_velo"]
@@ -3328,17 +3583,15 @@ def solve_ab_grid(base_opts, dive_set, reprocess_count, dive_num=None):
                 data_vector -= (
                     dd.vbdbias
                 )  # apply per-dive vbdbias to copy so any cache is not poisoned
-            combined_data_d[vector_name].extend(data_vector)
+            combined_vectors[vector_name].extend(data_vector)
+    # convert to numpy arrays
+    combined_data_d: dict = {name: np.array(v) for name, v in combined_vectors.items()}
     combined_data_d["n_velo"] = (
         n_velo  # A boolean about whether velo data is available for all valid points for all dives
     )
     combined_data_d["correct_aoa_velo"] = (
         correct_aoa_velo  # A boolean about whether velo data needs aoa correction for all dives
     )
-
-    # convert to numpy arrays
-    for vector_name in dive_data_vector_names:
-        combined_data_d[vector_name] = np.array(combined_data_d[vector_name])
 
     na = len(hd_a_grid)
     nb = len(hd_b_grid)
@@ -3374,8 +3627,7 @@ def solve_ab_grid(base_opts, dive_set, reprocess_count, dive_num=None):
             W_misfit_RMS[min_ib, min_ia],
         )
     )
-    if dump_checkpoint_data_matfiles:
-        global flight_directory
+    if dump_checkpoint_data_matfiles and flight_directory is not None:
         # solve this at the min location to update any saved buoyancy/w_stdy/etc. in combined_data_d
         w_rms = w_rms_func(
             base_opts,
@@ -3395,8 +3647,8 @@ def solve_ab_grid(base_opts, dive_set, reprocess_count, dive_num=None):
         mat_d["hd_b_grid"] = hd_b_grid
         mat_d["W_misfit_RMS"] = W_misfit_RMS
         mat_d["w_rms"] = w_rms
-        mat_filename = os.path.join(
-            flight_directory, "solve_ab_%04d_%d" % (dive_num, reprocess_count)
+        mat_filename = flight_directory / (
+            "solve_ab_%04d_%d" % (dive_num, reprocess_count)
         )
         sio.savemat(
             mat_filename,
@@ -3413,11 +3665,26 @@ def solve_ab_grid(base_opts, dive_set, reprocess_count, dive_num=None):
 # Support for DAC variance reports
 # Different from load_dive_data() above: no update the dive_data, no valid_i calculation, etc
 # We want all of the dive data so we can compute full displacements, etc.
-def load_dive_data_DAC(base_opts, dive_data):
+def load_dive_data_DAC(base_opts: BaseOpts.BaseOptions, dive_data: flight_data) -> dict | None:
+    """Loads all of a dive's data from its netCDF file, for the DAC variance reports.
+
+    Unlike load_dive_data(), dive_data isn't updated and nothing is trimmed
+    to the regression's valid points.
+
+    Args:
+        base_opts: Options object.
+        dive_data: The dive's flight data.
+
+    Returns:
+        The dive's data (vectors by name), or None if the dive is unusable.
+    """  # noqa: DOC501,DOC503 - the RuntimeError bail-out is caught below
     global nc_path_format
     data_d = None
     if dive_data.dive_data_ok is False:
         # tried this before and it failed
+        return data_d
+    if nc_path_format is None:
+        log_error(f"nc_path_format not set - dive {dive_data.dive_num} not loaded")
         return data_d
     # So far so good
     dive_num = dive_data.dive_num
@@ -3533,7 +3800,27 @@ def load_dive_data_DAC(base_opts, dive_data):
 # call only of dd.DAC_ok is True
 # Note that the DAC exploration does NOT make use of the velo data or compare_velo
 # we assume the min_ia, min_ib reflects that if engaged
-def solve_ab_DAC(base_opts, dive_num, W_misfit_RMS, min_ia, min_ib, min_misfit):
+def solve_ab_DAC(
+    base_opts: BaseOpts.BaseOptions,
+    dive_num: int,
+    W_misfit_RMS: npt.NDArray,
+    min_ia: int,
+    min_ib: int,
+    min_misfit: float,
+) -> bool:
+    """Shows the impact of the a/b grid's values on a dive's DAC (the dvNNNN_DAC figure).
+
+    Args:
+        base_opts: Options object.
+        dive_num: The dive.
+        W_misfit_RMS: The dive's a/b misfit grid, from solve_ab_grid().
+        min_ia: The a index of the minimum misfit.
+        min_ib: The b index of the minimum misfit.
+        min_misfit: The minimum misfit.
+
+    Returns:
+        False if the dive's data isn't usable, else True.
+    """
     global hd_a_grid, hd_b_grid
     global \
         generate_figures, \
@@ -3543,6 +3830,9 @@ def solve_ab_DAC(base_opts, dive_num, W_misfit_RMS, min_ia, min_ib, min_misfit):
         w_misfit_rms_levels, \
         glider_mission_string
 
+    if hd_a_grid is None or hd_b_grid is None:
+        log_error(f"The a/b grids aren't set - no DAC figure for dive {dive_num}")
+        return False
     dd = flight_dive_data_d[dive_num]
     dive_data_d = load_dive_data_DAC(base_opts, dd)
     if dive_data_d is None:
@@ -3678,7 +3968,16 @@ def solve_ab_DAC(base_opts, dive_num, W_misfit_RMS, min_ia, min_ib, min_misfit):
 
 
 # If dive_num was used in any grid search, flush those entries so those grids are recomputed
-def flush_ab_grid_cache(base_opts, dive_num, ab_grid_cache_d):
+def flush_ab_grid_cache(
+    base_opts: BaseOpts.BaseOptions, dive_num: int, ab_grid_cache_d: dict
+) -> None:
+    """Drops the a/b grid solutions that used a dive, so they are recomputed, and their figures.
+
+    Args:
+        base_opts: Options object - fm_plot_engine picks the figure to delete.
+        dive_num: The dive.
+        ab_grid_cache_d: The a/b grid cache (updated).
+    """
     for ab_grid_cache_dive, cache_entry in list(ab_grid_cache_d.items()):
         # If this is not a reprocessed dive then we need only flush cached results that involve the dive
         W_misfit_RMS, ia, ib, min_misfit, prev_dive_set, prev_pitch_d_diff = cache_entry
@@ -3693,16 +3992,29 @@ def flush_ab_grid_cache(base_opts, dive_num, ab_grid_cache_d):
 
 
 def update_restart_cache(
-    dive_num,
-    mr_dives_pitches,
-    mr_index,
-    mr_n_inserted,
-    last_W_misfit_RMS_dive_num,
-    last_ab_committed_dive_num,
-    predicted_hd_a,
-    predicted_hd_b,
-    predicted_hd_ab_trusted,
-):
+    dive_num: int,
+    mr_dives_pitches: npt.ArrayLike,
+    mr_index: int,
+    mr_n_inserted: int,
+    last_W_misfit_RMS_dive_num: int,
+    last_ab_committed_dive_num: int,
+    predicted_hd_a: float,
+    predicted_hd_b: float,
+    predicted_hd_ab_trusted: bool | int,
+) -> None:
+    """Records the state process_dive() needs to restart its main loop from a dive.
+
+    Args:
+        dive_num: The dive.
+        mr_dives_pitches: The most-recent dives' ring buffer (copied).
+        mr_index: The ring buffer's next index.
+        mr_n_inserted: How many dives have been inserted in the ring buffer.
+        last_W_misfit_RMS_dive_num: The last dive with a solved a/b grid.
+        last_ab_committed_dive_num: The last dive whose a/b was committed.
+        predicted_hd_a: The prevailing hd_a.
+        predicted_hd_b: The prevailing hd_b.
+        predicted_hd_ab_trusted: Whether the prevailing a/b is trusted (see trusted_drag()).
+    """
     global restart_cache_d
     mr_dives_pitches = np.array(
         mr_dives_pitches, copy=True
@@ -3736,12 +4048,30 @@ glider_mission_string: str | None = None
 # if you loop over other dives use d_n as the iterator variable
 def process_dive(
     base_opts: BaseOpts.BaseOptions,
-    new_dive_num: int,
-    updated_dives_d,
+    new_dive_num: int | None,
+    updated_dives_d: dict[int, float],
     nc_files_created: list[pathlib.Path],
-    alert_dive_num=None,
-    exit_event=None,
-):
+    alert_dive_num: int | None = None,
+    exit_event: threading.Event | None = None,
+) -> int:
+    """Processes a (possible) new dive into the flight database.
+
+    Existing dives are updated too if they have (or come to have) time
+    stamp entries in updated_dives_d.
+
+    Args:
+        base_opts: Options object.
+        new_dive_num: The new dive, which must have an entry in
+            updated_dives_d; None to process only the updated dives.
+        updated_dives_d: Maps dive number to its netCDF file's time stamp,
+            for the dives to (re)process (entries are removed when done).
+        nc_files_created: Updated with the netCDF files reprocessed.
+        alert_dive_num: The dive to raise alerts on (a recent dive).
+        exit_event: Set to stop early.
+
+    Returns:
+        0 for success, 1 to bail out.
+    """
     global \
         flight_dive_data_d, \
         flight_directory, \
@@ -3770,11 +4100,22 @@ def process_dive(
         generate_figures, \
         show_implied_c_vbd
 
+    # Set by main() (or load_flight_database()) before any dive is processed
+    if (
+        flight_dive_nums is None
+        or hd_a_grid is None
+        or hd_b_grid is None
+        or flight_directory is None
+        or mission_directory is None
+    ):
+        log_error("FM isn't set up (dive list, a/b grids or directories not set)")
+        return 1
+
     # unpack some operational constants
     ac_min_press = flight_dive_data_d["ac_min_press"]
 
-    if generate_figures and (  # ty: ignore[unresolved-reference]
-        HD_A is None or np.shape(HD_A) != (len(hd_b_grid), len(hd_a_grid))  # ty: ignore[unresolved-reference]
+    if generate_figures and (
+        HD_A is None or np.shape(HD_A) != (len(hd_b_grid), len(hd_a_grid))
     ):
         # The contour mesh must match the current mission's a/b grid, whose
         # size depends on the glider (25-point SGX vs 17-point Seaglider drag
@@ -4000,17 +4341,19 @@ def process_dive(
             predicted_hd_b = flight_dive_data_d["hd_b"]
             predicted_hd_ab_trusted = flight_dive_data_d["hd_ab_trusted"]
             update_flight_dive_nums = flight_dive_nums
-            update_restart_cache(
-                new_dive_num,
-                mr_dives_pitches,
-                mr_index,
-                mr_n_inserted,
-                last_W_misfit_RMS_dive_num,
-                last_ab_committed_dive_num,
-                predicted_hd_a,
-                predicted_hd_b,
-                predicted_hd_ab_trusted,
-            )
+            # Without a new dive there's nothing to key the entry on (a None key is never looked up)
+            if new_dive_num is not None:
+                update_restart_cache(
+                    new_dive_num,
+                    mr_dives_pitches,
+                    mr_index,
+                    mr_n_inserted,
+                    last_W_misfit_RMS_dive_num,
+                    last_ab_committed_dive_num,
+                    predicted_hd_a,
+                    predicted_hd_b,
+                    predicted_hd_ab_trusted,
+                )
 
         # We will map over all the available dives (again) and update their values
         reprocess_dives = []  # what dives should be reprocessed this round
@@ -4318,12 +4661,13 @@ def process_dive(
                 )
                 # Now we have a set of dives to run 'regress_vbd' on over a fixed grid for cross-group and mission comparison
                 # compute a new ab grid solution
-                W_misfit_RMS, ia, ib = solve_ab_grid(
+                ab_solution = solve_ab_grid(
                     base_opts, dive_set, reprocess_count, dive_num
                 )
-                if W_misfit_RMS is None:
+                if ab_solution is None:
                     log_warning("Grid solution failed - ignoring!")
                     continue
+                W_misfit_RMS, ia, ib = ab_solution
                 min_misfit = W_misfit_RMS[ib, ia]
                 if min_misfit > acceptable_w_rms:
                     # This could happen if we have some poisoned dive (bad CT, etc.) that stalls all solutions, for example
@@ -4343,16 +4687,12 @@ def process_dive(
                     # default) except to move away from small values.
                     # predicted_hd_a is prevailing value before adoptiong new grid value
 
-                    # pylint: disable=cell-var-from-loop
-                    x_a_i = list(
-                        filter(
-                            lambda a: (
-                                W_misfit_RMS[ib, a] <= ab_tolerance
-                                and hd_a_grid[a] >= predicted_hd_a
-                            ),
-                            range(len(hd_a_grid)),
-                        )
-                    )
+                    x_a_i = [
+                        a
+                        for a in range(len(hd_a_grid))
+                        if W_misfit_RMS[ib, a] <= ab_tolerance
+                        and hd_a_grid[a] >= predicted_hd_a
+                    ]
 
                     if len(x_a_i):
                         x_a_i = x_a_i[0]
@@ -4577,22 +4917,26 @@ def process_dive(
 
         # Now update median_vbdbias over all know dives
         median_vbdbias_flight_dive_nums = []  # those dives for which we were able to calculate a vbdbias
-        median_vbdbias = []
+        dives_vbdbias = []
         for d_n in flight_dive_nums:
             dd = flight_dive_data_d[d_n]
             vbdbias = dd.vbdbias
             if not dd.dive_data_ok or np.isnan(vbdbias):
                 continue
             median_vbdbias_flight_dive_nums.append(d_n)
-            median_vbdbias.append(vbdbias)
+            dives_vbdbias.append(vbdbias)
 
-        if len(median_vbdbias_flight_dive_nums) > 1:
-            # Recompute the median vbdbias when there is new or possibly changed vbdbias information
-            # and we have enough data to perform the filter
-            # compute the median filter version of all vbdbias values
-            median_vbdbias = Utils.medfilt1(
-                median_vbdbias, L=min(len(median_vbdbias), vbdbias_filter)
+        # Recompute the median vbdbias when there is new or possibly changed vbdbias information
+        # and we have enough data to perform the filter
+        # compute the median filter version of all vbdbias values
+        median_vbdbias = (
+            Utils.medfilt1(
+                np.array(dives_vbdbias), L=min(len(dives_vbdbias), vbdbias_filter)
             )
+            if len(median_vbdbias_flight_dive_nums) > 1
+            else None
+        )
+        if median_vbdbias is not None:  # medfilt1 logs why it couldn't filter
             for vbd_dive_num, dive_median_vbdbias in zip(
                 median_vbdbias_flight_dive_nums, median_vbdbias, strict=True
             ):
@@ -4744,15 +5088,14 @@ def process_dive(
                 # time.strftime("%d%b%Y_%H%M%S", time.gmtime(time.time()))
 
                 # TODO - need to evaluate the merit of a launch vs direct invokation
-                reprocess_log = os.path.join(
-                    flight_directory,
-                    "Reprocess_%04d_%.f.log" % (max(flight_dive_nums), time.time()),
+                reprocess_log = flight_directory / (
+                    "Reprocess_%04d_%.f.log" % (max(flight_dive_nums), time.time())
                 )
                 sts, _ = Utils.run_cmd_shell(
                     "%s %s --force -v --called_from_fm --mission_dir %s --nice %d %s  > %s 2>&1"
                     % (
                         sys.executable,
-                        os.path.join(base_opts.basestation_directory, "Reprocess.py"),
+                        base_opts.basestation_directory / "Reprocess.py",
                         mission_directory,
                         base_opts.nice,
                         dives,
@@ -4819,9 +5162,15 @@ def main(
     base_opts: BaseOpts.BaseOptions,
     sg_calib_file_name: pathlib.Path,
     nc_files_created: list[pathlib.Path],
-    exit_event=None,
-):
-    """Basestation support for evaluating flight model parameters from dive data
+    exit_event: threading.Event | None = None,
+) -> int:
+    """Basestation support for evaluating flight model parameters from dive data.
+
+    Args:
+        base_opts: Options object.
+        sg_calib_file_name: The mission's sg_calib_constants.m.
+        nc_files_created: Updated with the netCDF files reprocessed.
+        exit_event: Set to stop early.
 
     Returns:
         0 for success (although there may have been individual errors in
@@ -4829,7 +5178,7 @@ def main(
         Non-zero for critical problems.
 
     Raises:
-        Any exceptions raised are considered critical errors and not expected
+        RuntimeError: The glider type from sg_calib_constants isn't one FM knows.
     """
     global \
         flight_dive_data_d, \
@@ -4890,8 +5239,8 @@ def main(
         # files = cp.read(
         cp.read(
             [
-                os.path.join(base_opts.basestation_directory, cnf_file),
-                os.path.join(mission_directory, cnf_file),
+                base_opts.basestation_directory / cnf_file,
+                mission_directory / cnf_file,
             ]
         )
     except Exception:
@@ -4953,14 +5302,15 @@ def main(
         return 1
 
     # In case there is non-zero mass_comp
-    if compress_cnf is None:
+    if not compress_cnf:
         if not old_basestation:
-            compress_cnf, _ = Utils2.read_cnf_file(
+            cnf, _ = Utils2.read_cnf_file(
                 "compress.cnf",
                 mission_dir=mission_directory,
                 encode_list=False,
                 lower=False,
             )
+            compress_cnf = cnf or {}
         if compress_cnf:
             # T and P are already floats; convert A and B strings to lists of floats
             for tag in ["A", "B"]:
@@ -4985,13 +5335,14 @@ def main(
                 "P": 2,
             }
 
-    BaseLogger.self.startStringCapture()  # start recording processing history
+    if BaseLogger.self is not None:
+        BaseLogger.self.startStringCapture()  # start recording processing history
 
     # We need to supply missing defaults to sg_calib_constants_d, which depend on the type of vehicle, etc.
     # we use either stored assumptions from a past analysis or discover them from the first 1
-    nc_path_format = os.path.join(
-        mission_directory, "p%03d%%04d.nc" % int(sg_calib_constants_d["id_str"])
-    )
+    nc_path_format = str(
+        mission_directory / ("p%03d%%04d.nc" % int(sg_calib_constants_d["id_str"]))
+    )  # a %-format for the dive number, so a str
     # load the db, if any - verify here, so a db dropped because the assumptions changed
     # goes through the glider type (and max_density) setup below like a new one
     load_flight_database(
@@ -4999,14 +5350,14 @@ def main(
     )
 
     if generate_figures and copy_figures_to_plots:
-        plots_directory = os.path.join(mission_directory, "plots")
-        if not os.path.exists(plots_directory):
+        plots_directory = mission_directory / "plots"
+        if not plots_directory.exists():
             plots_directory = None
 
     glider_type = None  # assumed not yet determined
     deck_dives = False
     max_density = None
-    if flight_dive_data_d is not None:
+    if flight_dive_data_d:
         try:
             has_gpctd = flight_dive_data_d["has_gpctd"]
             compare_velo = flight_dive_data_d["compare_velo"]
@@ -5067,7 +5418,7 @@ def main(
             )
 
     # (re)load or create the flight model db and ensure the assumptions of sg_calib_constants_d haven't changed
-    flight_dive_data_d = None  # reset and try loading again
+    flight_dive_data_d = {}  # reset and try loading again
     reinitialized = load_flight_database(
         base_opts, sg_calib_constants_d, verify=True, create_db=True
     )
@@ -5136,6 +5487,12 @@ def main(
 
         # Initial estimate of volmax
         # TODO when we compute a better global guess, restate any cached displaced_volume
+        if max_density is None:
+            # set by the glider type setup above, which every (re)initialized db goes through
+            log_error(
+                "max_density not set - flight db (re)initialized without glider type setup"
+            )
+            return 1
         volmax = estimate_volmax(mass, max_density)
         flight_dive_data_d["volmax"] = volmax
         flight_dive_data_d["vbdbias"] = 0
@@ -5271,9 +5628,8 @@ def main(
     new_dive_nums = []
     updated_dives_d = {}
     for dive_nc_file_name in dive_nc_file_names:
-        _, tail = os.path.split(dive_nc_file_name)
-        dive_num = int(tail[4:8])
-        dive_nc_file_time = os.path.getmtime(dive_nc_file_name)
+        dive_num = int(dive_nc_file_name.name[4:8])
+        dive_nc_file_time = dive_nc_file_name.stat().st_mtime
         try:
             dd = flight_dive_data_d[dive_num]
             if dive_nc_file_time != dd.last_updated:  # typically >
@@ -5347,10 +5703,17 @@ def main(
     return ret_val
 
 
-def process_directory(base_opts):
-    """Can be called from multiprocessing scheme"""
+def process_directory(base_opts: BaseOpts.BaseOptions) -> int:
+    """Runs the flight model over a mission directory (can be called from a multiprocessing scheme).
+
+    Args:
+        base_opts: Options object - mission_dir is read.
+
+    Returns:
+        main()'s result, or 1 on a missing calibration file or an interrupt.
+    """
     nc_files_created = []
-    sg_calib_file_name = os.path.join(base_opts.mission_dir, "sg_calib_constants.m")
+    sg_calib_file_name = base_opts.mission_dir / "sg_calib_constants.m"
     sg_calib_constants_d = getSGCalibrationConstants(sg_calib_file_name)
     if not sg_calib_constants_d:
         log_error(f"Could not process {sg_calib_file_name}")
@@ -5385,9 +5748,10 @@ def process_directory(base_opts):
 
 
 def _load_replay_state(base_opts: BaseOpts.BaseOptions) -> bool:
-    """Loads an existing flight/flight.pkl and derives the module state needed
-    to replay FM plots (or call solve_ab_DAC() directly) without re-running
-    the flight model's numeric pipeline.
+    """Loads an existing flight/flight.pkl and derives the module state needed to replay FM plots.
+
+    Plots are replayed (or solve_ab_DAC() is called directly) without
+    re-running the flight model's numeric pipeline.
 
     Args:
         base_opts: Options object; base_opts.mission_dir is read.
@@ -5397,9 +5761,6 @@ def _load_replay_state(base_opts: BaseOpts.BaseOptions) -> bool:
         flight/flight.pkl is missing, or its stored fm_version doesn't match
         this build's fm_version (load_flight_database() silently discards the
         pickle in that case) - callers should log an error and bail out.
-
-    Raises:
-        None
     """
     global \
         mission_directory, \
@@ -5421,7 +5782,7 @@ def _load_replay_state(base_opts: BaseOpts.BaseOptions) -> bool:
 
     mission_directory = base_opts.mission_dir
     load_flight_database(base_opts, {}, verify=False, create_db=False)
-    if flight_dive_data_d is None:
+    if not flight_dive_data_d:
         log_error(
             "Could not load flight/flight.pkl - either it doesn't exist or "
             f"its fm_version doesn't match this build's (fm_version {fm_version})"
@@ -5429,8 +5790,8 @@ def _load_replay_state(base_opts: BaseOpts.BaseOptions) -> bool:
         return False
 
     if generate_figures and copy_figures_to_plots:
-        plots_directory = os.path.join(mission_directory, "plots")
-        if not os.path.exists(plots_directory):
+        plots_directory = mission_directory / "plots"
+        if not plots_directory.exists():
             plots_directory = None
 
     glider_type = flight_dive_data_d.get("glider_type")
@@ -5438,9 +5799,9 @@ def _load_replay_state(base_opts: BaseOpts.BaseOptions) -> bool:
     # Needed by load_dive_data_DAC() (via solve_ab_DAC()) to find a dive's netCDF
     # file - normally derived from sg_calib_constants_d["id_str"] in main(), but
     # flight_dive_data_d["glider"] is set from that exact same value (FlightModel.py:2045)
-    nc_path_format = os.path.join(
-        str(mission_directory), "p%03d%%04d.nc" % int(flight_dive_data_d["glider"])
-    )
+    nc_path_format = str(
+        mission_directory / ("p%03d%%04d.nc" % int(flight_dive_data_d["glider"]))
+    )  # a %-format for the dive number, so a str
 
     flight_consts_d = {}
     for fv in assumption_variables:
@@ -5468,8 +5829,9 @@ def _load_replay_state(base_opts: BaseOpts.BaseOptions) -> bool:
 
 
 def replot_from_flight_database(base_opts: BaseOpts.BaseOptions) -> int:
-    """Regenerates FlightModel plots from an existing, already-processed
-    flight/ directory - no live recomputation.
+    """Regenerates FlightModel plots from an existing, already-processed flight/ directory.
+
+    There is no live recomputation.
 
     Re-renders the per-dive a/b grid plot for every dive in the cached
     ab_grid_cache_d, plus the 3 mission-summary plots, using
@@ -5483,11 +5845,12 @@ def replot_from_flight_database(base_opts: BaseOpts.BaseOptions) -> int:
 
     Returns:
         0 on success, 1 if flight/flight.pkl could not be loaded.
-
-    Raises:
-        None
     """
     if not _load_replay_state(base_opts):
+        return 1
+    # _load_replay_state() sets these from the flight database
+    if hd_a_grid is None or hd_b_grid is None or flight_dive_nums is None:
+        log_error("Flight database has no a/b grids or dive list - nothing to replot")
         return 1
 
     log_info(
@@ -5601,9 +5964,10 @@ def replot_from_flight_database(base_opts: BaseOpts.BaseOptions) -> int:
 
 
 def generate_dac_plots(base_opts: BaseOpts.BaseOptions, dive_nums: list[int]) -> int:
-    """Generates the DAC plot for one or more already-processed dives, by
-    calling the existing solve_ab_DAC() directly against their cached a/b
-    grid solution - no live grid re-solve needed, unlike replot_from_flight_database()
+    """Generates the DAC plot for one or more already-processed dives.
+
+    It calls the existing solve_ab_DAC() directly against their cached a/b
+    grid solution - no live grid re-solve needed. Unlike replot_from_flight_database(),
     this is the one plot that IS worth reaching this way since its inputs
     can't be replayed from the pickle alone (solve_ab_DAC() still reads the
     dive's live netCDF file for the DAC computation itself).
@@ -5617,9 +5981,6 @@ def generate_dac_plots(base_opts: BaseOpts.BaseOptions, dive_nums: list[int]) ->
         0 on success (individual dives lacking a cached grid solution are
         logged and skipped, not treated as a fatal error), 1 if
         flight/flight.pkl could not be loaded.
-
-    Raises:
-        None
     """
     if not _load_replay_state(base_opts):
         return 1

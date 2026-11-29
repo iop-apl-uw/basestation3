@@ -21,17 +21,22 @@
 ## ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
-"""
-aa3830 basestation sensor extension
-"""
+"""aa3830 basestation sensor extension."""
+
+import typing
 
 import numpy as np
+import numpy.typing as npt
 
 import BaseNetCDF
 import QC
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error, log_warning
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
 nc_aa3830_data_info = "aa3830_data_info"  # from eng/scicon
 nc_dim_aa3830_data_point = "aa3830_data_point"
@@ -42,15 +47,17 @@ nc_dim_aa3830_results = "aa3830_result_data_point"
 nc_aa3830_time_var = "aanderaa3830_results_time"
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
@@ -270,16 +277,23 @@ def init_sensor(module_name, init_dict=None):
 
 
 # pylint: disable=unused-argument
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
-    """
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
 
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
+    """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
         return -1
@@ -313,14 +327,25 @@ def asc2eng(base_opts, module_name, datafile=None):
     return 1
 
 
-def remap_engfile_columns_netcdf(base_opts, module, calib_constants, column_names=None):
-    """
-    Called from MakeDiveProfiles.py to remap column headers from older .eng files to
-    current naming standards for netCDF output
+def remap_engfile_columns_netcdf(
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_constants: dict | None,
+    column_names: list[str] | None = None,
+) -> int:
+    """Remaps column headers from older .eng files to the current names for netCDF output.
+
+    Called from MakeDiveProfiles.py.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        calib_constants: The calibration constants.
+        column_names: The eng file's column names (renamed in place).
 
     Returns:
-    0 - match found and processed
-    1 - no match found
+        0 - match found and processed
+        1 - no match found
     """
     replace_dict = {"O2": "aa3830_O2", "temp": "aa3830_temp", "dphase": "aa3830_dphase"}
     return Utils.remap_column_names(replace_dict, column_names)
@@ -328,20 +353,25 @@ def remap_engfile_columns_netcdf(base_opts, module, calib_constants, column_name
 
 # pylint: disable=unused-argument
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
     """
     if (
         l_dict is None
@@ -378,8 +408,8 @@ def sensor_data_processing(
     except KeyError:
         required_vars_present = False
 
-    (eng_aa3830_present, aa3830_o2_v) = eng_f.find_col(["O2", "aa3830_O2"])
-    if eng_aa3830_present:
+    (_, aa3830_o2_v) = eng_f.find_col(["O2", "aa3830_O2"])
+    if aa3830_o2_v is not None:
         if not required_vars_present:
             log_error(
                 "Missing variables for aa3830 eng correction - bailing out", "exc"
@@ -598,16 +628,28 @@ def sensor_data_processing(
 # Utility functions
 # Conversion routines per 'TD218 Operating Manual Oxygen Optode 3830 (April 2007)' Chapter 4
 #
-def aa3830_dphase_oxygen(dphase_v, temp_v, C0_coef, C1_coef, C2_coef, C3_coef, C4_coef):
-    """Calculates the oxygen concentration from the dphase of the optode
+def aa3830_dphase_oxygen(
+    dphase_v: npt.NDArray,
+    temp_v: npt.NDArray,
+    C0_coef: list[float],
+    C1_coef: list[float],
+    C2_coef: list[float],
+    C3_coef: list[float],
+    C4_coef: list[float],
+) -> npt.NDArray:
+    """Calculates the oxygen concentration from the dphase of the optode.
 
-    Input:
-        dphase_v - dphase values
-        temp_v - temperature readings
-        CX_coef - lists of coeffients
+    Args:
+        dphase_v: dphase values.
+        temp_v: Temperature readings.
+        C0_coef: Polynomial coefficients (in temperature) of the C0 term.
+        C1_coef: Polynomial coefficients of the C1 term.
+        C2_coef: Polynomial coefficients of the C2 term.
+        C3_coef: Polynomial coefficients of the C3 term.
+        C4_coef: Polynomial coefficients of the C4 term.
 
     Returns:
-        vector of oxygen concentration (uM/L)
+        Vector of oxygen concentration (uM/L).
     """
     C0 = np.polyval(C0_coef, temp_v)
     C1 = np.polyval(C1_coef, temp_v)
@@ -621,21 +663,27 @@ def aa3830_dphase_oxygen(dphase_v, temp_v, C0_coef, C1_coef, C2_coef, C3_coef, C
 
 
 def aa3830_correct_oxygen(
-    time_v, oxygen_v, temp_v, salin_v, depth_v, density_v, drift_gain
-):
-    """Corrects the oxygen reading for Salinity and Depth
+    time_v: npt.NDArray,
+    oxygen_v: npt.NDArray,
+    temp_v: npt.NDArray,
+    salin_v: npt.NDArray,
+    depth_v: npt.NDArray,
+    density_v: npt.NDArray,
+    drift_gain: float,
+) -> npt.NDArray:
+    """Corrects the oxygen reading for Salinity and Depth.
 
-    Input:
-        oxygen_v - oxygen concentration (uM/L)
-        temp_v - temperature readings
-        salin_v - calculated salinity
-        depth_v - observed depth, corrected for latitude
-        density_v - potential density (kg/L)
-        time_v - time of measreuments
-        drift_gain - Johnson et al. gain factor
+    Args:
+        time_v: Time of measurements.
+        oxygen_v: Oxygen concentration (uM/L).
+        temp_v: Temperature readings.
+        salin_v: Calculated salinity.
+        depth_v: Observed depth, corrected for latitude.
+        density_v: Potential density (kg/L).
+        drift_gain: Johnson et al. gain factor.
 
     Returns:
-        vector of corrected oxygen concentrations (uM/kg)
+        Vector of corrected oxygen concentrations (uM/kg).
     """
     _, _, oxygen_sat_salinity_adjustment_v = Utils.compute_oxygen_saturation(
         temp_v, salin_v

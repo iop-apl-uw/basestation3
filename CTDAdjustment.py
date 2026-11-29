@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Extension to adjust CTD final output"""
+"""Extension to adjust CTD final output."""
 
 import pathlib
 import pdb
@@ -52,7 +52,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -61,7 +61,11 @@ def DEBUG_PDB_F() -> None:
 
 def load_additional_arguments() -> tuple[list[str], dict, dict]:
     """Defines and extends arguments related to this extension.
-    Called by BaseOpts when the extension is set to be loaded
+
+    Called by BaseOpts when the extension is set to be loaded.
+
+    Returns:
+        The BaseOpts options this module adds to, its option groups and its additional arguments.
     """
     return (
         # Add this module to these options defined in BaseOpts
@@ -108,16 +112,21 @@ def load_additional_arguments() -> tuple[list[str], dict, dict]:
 
 
 def init_extension(
-    module_name: str, base_opts: BaseOpts.BaseOptions | None = None, init_dict=None
+    module_name: str,
+    base_opts: BaseOpts.BaseOptions | None = None,
+    init_dict: dict | None = None,
 ) -> int:
-    """
-    init_sensor
+    """Registers the extension's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        base_opts: Options object (unused).
+        init_dict: Updated with this extension's netCDF metadata.
 
     Returns:
         -1 - error in processing
-         0 - success
+            0 - success
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_extension - version mismatch?")
         return -1
@@ -179,16 +188,25 @@ def main(
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-):
-    """Basestation extension to add adjusted temperature and/or salinity columns
+) -> int:
+    """Basestation extension to add adjusted temperature and/or salinity columns.
+
+    Args:
+        cmdline_args: The command line arguments, used when base_opts is None.
+        instrument_id: The glider's id (unused).
+        base_opts: Options object, or None to build one from the command line.
+        sg_calib_file_name: The sg_calib_constants file (unused).
+        dive_nc_file_names: The dive netCDF files to adjust, if nc_files_created is None.
+        nc_files_created: The dive netCDF files made in this run - adjusted if given.
+        processed_other_files: Other files processed in this run (unused).
+        known_mailer_tags: Mailer tags (unused).
+        known_ftp_tags: FTP tags (unused).
+        processed_file_names: Files processed in this run (unused).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     # pylint: disable=unused-argument
     if base_opts is None:

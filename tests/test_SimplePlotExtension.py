@@ -42,7 +42,7 @@ test_cases = (["--mission_dir", "{mission_dir}"], ["{mission_dir}/p1710100.nc"])
 @pytest.mark.parametrize(
     "additional_args", test_cases,
 )
-def test_simpleplotextension(tmp_path, caplog, additional_args):
+def test_simpleplotextension(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, additional_args: list[str]) -> None:
     mission_dir = tmp_path / "mission_dir"
     additional_args = [arg.replace("{mission_dir}", str(mission_dir)) for arg in additional_args]
     allowed_msgs = [""]
@@ -65,7 +65,7 @@ def test_simpleplotextension(tmp_path, caplog, additional_args):
         assert out_file.exists()
 
 
-def test_simpleplotextensionbase(tmp_path, caplog):
+def test_simpleplotextensionbase(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg178_Guam_Oct19_SimplePlotExtension/")
     mission_dir = tmp_path / "mission_dir"
     allowed_msgs = [""]

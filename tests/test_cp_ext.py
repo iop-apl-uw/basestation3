@@ -38,7 +38,7 @@ import sys
 from unittest.mock import MagicMock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import cp_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import cp_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 
 def test_process_data_files_failure_with_fake_convertor(tmp_path: pathlib.Path) -> None:
@@ -49,7 +49,7 @@ def test_process_data_files_failure_with_fake_convertor(tmp_path: pathlib.Path) 
     convertor.chmod(0o755)
 
     class FakeBaseOpts:
-        basestation_directory = str(tmp_path)
+        basestation_directory = tmp_path
 
     up_file = tmp_path / "pc0000au.000"
     up_file.write_bytes(b"dummy ad2cp data")

@@ -27,10 +27,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-BaseDotFiles.py: Processing for various configuration files that reside in the glider
-home directory (or other locations)
+"""Processing for the yml control files (pagers.yml) that reside in the glider home directory.
 
+Also in other locations - the basestation and group etc directories.
 """
 
 # fmt: off
@@ -44,7 +43,7 @@ import re
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import requests
 import yaml
@@ -82,6 +81,16 @@ def send_email(
     message_body: str,
     gps_fix:GPS.GPSFix | None  = None
 ) -> None:
+    """Sends a message by email.
+
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        send_dict: The user and endpoint to send to (an entry of find_send_list's list).
+        subject_line: The message's subject.
+        message_body: The message.
+        gps_fix: The fix the message is about (unused here).
+    """
     endpoint = send_dict["endpoint"]
     user = send_dict["user"]
 
@@ -118,6 +127,16 @@ def send_slack(
     message_body: str,
     gps_fix:GPS.GPSFix | None  = None
 ) -> None:
+    """Sends a message to a Slack webhook.
+
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        send_dict: The user and endpoint to send to (an entry of find_send_list's list).
+        subject_line: The message's subject.
+        message_body: The message.
+        gps_fix: The fix the message is about (unused here).
+    """
     # No control characters (e.g. NULs echoed from a binary upload) - they can get the post rejected
     subject_line = BaseDotFiles.printable_text(subject_line)
     message_body = BaseDotFiles.printable_text(message_body)
@@ -167,6 +186,16 @@ def send_mattermost(
     message_body: str,
     gps_fix:GPS.GPSFix | None  = None
 ) -> None:
+    """Sends a message to a Mattermost webhook.
+
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        send_dict: The user and endpoint to send to (an entry of find_send_list's list).
+        subject_line: The message's subject.
+        message_body: The message.
+        gps_fix: The fix the message is about (unused here).
+    """
     # No control characters (e.g. NULs echoed from a binary upload) - they can get the post rejected
     subject_line = BaseDotFiles.printable_text(subject_line)
     message_body = BaseDotFiles.printable_text(message_body)
@@ -234,6 +263,16 @@ def send_ntfy(
     message_body: str,
     gps_fix:GPS.GPSFix | None  = None
 ) -> None:
+    """Sends a message to an ntfy topic.
+
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        send_dict: The user and endpoint to send to (an entry of find_send_list's list).
+        subject_line: The message's subject.
+        message_body: The message.
+        gps_fix: The fix the message is about (unused here).
+    """
     # No control characters (e.g. NULs echoed from a binary upload) - they can get the post rejected
     subject_line = BaseDotFiles.printable_text(subject_line)
     message_body = BaseDotFiles.printable_text(message_body)
@@ -335,6 +374,16 @@ def send_post(
     message_body: str,
     gps_fix:GPS.GPSFix | None  = None
 ) -> None:
+    """Sends a message by HTTP POST.
+
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        send_dict: The user and endpoint to send to (an entry of find_send_list's list).
+        subject_line: The message's subject.
+        message_body: The message.
+        gps_fix: The fix the message is about (unused here).
+    """
     # No control characters (e.g. NULs echoed from a binary upload) - they can get the post rejected
     subject_line = BaseDotFiles.printable_text(subject_line)
     message_body = BaseDotFiles.printable_text(message_body)
@@ -380,6 +429,16 @@ def send_inreach(
     message_body: str,
     gps_fix:GPS.GPSFix | None  = None
 ) -> None:
+    """Sends a message to a Garmin inReach device.
+
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        send_dict: The user and endpoint to send to (an entry of find_send_list's list).
+        subject_line: The message's subject.
+        message_body: The message.
+        gps_fix: The fix the message is about - required (it's sent as the position).
+    """
     # No control characters (e.g. NULs echoed from a binary upload) - they can get the post rejected
     subject_line = BaseDotFiles.printable_text(subject_line)
     message_body = BaseDotFiles.printable_text(message_body)
@@ -445,8 +504,21 @@ for pa in pagers_msgs:
     base_pagers_dict[pa] = []
 
 
-def merge_dict(a, b, path=None, allow_override=True):
-    "Merges dict b into dict a"
+def merge_dict(a: dict, b: dict, path: list[str] | None = None, allow_override: bool = True) -> dict:
+    """Merges dict b into dict a (recursively - lists are concatenated).
+
+    Args:
+        a: The dict to merge into (updated).
+        b: The dict to merge from.
+        path: The keys above a and b (for the conflict message).
+        allow_override: b's value replaces a's when they differ; else a conflict.
+
+    Returns:
+        a.
+
+    Raises:
+        Exception: Two values differ and allow_override is False.
+    """
     if path is None:
         path = []
     for key in b:
@@ -486,11 +558,7 @@ def load_ctrl_yml(
 
     Returns:
         The merged dict, or None if merging failed.
-
-    Raises:
-        None.
     """
-
     if default_dict:
         yml_dicts = [default_dict]
     else:
@@ -505,18 +573,18 @@ def load_ctrl_yml(
     ):
         if yml_file_name is None:
             continue
-        if not os.path.exists(yml_file_name):
+        if not yml_file_name.exists():
             log_info(f"No ctrl file {yml_file_name} found - skipping")
             continue
         if validate is not None:
             log_info(f"ctrl file {yml_file_name} found")
-            tmp_dict = validate(pathlib.Path(yml_file_name))
+            tmp_dict = validate(yml_file_name)
             if tmp_dict is not None:
                 yml_dicts.append(tmp_dict)
             continue
         try:
             log_info(f"ctrl file {yml_file_name} found")
-            with open(yml_file_name, "r") as fi:
+            with yml_file_name.open() as fi:
                 # CONSIDER - run check_canonicalize_pagers_dict(pagers_dict) over each
                 #           dict as loaded - help with error processing some errors.
                 #           Downside - would need to push off checking on defined uses
@@ -550,7 +618,7 @@ def _redact_input(loc: tuple, value: object) -> object:
     return value
 
 
-def _repair_keys(entry: dict, fields: set[str] | tuple[str, ...]) -> tuple[dict, list[tuple[str, str]]]:
+def _repair_keys(entry: dict, fields: Collection[object]) -> tuple[dict, list[tuple[str, str]]]:
     """Reads "name:value" keys (no space after the colon) as name: value, and sets unknown keys aside.
 
     In a yaml flow mapping, { format:html } is a key "format:html" with no value - the
@@ -605,9 +673,6 @@ def check_pagers_file(path: pathlib.Path) -> tuple[dict | None, list[str], list[
         (contents, errors, warnings): the validated contents as plain dicts and lists
         (subscriptions always lists, statuses always bools) or None to leave the file
         out, and one message per problem found.
-
-    Raises:
-        None.
     """
     errors: list[str] = []
     warnings: list[str] = []
@@ -754,9 +819,6 @@ def validate_pagers_file(path: pathlib.Path) -> dict | None:
 
     Returns:
         The validated contents, or None to leave the file out (see check_pagers_file).
-
-    Raises:
-        None.
     """
     contents, errors, warnings = check_pagers_file(path)
     # Errors drop part (or all) of the file, so pilots get them as an alert; warnings
@@ -769,7 +831,15 @@ def validate_pagers_file(path: pathlib.Path) -> dict | None:
 
 
 def check_canonicalize_pagers_dict(pagers_dict: dict) -> dict:
-    """Process pagers dict - clean up and add any missing states"""
+    """Process pagers dict - clean up and add any missing states.
+
+    Args:
+        pagers_dict: The merged pagers.yml contents - subscriptions and users at the top level.
+
+    Returns:
+        {"subscriptions": {msg: set of users}, "users": {user: send functions -> endpoint lists, plus
+        latlon and status}}, with undefined users and malformed endpoints dropped (and logged).
+    """
     pagers_updated_dict = {"subscriptions": {}, "users": {}}
     for k, v in pagers_dict.items():
         if k in pagers_msgs:
@@ -857,7 +927,11 @@ def check_canonicalize_pagers_dict(pagers_dict: dict) -> dict:
 
 
 def dump_pagers_dict(pagers_dict: dict) -> None:
-    """Dumps the pagers dict to the logging system"""
+    """Dumps the pagers dict to the logging system.
+
+    Args:
+        pagers_dict: A canonical pagers dict (see check_canonicalize_pagers_dict).
+    """
     for k, v in pagers_dict["users"].items():
         log_info(f"user:{k}")
         for kk, vv in v.items():
@@ -872,7 +946,15 @@ def dump_pagers_dict(pagers_dict: dict) -> None:
 
 
 def find_send_list(pagers_dict: dict, msg: str) -> list:
-    """Generate a list dicts of users, send_funcs and endpoints that subscribed to the msg"""
+    """Generate a list dicts of users, send_funcs and endpoints that subscribed to the msg.
+
+    Args:
+        pagers_dict: A canonical pagers dict (see check_canonicalize_pagers_dict).
+        msg: The message type (a subscription name, e.g. "gps").
+
+    Returns:
+        One dict per endpoint to send to - user, send_func, endpoint, latlon and type (msg).
+    """
     send_list: list[dict] = []
     for user in pagers_dict["subscriptions"][msg]:
         for sf, sf_list in pagers_dict["users"][user].items():
@@ -910,20 +992,33 @@ def find_send_list(pagers_dict: dict, msg: str) -> list:
 
 
 def process_pagers_yml(
-    base_opts,
-    instrument_id,
-    msgs_to_process,
-    comm_log=None,
-    session=None,
-    pagers_convert_msg=None,
-    processed_files_message=None,
-    msg_prefix=None,
-    crit_other_message=None,
-    warn_message=None,
-    upload_message=None,
-):
-    """Processes the pagers.yml"""
+    base_opts: BaseOpts.BaseOptions,
+    instrument_id: int,
+    msgs_to_process: tuple[str, ...],
+    comm_log: CommLog.CommLog | None = None,
+    session: CommLog.ConnectSession | None = None,
+    pagers_convert_msg: str | None = None,
+    processed_files_message: str | None = None,
+    msg_prefix: str | None = None,
+    crit_other_message: str | None = None,
+    warn_message: str | None = None,
+    upload_message: str | None = None,
+) -> None:
+    """Processes the pagers.yml - sends each message type to the users subscribed to it.
 
+    Args:
+        base_opts: Options object.
+        instrument_id: The glider's id.
+        msgs_to_process: The message types to send (gps, recov, critical, alerts, ...).
+        comm_log: The mission's comm.log (gps/recov/critical/lategps and drift messages).
+        session: The session in progress, when there's no comm_log (GliderEarlyGPS).
+        pagers_convert_msg: The alerts message for conversion problems.
+        processed_files_message: The comp message - the files processed.
+        msg_prefix: Put in front of a session's GPS message.
+        crit_other_message: The alerts message for critical capture errors.
+        warn_message: The alerts message for capture warnings.
+        upload_message: The upload message.
+    """
     # Possible speed up during normal processing - static variable
     # if hasattr(process_pagers_yml, "pagers_dict"):
     #    pagers_dict = process_pagers_yml.pagers_dict
@@ -1005,10 +1100,11 @@ def process_pagers_yml(
                             )
                         reboot_msg = comm_log.has_glider_rebooted()
 
-                        try:
-                            gps_fix = comm_log.last_surfacing().gps_fix
-                        except Exception:
-                            log_error("Failed to fetch gps_fix from last session in comm.log", "exc")
+                        last_session = comm_log.last_surfacing()
+                        if last_session is None:
+                            log_error("No last session in comm.log to fetch gps_fix from")
+                        else:
+                            gps_fix = last_session.gps_fix
                     elif session:
                         (
                             gps_message,
@@ -1022,8 +1118,15 @@ def process_pagers_yml(
                             gps_message = f"{msg_prefix}{gps_message}"
                         try:
 
-                            def convert_f(x):
-                                """Conversion helper"""
+                            def convert_f(x: float | None) -> str:
+                                """Conversion helper - 2 decimal places, or "None".
+
+                                Args:
+                                    x: The value.
+
+                                Returns:
+                                    The formatted value.
+                                """
                                 return f"{x:.2f}" if x is not None else "None"
 
                             gps_message = "%s D=%s,pit=%s,RH=%s,P=%s,24V=%s,10V=%s" % (
@@ -1180,9 +1283,6 @@ def _report_pagers_check(path: pathlib.Path) -> int:
 
     Returns:
         The number of errors found.
-
-    Raises:
-        None.
     """
     _, errors, warnings = check_pagers_file(path)
     for msg in errors:
@@ -1201,9 +1301,6 @@ def check_merged_pagers(base_opts: BaseOpts.BaseOptions) -> int:
 
     Returns:
         0 if every file is clean and every subscriber is defined, 1 otherwise.
-
-    Raises:
-        None.
     """
     n_problems = 0
     found = 0
@@ -1241,7 +1338,7 @@ def check_merged_pagers(base_opts: BaseOpts.BaseOptions) -> int:
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """cli test/utility for ctrl file processing
+    """Cli test/utility for ctrl file processing.
 
     Actions:
         check FILE...   validate pagers.yml file(s); one line per problem as file:line
@@ -1249,15 +1346,14 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         dump            the merged, canonical pagers.yml (dump_pagers_yml is an alias)
         <subscription>  send that message now (gps, alerts, ...), from the mission's comm.log
 
+    Args:
+        cmdline_args: The command line arguments.
+
     Returns:
         0 for success (although there may have been individual errors in
             file processing); for check and check_merged, 1 if problems were found.
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-
     # pylint: disable=unused-argument
     base_opts = BaseOpts.BaseOptions(
         "cmdline entry for basestation ctrl file processing",
@@ -1332,6 +1428,9 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     session = comm_log.last_complete_surfacing()
     if session is None:
         log_error("No complete call in comm.log - nothing to send")
+        return 1
+    if session.sg_id is None:
+        log_error("The last call in comm.log doesn't name the glider - nothing to send")
         return 1
     process_pagers_yml(
         base_opts,

@@ -27,11 +27,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Common set of pathnames and constants for python basestation code
-"""
+"""Common set of pathnames and constants for python basestation code."""
 
-import os
+from pathlib import Path
 
 # Version 65
 raw_data_file_prefix = 'A'
@@ -56,7 +54,7 @@ gliders_group = 'Gliders'
 
 # ONLY LINUX/UNIX SUPPORT, NO WIN32!
 
-src_dir = os.path.dirname(__file__) # ASSUMES this module is in the source directory
+src_dir = str(Path(__file__).parent) # ASSUMES this module is in the source directory; a str - joined with "+" below
 bin_dir = "/usr/local/bin"
 python_exe = "/usr/local/bin/env python"
 intermediate_prefix = "a"

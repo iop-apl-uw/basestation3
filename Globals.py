@@ -29,9 +29,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-"""
-Minimum package versions and common class definitions
-"""
+"""Minimum package versions and common class definitions."""
 
 from enum import IntEnum
 
@@ -61,7 +59,7 @@ validated_kaleido_version = "1.3.0"
 
 # pylint: disable=E0239
 class WhichHalf(IntEnum):
-    """Used for various profile processing routines"""
+    """Used for various profile processing routines."""
 
     down = 1
     up = 2

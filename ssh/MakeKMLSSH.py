@@ -30,17 +30,19 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-"""Routines for creating SSH KML files from aviso data"""
+"""Routines for creating SSH KML files from aviso data."""
 
 import argparse
 import datetime
 import os
+import pathlib
 import pdb
 import sys
 import time
 import traceback
 import warnings
 import zipfile
+from collections.abc import Iterable, Iterator
 
 import numpy as np
 import scipy
@@ -55,7 +57,7 @@ with warnings.catch_warnings():
     import matplotlib.pyplot as plt
     from matplotlib.font_manager import FontProperties
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))  # sys.path holds strs
 import AvisoUtils
 
 import BaseOpts
@@ -73,9 +75,14 @@ from BaseLog import (
 DEBUG_PDB = False
 
 
-def islast(o):
-    """Iterator wrapper that returns a boolean indicating if the items is the
-    last item
+def islast[T](o: Iterable[T]) -> Iterator[tuple[bool, T]]:
+    """Iterator wrapper that also says whether each item is the last one.
+
+    Args:
+        o: The items.
+
+    Yields:
+        (is_last, item) for each item.
     """
     it = o.__iter__()
     e = next(it)
@@ -89,13 +96,23 @@ def islast(o):
             break
 
 
-def daterange(start_date, end_date):
-    """Iterator for range of dates, both ends included"""
+def daterange(
+    start_date: datetime.datetime, end_date: datetime.datetime
+) -> Iterator[datetime.datetime]:
+    """Iterator for range of dates, both ends included.
+
+    Args:
+        start_date: The first date.
+        end_date: The last date.
+
+    Yields:
+        Each day from start_date to end_date.
+    """
     for n in range(int((end_date - start_date).days) + 1):
         yield start_date + datetime.timedelta(n)
 
 
-kml_color_limits = None
+kml_color_limits: tuple[float, float] | None = None  # fixed (min, max) for the contour colors; None: each run's data range
 kml_colors = [
     "6414E7FF",
     "6414DEFF",
@@ -122,15 +139,33 @@ ssh_intervals = 0.02
 
 
 def make_kml(
-    data_dir,
-    kml_output_dir,
-    sg_plot_constants,
-    instrument_id=None,
-    kml_name=None,
-    start_time=None,
-    end_time=None,
-    fetch_ssh=False,
-):
+    data_dir: pathlib.Path,
+    kml_output_dir: pathlib.Path,
+    sg_plot_constants: pathlib.Path,
+    instrument_id: int | None = None,
+    kml_name: str | None = None,
+    start_time: str | None = None,
+    end_time: str | None = None,
+    fetch_ssh: bool = False,
+) -> pathlib.Path | None:
+    """Makes a kmz of sea surface height contours and velocities for a glider's region.
+
+    The region is from sg_plot_constants' ssh_lon_min/max and ssh_lat_min/max;
+    each day's Aviso near real time file is read (and fetched if asked).
+
+    Args:
+        data_dir: Where the Aviso files are.
+        kml_output_dir: Where to write the kml/kmz.
+        sg_plot_constants: The glider's sg_plot_constants.m.
+        instrument_id: The glider, for the kml name.
+        kml_name: The kml file name (else sgNNN_ssh.kml, or ssh.kml).
+        start_time: The first day, YYYYMMDD (else today).
+        end_time: The last day, YYYYMMDD (else today).
+        fetch_ssh: Fetch each day's file first.
+
+    Returns:
+        The kmz written, or None if nothing was made.
+    """
     plot_constants = CalibConst.getSGCalibrationConstants(
         sg_plot_constants, suppress_required_error=True
     )
@@ -141,12 +176,15 @@ def make_kml(
 
     log_info("Processing %s %s %s" % (data_dir, kml_output_dir, sg_plot_constants))
     try:
-        lon_min = plot_constants["ssh_lon_min"]
-        lon_max = plot_constants["ssh_lon_max"]
-        lat_min = plot_constants["ssh_lat_min"]
-        lat_max = plot_constants["ssh_lat_max"]
+        lon_min = float(plot_constants["ssh_lon_min"])
+        lon_max = float(plot_constants["ssh_lon_max"])
+        lat_min = float(plot_constants["ssh_lat_min"])
+        lat_max = float(plot_constants["ssh_lat_max"])
     except KeyError as e:
         log_info("Missing %s from %s - skipping" % (e, sg_plot_constants))
+        return None
+    except ValueError as e:
+        log_error("Bad ssh lat/lon limit in %s (%s) - skipping" % (sg_plot_constants, e))
         return None
 
     if lon_min >= lon_max:
@@ -180,12 +218,12 @@ def make_kml(
         ssh_kml_name_base = "ssh.kml"
     ssh_kml_overlay_name_base = "data_overlay.png"
 
-    ssh_kml_name = os.path.join(kml_output_dir, ssh_kml_name_base)
-    ssh_kml_overlay_name = os.path.join(kml_output_dir, ssh_kml_overlay_name_base)
-    ssh_kml_zip_name = ssh_kml_name.replace(".kml", ".kmz")
+    ssh_kml_name = kml_output_dir / ssh_kml_name_base
+    ssh_kml_overlay_name = kml_output_dir / ssh_kml_overlay_name_base
+    ssh_kml_zip_name = kml_output_dir / ssh_kml_name_base.replace(".kml", ".kmz")
 
     try:
-        fo = open(ssh_kml_name, "w")
+        fo = ssh_kml_name.open("w")
     except Exception:
         log_error("Could not open %s" % ssh_kml_name, "exc")
         log_info("Bailing out...")
@@ -371,7 +409,7 @@ def make_kml(
             color = "7fffffff"
             legand_color = "7fff0000"
 
-            def scaled_vel(velocity):
+            def scaled_vel(velocity: float) -> float:
                 if velocity > 0.5:
                     return 2.0
                 else:
@@ -391,11 +429,8 @@ def make_kml(
                     velocity = np.sqrt(
                         u_v[ii, jj] * u_v[ii, jj] + v_v[ii, jj] * v_v[ii, jj]
                     )
-                    try:
-                        polar_rad = np.arctan2(v_v[ii, jj], u_v[ii, jj])
-                        direction_deg = 90.0 - np.degrees(polar_rad)
-                    except ZeroDivisionError:  # atan2
-                        direction_deg = 0.0
+                    polar_rad = np.arctan2(v_v[ii, jj], u_v[ii, jj])
+                    direction_deg = 90.0 - np.degrees(polar_rad)
                     if direction_deg < 0:
                         direction_deg = direction_deg + 360.0
 
@@ -501,36 +536,36 @@ def make_kml(
         )
         plt.savefig(ssh_kml_overlay_name, dpi=100)
 
-    if os.path.exists(ssh_kml_zip_name):
-        os.remove(ssh_kml_zip_name)
+    ssh_kml_zip_name.unlink(missing_ok=True)
 
     ssh_kml_zip_file = zipfile.ZipFile(ssh_kml_zip_name, "w", zipfile.ZIP_DEFLATED)
     ssh_kml_zip_file.write(ssh_kml_name, ssh_kml_name_base)
     # head, _ = os.path.split(sys.argv[0])
     ssh_kml_zip_file.write(
-        os.path.join(data_dir, "arrow_narrow.png"),
+        data_dir / "arrow_narrow.png",
         "arrow_narrow.png",
     )
     if display_screenoverlay:
         ssh_kml_zip_file.write(ssh_kml_overlay_name, "%s" % ssh_kml_overlay_name_base)
     ssh_kml_zip_file.close()
-    os.remove(ssh_kml_name)
+    ssh_kml_name.unlink()
     if display_screenoverlay:
-        os.remove(ssh_kml_overlay_name)
+        ssh_kml_overlay_name.unlink()
 
     return ssh_kml_zip_name
 
 
-def main(instrument_id=None, base_opts=None):
-    """Command line app for creating kml/kmz files of ssh contours
+def main(instrument_id: int | None = None, base_opts: BaseOpts.BaseOptions | None = None) -> int:
+    """Command line app for creating kml/kmz files of ssh contours.
+
+    Args:
+        instrument_id: The glider, for the kml name.
+        base_opts: Options object; built from the command line if None.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     if base_opts is None:
         base_opts = BaseOpts.BaseOptions(
@@ -538,7 +573,7 @@ def main(instrument_id=None, base_opts=None):
             additional_arguments={
                 "fetch_ssh": BaseOptsType.options_t(
                     False,
-                    ("MakeKMLSSH",),
+                    {"MakeKMLSSH"},
                     ("--fetch_ssh",),
                     bool,
                     {
@@ -548,7 +583,7 @@ def main(instrument_id=None, base_opts=None):
                 ),
                 "data_dir": BaseOptsType.options_t(
                     None,
-                    ("MakeKMLSSH",),
+                    {"MakeKMLSSH"},
                     ("data_dir",),
                     BaseOpts.FullPathlib,
                     {
@@ -557,7 +592,7 @@ def main(instrument_id=None, base_opts=None):
                 ),
                 "kml_output_dir": BaseOptsType.options_t(
                     None,
-                    ("MakeKMLSSH",),
+                    {"MakeKMLSSH"},
                     ("kml_output_dir",),
                     BaseOpts.FullPathlib,
                     {
@@ -566,7 +601,7 @@ def main(instrument_id=None, base_opts=None):
                 ),
                 "plot_constants": BaseOptsType.options_t(
                     None,
-                    ("MakeKMLSSH",),
+                    {"MakeKMLSSH"},
                     ("plot_constants",),
                     BaseOpts.FullPathlib,
                     {
@@ -575,7 +610,7 @@ def main(instrument_id=None, base_opts=None):
                 ),
                 "kml_file_name": BaseOptsType.options_t(
                     None,
-                    ("MakeKMLSSH",),
+                    {"MakeKMLSSH"},
                     ("kml_file_name",),
                     str,
                     {
@@ -585,7 +620,7 @@ def main(instrument_id=None, base_opts=None):
                 ),
                 "start_time": BaseOptsType.options_t(
                     None,
-                    ("MakeKMLSSH",),
+                    {"MakeKMLSSH"},
                     ("start_time",),
                     str,
                     {
@@ -605,7 +640,7 @@ def main(instrument_id=None, base_opts=None):
         + time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))
     )
 
-    if not os.path.exists(base_opts.plot_constants):
+    if not base_opts.plot_constants.exists():
         log_error(f"{base_opts.plot_constants} does not exist")
         return 1
 

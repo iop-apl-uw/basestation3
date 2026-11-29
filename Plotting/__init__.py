@@ -29,11 +29,10 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-"""Package setup for plotting routines"""
+"""Package setup for plotting routines."""
 
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
-
+import annotationlib
+import collections.abc
 import importlib.util
 import inspect
 import pathlib
@@ -41,7 +40,7 @@ import sys
 import typing
 
 from BaseLog import log_error
-from BaseOptsType import merge_options
+from BaseOptsType import merge_options, options_t
 
 # Avoid circular input for type checking
 if typing.TYPE_CHECKING:
@@ -52,9 +51,34 @@ if typing.TYPE_CHECKING:
 
     import BaseOpts
 
-dive_plot_funcs = {}
-mission_plot_funcs = {}
-plotting_additional_arguments = {}
+
+
+class PlotFunc(typing.Protocol):
+    """A plotting function: named (the registries are keyed by name), returning (figures, output files)."""
+
+    __name__: str
+    __module__: str
+
+    def __call__(
+        self,
+        *args: typing.Any,  # noqa: ANN401 - any plot signature; plotdivesingle/plotmissionsingle check it
+        **kwargs: typing.Any,  # noqa: ANN401
+    ) -> tuple[list, list[pathlib.Path]]:
+        """Makes the plot.
+
+        Args:
+            *args: The plot's positional arguments (plot_dive_single's or plot_mission_single's).
+            **kwargs: The plot's keyword arguments.
+
+        Returns:
+            (figures, output files).
+        """
+        ...
+
+
+dive_plot_funcs: dict[str, PlotFunc] = {}
+mission_plot_funcs: dict[str, PlotFunc] = {}
+plotting_additional_arguments: dict[str, options_t] = {}
 
 
 # pylint: disable=unused-argument
@@ -64,7 +88,17 @@ def plot_dive_single(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Signature for per-dive plotting routines"""
+    """Signature for per-dive plotting routines.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file_name: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     return ([], [])
 
 
@@ -76,16 +110,29 @@ def plot_mission_single(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Signature for whole mission plotting routines"""
+    """Signature for whole mission plotting routines.
+
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     return ([], [])
 
 
-plot_dive_sig = inspect.signature(plot_dive_single)
-plot_mission_sig = inspect.signature(plot_mission_single)
+# Annotations as written (strings): the types are only imported for type checking, so evaluating them
+# would fail (compare_sigs doesn't compare them)
+plot_dive_sig = inspect.signature(plot_dive_single, annotation_format=annotationlib.Format.STRING)
+plot_mission_sig = inspect.signature(plot_mission_single, annotation_format=annotationlib.Format.STRING)
 
 
-def compare_sigs(sig_a, sig_b):
-    """Compares a plotting routine's signature with the one BasePlot calls
+def compare_sigs(sig_a: inspect.Signature, sig_b: inspect.Signature) -> bool:
+    """Compares a plotting routine's signature with the one BasePlot calls.
 
     The parameters must match in number, kind and default. Those with a default are
     passed by keyword (BasePlot), so their names must match too; the others are
@@ -93,9 +140,12 @@ def compare_sigs(sig_a, sig_b):
     document the parameters, and comparing their text unregistered a plot
     whenever one was corrected (mission_str: list -> str).
 
+    Args:
+        sig_a: The reference signature (plot_dive_single or plot_mission_single).
+        sig_b: The plotting routine's signature.
+
     Returns:
-        True for equivalent
-        False if not equivilent
+        Whether the plotting routine can be called as BasePlot calls it.
     """
     params_a = list(sig_a.parameters.values())
     params_b = list(sig_b.parameters.values())
@@ -110,22 +160,25 @@ def compare_sigs(sig_a, sig_b):
     return True
 
 
-def add_arguments(_func=None, *, additional_arguments=None):
-    """Specifies any additional arguments to be added to BaseOpts
+def add_arguments[F: PlotFunc](
+    _func: F | None = None, *, additional_arguments: dict[str, options_t] | None = None
+) -> F | collections.abc.Callable[[F], F]:
+    """Specifies any additional arguments to be added to BaseOpts.
 
     Args:
         _func: the decorated function, when used without arguments
         additional_arguments: dict of option name to options_t
 
+    The decorator raises (via merge_options, at import) TypeError if additional_arguments isn't a dict
+    of name to options_t, and ValueError if an option conflicts with one another plot already defined.
+
     Returns:
         The decorator, or the decorated function.
-
-    Raises:
-        TypeError: additional_arguments isn't a dict of name to options_t
-        ValueError: an option conflicts with one another plot already defined
     """
 
-    def add_arguments_dec(func, additional_arguments=additional_arguments):
+    def add_arguments_dec(
+        func: F, additional_arguments: dict[str, options_t] | None = additional_arguments
+    ) -> F:
         # A bad definition is a coding error in the plot - raise at import, so it shows in
         # the tests, not when an option silently replaces another
         if additional_arguments is not None:
@@ -144,9 +197,16 @@ def add_arguments(_func=None, *, additional_arguments=None):
         return add_arguments_dec(_func, additional_arguments=None)
 
 
-def plotdivesingle(func):
-    """Register a per-dive plotting function"""
-    sig = inspect.signature(func)
+def plotdivesingle[F: PlotFunc](func: F) -> F:
+    """Registers a per-dive plotting function.
+
+    Args:
+        func: The plotting function; it must match plot_dive_single()'s signature.
+
+    Returns:
+        func.
+    """
+    sig = inspect.signature(func, annotation_format=annotationlib.Format.STRING)
     if compare_sigs(plot_dive_sig, sig):
         # print(f"Addiing {func.__name__}")
         dive_plot_funcs[func.__name__] = func
@@ -155,9 +215,16 @@ def plotdivesingle(func):
     return func
 
 
-def plotmissionsingle(func):
-    """Register a whole mission plotting function"""
-    sig = inspect.signature(func)
+def plotmissionsingle[F: PlotFunc](func: F) -> F:
+    """Registers a whole mission plotting function.
+
+    Args:
+        func: The plotting function; it must match plot_mission_single()'s signature.
+
+    Returns:
+        func.
+    """
+    sig = inspect.signature(func, annotation_format=annotationlib.Format.STRING)
     if compare_sigs(plot_mission_sig, sig):
         # print(f"Addiing {func.__name__}")
         mission_plot_funcs[func.__name__] = func

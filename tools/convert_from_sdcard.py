@@ -29,7 +29,12 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ##
 
-# To support rebuilding a deployment from scratch for a RevE uSD card
+"""Prepares a mission directory rebuilt from a RevE uSD card.
+
+Moves each dive directory's (dv????) raw .a and .x files up into the mission directory as .x files,
+after checking the required files are present. Run in the mission directory.
+"""
+
 import pathlib
 import shutil
 import sys
@@ -40,7 +45,7 @@ if __name__ == "__main__":
             print(f"Missing required file: {required_file}")
             sys.exit(1)
 
-    dives = pathlib.Path(".").glob("dv????")
+    dives = pathlib.Path().glob("dv????")
     report_files_moved = False
     num_files_moved = 0
     for dive in dives:

@@ -22,24 +22,24 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-suna basestation sensor extension
-"""
+"""suna basestation sensor extension."""
 
 import BaseNetCDF
 import Utils2
 from BaseLog import log_error
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1

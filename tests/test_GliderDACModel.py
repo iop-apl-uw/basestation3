@@ -31,12 +31,15 @@
 
 import logging
 import pathlib
+import typing
+from collections.abc import Iterator
 
 import pytest
 import yaml
 
 import Base  # noqa: F401 - normal import order
 import BaseLog
+import BaseOpts
 import GliderDACModel
 
 DOCS = pathlib.Path("docs/gliderdac")
@@ -44,7 +47,7 @@ DOCS_TRIPLE = [DOCS / "seaglider.yml", DOCS / "project.yml", DOCS / "sgXXX.yml"]
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     BaseLog.BaseLogger.reset()
     yield
     BaseLog.BaseLogger.reset()
@@ -336,8 +339,11 @@ def test_load_templates_alerts(tmp_path: pathlib.Path) -> None:
     import GliderDAC
 
     incomplete = _write(tmp_path, "dep.yml", "variables:\n  x_n:\n    attributes: {_FillValue: -999}\n")
-    opts = SimpleNamespace(
-        gliderdac_base_config=DOCS_TRIPLE[0], gliderdac_project_config=DOCS_TRIPLE[1], gliderdac_deployment_config=incomplete
+    opts = typing.cast(
+        "BaseOpts.BaseOptions",
+        SimpleNamespace(
+            gliderdac_base_config=DOCS_TRIPLE[0], gliderdac_project_config=DOCS_TRIPLE[1], gliderdac_deployment_config=incomplete
+        ),
     )
     merged = GliderDAC.load_templates(opts)
     assert merged is not None and "x_n" not in merged["variables"]

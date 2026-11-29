@@ -22,9 +22,7 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-SCICON basestation sensor extension
-"""
+"""SCICON basestation sensor extension."""
 
 import collections
 import contextlib
@@ -32,8 +30,10 @@ import os
 import pathlib
 import re
 import shutil
+import typing
 
 import numpy as np
+import numpy.typing as npt
 from scipy.io import loadmat
 
 import BaseNetCDF
@@ -43,6 +43,9 @@ import Sensors
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
 from CalibConst import getSGCalibrationConstants
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
 
 # Globals
 scicon_prefix = "sc"
@@ -91,18 +94,20 @@ scale_off_type = collections.namedtuple("scale_off_type", ["scale", "offset"])
 
 
 def process_adcp_dat(
-    base_opts,
-    scicon_file,
-    scicon_eng_file,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes other files
-    Input:
-        base_opts - options object
+    base_opts: BaseOpts.BaseOptions,
+    scicon_file: pathlib.Path,
+    scicon_eng_file: str,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Converts a scicon adcp .dat file to a .mat file and an eng file.
 
-        processed_logger_eng_files - list of eng files to add to
-        processed_logger_other_files - list of other processed files to add to
+    Args:
+        base_opts: Options object.
+        scicon_file: The adcp .dat file.
+        scicon_eng_file: The eng file to make.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
@@ -110,11 +115,8 @@ def process_adcp_dat(
     """
     matfile = scicon_eng_file.replace(".eng", ".mat")
     # Run the convertor
-    convertor = os.path.join(
-        os.path.join(base_opts.basestation_directory, "Sensors"),
-        base_opts.sc2mat_convertor,
-    )
-    if not os.path.isfile(convertor):
+    convertor = base_opts.basestation_directory / "Sensors" / base_opts.sc2mat_convertor
+    if not convertor.is_file():
         log_error(
             "Convertor %s does not exit - not processing %s" % (convertor, scicon_file)
         )
@@ -157,27 +159,28 @@ def process_adcp_dat(
 
 # pylint: disable=unused-argument
 def process_camfb_dat(
-    base_opts,
-    scicon_file,
-    scicon_eng_file,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes camfb data files
-    Input:
-        base_opts - options object
+    base_opts: BaseOpts.BaseOptions,
+    scicon_file: pathlib.Path,
+    scicon_eng_file: str,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes camfb data files.
 
-        processed_logger_eng_files - list of eng files to add to
-        processed_logger_other_files - list of other processed files to add to
+    Args:
+        base_opts: Options object.
+        scicon_file: The camfb .dat file.
+        scicon_eng_file: The eng file name the outputs are named after.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
         1 - failure
     """
-
     nemafile = scicon_eng_file.replace(".eng", ".nema")
-    fi = open(scicon_file, "r")
-    fo = open(nemafile, "w")
+    fi = pathlib.Path(scicon_file).open("r")
+    fo = pathlib.Path(nemafile).open("w")
     line_num = 0
     start_time = None
     for ll in fi.readlines():
@@ -218,21 +221,27 @@ def process_camfb_dat(
 
 
 # pylint: disable=unused-argument
-def process_ctx3_dat(base_opts, scicon_file, output_file, processed_logger_other_files):
-    """Processes ctx3 compressed  data file
-    Input:
-        base_opts - options object
+def process_ctx3_dat(
+    base_opts: BaseOpts.BaseOptions,
+    scicon_file: pathlib.Path,
+    output_file: str,
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes a ctx3 compressed data file.
 
-        processed_logger_other_files - list of other processed files to add to
+    Args:
+        base_opts: Options object.
+        scicon_file: The ctx3.dat file.
+        output_file: The decoded file to make.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
         1 - failure
     """
-
     # convertor = os.path.join(os.path.join(base_opts.basestation_directory, "Sensors"), "x3decode_ts")
-    convertor = "/usr/local/bin/x3decode_ts"
-    if not os.path.isfile(convertor):
+    convertor = pathlib.Path("/usr/local/bin/x3decode_ts")
+    if not convertor.is_file():
         log_error(
             "Convertor %s does not exits - not processing %s" % (convertor, scicon_file)
         )
@@ -266,15 +275,17 @@ def process_ctx3_dat(base_opts, scicon_file, output_file, processed_logger_other
     return 0
 
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_logger
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
 
     Returns:
         -1 - error in processing
         0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_loggers - version mismatch?")
         return -1
@@ -705,18 +716,26 @@ def init_logger(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def process_tar_members(
-    base_opts,
-    module_name,
-    fc,
-    scicon_file_list,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes files uploaded in the tarball
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    fc: FileMgr.FileCode,
+    scicon_file_list: list[pathlib.Path],
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes files uploaded in the tarball.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        fc: The file code of the tar file.
+        scicon_file_list: The tar file's members.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
-    0 for success
-    1 for error
+        0 for success
+        1 for error
     """
     ret_val = 0
 
@@ -748,7 +767,7 @@ def process_tar_members(
                 ret_val = 1
             continue
 
-        head, tail = os.path.splitext(scicon_file)
+        head, tail = os.path.splitext(scicon_file)  # noqa: PTH122 - a glider file name (see FileMgr)
         if tail.lower() == ".dat":
             df_meta, _ = extract_file_metadata(scicon_file)
             if df_meta is None or df_meta.instrument is None:
@@ -774,7 +793,7 @@ def process_tar_members(
             )
 
             _, ttail = os.path.split(scicon_file)
-            hhead, _ = os.path.splitext(ttail)
+            hhead, _ = os.path.splitext(ttail)  # noqa: PTH122 - a glider file name (see FileMgr)
             if hhead in ("ad2cp", "adcp"):
                 if process_adcp_dat(
                     base_opts,
@@ -819,19 +838,20 @@ def process_tar_members(
     return ret_val
 
 
-def extract_file_metadata(inp_file_name):
-    """
-    Extracts the meta data from a eng file
-    Returns:
-        Success:
-            Dictionary of meta data
-            list of (variable,data) tuples for netcdf adds of non-standard data found in the header
-        Failure:
-            None,None
+def extract_file_metadata(
+    inp_file_name: str | pathlib.Path,
+) -> tuple[data_file_metadata, list[tuple]] | tuple[None, None]:
+    """Extracts the meta data from a eng file.
 
+    Args:
+        inp_file_name: The file.
+
+    Returns:
+        The meta data and a list of (variable, data) tuples for netcdf adds of
+        non-standard data found in the header; (None, None) on failure.
     """
     try:
-        inp_file = open(inp_file_name, "rb")
+        inp_file = pathlib.Path(inp_file_name).open("rb")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return None, None
@@ -1105,16 +1125,17 @@ def extract_file_metadata(inp_file_name):
     )
 
 
-def extract_file_data(inp_file_name):
-    """
-    Reads the data/eng file and returns columns of data
+def extract_file_data(inp_file_name: str | pathlib.Path) -> list[npt.NDArray] | None:
+    """Reads the data/eng file and returns columns of data.
+
+    Args:
+        inp_file_name: The file.
 
     Returns:
-    None - error
-    List of data vectors - success
+        The data vectors (columns), or None on error.
     """
     try:
-        inp_file = open(inp_file_name, "r")
+        inp_file = pathlib.Path(inp_file_name).open("r")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return None
@@ -1166,17 +1187,30 @@ def extract_file_data(inp_file_name):
     return data
 
 
-def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
-    """
-    Converts a data file to a eng file
-    """
+def ConvertDatToEng(
+    inp_file_name: pathlib.Path,
+    out_file_name: str,
+    df_meta: data_file_metadata,
+    base_opts: BaseOpts.BaseOptions,
+) -> int:
+    """Converts a data file to a eng file.
+
+    Args:
+        inp_file_name: The .dat file.
+        out_file_name: The eng file to make.
+        df_meta: The .dat file's meta data (extract_file_metadata).
+        base_opts: Options object.
+
+    Returns:
+        0 for success, 1 for failure.
+    """  # noqa: DOC501,DOC503 - the bad-line ValueError is caught below
     try:
-        inp_file = open(inp_file_name, "rb")
+        inp_file = pathlib.Path(inp_file_name).open("rb")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return 1
     try:
-        out_file = open(out_file_name, "w")
+        out_file = pathlib.Path(out_file_name).open("w")
     except Exception:
         log_error("Unable to open %s" % out_file_name)
         return 1
@@ -1199,7 +1233,12 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
         log_error("No %%start_time seen in %s - unable to proceed" % inp_file_name)
         return 1
 
-    auxcompass_accelcoeff = auxcompass_abc = auxcompass_pqr = prev_err = aux_cols = None
+    # Empty until sg_calib_constants supplies the auxcompass correction
+    auxcompass_accelcoeff: list = []
+    auxcompass_abc: list = []
+    auxcompass_pqr: list = []
+    prev_err = None
+    aux_cols: list[str] = []
     # Check for aux compass and compass correction data in sg_calib_constants.m file
     auxname = None
     if df_meta.instrument.instr_class == "auxCompass":
@@ -1220,7 +1259,7 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
                 sg_auxcompass_pqr = calib_consts[f"{auxname}_pqr"]
 
                 auxcompass_accelcoeff = []
-                splits = sg_auxcompass_coeffhex.split()
+                splits = typing.cast(str, sg_auxcompass_coeffhex).split()
                 for i in range(len(splits)):
                     tmp = int(splits[i], 16)
                     if tmp > 0x800000:
@@ -1230,16 +1269,16 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
                     )
 
                 auxcompass_abc = []
-                for s in sg_auxcompass_abc.split():
+                for s in typing.cast(str, sg_auxcompass_abc).split():
                     auxcompass_abc.append(np.float32(s))
 
                 auxcompass_pqr = []
-                for s in sg_auxcompass_pqr.split():
+                for s in typing.cast(str, sg_auxcompass_pqr).split():
                     auxcompass_pqr.append(np.float32(s))
 
             except Exception:
                 log_error(f"Problems processing {auxname} calibration values", "exc")
-                auxcompass_accelcoeff = auxcompass_abc = auxcompass_pqr = None
+                auxcompass_accelcoeff, auxcompass_abc, auxcompass_pqr = [], [], []
             else:
                 log_info(
                     f"Found {auxname} values in sg_calib_constants.m - using those to correct auxcompass"
@@ -1309,7 +1348,7 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
             # In cases of garbage data, the line will get thrown out here.  Do a quick check for
             # timeout so the status count is correct
 
-            parts = raw_line.split(b" ")
+            parts = raw_line.split(b" ")  # still bytes, the decode failed
             # Timeout lines of the form:
             # % 32500 T-O {}
             # % 32500 TimeOut {}
@@ -1326,7 +1365,7 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
                 timeout_count += 1
             continue
 
-        out_cols = None
+        out_cols: list = []  # nothing to write for this line
 
         if raw_line[0] == "%":
             # Header line
@@ -1425,7 +1464,7 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
                         + df_meta.scale_off[i].offset
                     )
 
-            if auxcompass_accelcoeff is not None:
+            if auxcompass_accelcoeff and auxcompass_abc and auxcompass_pqr:
                 mag = []
                 accel = []
                 for c in ("x", "y", "z"):
@@ -1464,7 +1503,7 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
             ):
                 out_cols[aux_cols.index("pressureCounts")] += 16777216
 
-        if out_cols is not None:
+        if out_cols:
             # For lookup of non-standard formats
             for ii in range(len(out_cols)):
                 out_file.write(fmts[ii] % out_cols[ii])
@@ -1489,20 +1528,26 @@ def ConvertDatToEng(inp_file_name, out_file_name, df_meta, base_opts):
     return 0
 
 
-def eng_file_reader(eng_files, nc_info_d, calib_consts):
-    """Reads the eng files for scicon instruments
+def eng_file_reader(
+    eng_files: list[dict],
+    nc_info_d: dict,
+    calib_consts: dict,
+) -> tuple[list, dict] | tuple[None, None]:
+    """Reads the eng files for scicon instruments.
 
-    Input:
-        eng_files - list of eng_file that contain one class of file
-        nc_info_d - netcdf dictionary
-        calib_consts - calib conts dictionary
+    Args:
+        eng_files: The eng files of one class (dicts with file_name, cast, ...).
+        nc_info_d: The netCDF dimension info.
+        calib_consts: The calibration constants.
 
     Returns:
         ret_list - list of (variable,data) tuples
         netcdf_dict - dictionary of optional netcdf variable additions
+        (None, None) if there's no data to read
 
+    Raises:
+        KeyError: An ADCP .mat file lacks a single-value column other than coordinateSystem.
     """
-
     log_debug("%s" % eng_files)
 
     df_meta = {}
@@ -1668,20 +1713,18 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
     # print type(data[1][0]), type(data[2][0])
 
     # Create one profile
-    data_vectors = []
-    for _ in range(num_columns):
-        data_vectors.append(None)
+    data_vectors: list[np.ndarray | None] = [None] * num_columns
 
     for c in casts:
+        cast_data = data[c]
+        if cast_data is None:
+            continue
         for i in range(num_columns):
-            # print c, i
-            # print data[c][i]
-            if data[c] is None:
-                continue
-            if data_vectors[i] is None:
-                data_vectors[i] = data[c][i]
+            vector = data_vectors[i]
+            if vector is None:
+                data_vectors[i] = cast_data[i]
             else:
-                data_vectors[i] = np.concatenate((data_vectors[i], data[c][i]))
+                data_vectors[i] = np.concatenate((vector, cast_data[i]))
 
     nc_sensor_mdp_info = None
     for i in range(num_columns):
@@ -1742,20 +1785,26 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
 # a consistent right-handed coordinate system for the accel cal data
 # and then this same data to compute accel components for the
 # pitch-roll transformation below.
-def compassTransform(m, a, accelCoeff, abc, pqr):
-    """
-    Inputs:
-        m - three element magnatometer output
-        a - three element accelerometer output
-        accelCoeff - twelve element acceleration coefficents - 9 scale, followed by three offset
-                     nominally [0.001, 0., 0., 0., 0.001, 0., 0., 0., 0.001, 0., 0., 0.]
-        abc - nine element soft iron correction matrix
-        pqr - three element hard iron correction vector
+def compassTransform(
+    m: list, a: list, accelCoeff: list, abc: list, pqr: list
+) -> tuple[np.float32, np.float32, np.float32]:
+    """Computes heading, pitch and roll from an auxiliary compass's raw outputs.
+
+    Args:
+        m: Three element magnetometer output.
+        a: Three element accelerometer output.
+        accelCoeff: Twelve element acceleration coefficients - 9 scale, followed by three offset,
+            nominally [0.001, 0., 0., 0., 0.001, 0., 0., 0., 0.001, 0., 0., 0.].
+        abc: Nine element soft iron correction matrix.
+        pqr: Three element hard iron correction vector.
+
+    Returns:
+        (heading, pitch, roll) in degrees.
     """
     # Locals
-    A = [np.float32(0.0)] * 3
-    m_pqr = [np.float32(0.0)] * 3
-    p = [np.float32(0.0)] * 3
+    A: list[np.float32 | float] = [np.float32(0.0)] * 3
+    m_pqr: list[np.float32 | float] = [np.float32(0.0)] * 3
+    p: list[np.float32 | float] = [np.float32(0.0)] * 3
     # cp = 0., cr = 0., sr = 0., sp = 0.
     # heading = 0., pitch = 0., roll = 0.
     # magX = 0., magY = 0.

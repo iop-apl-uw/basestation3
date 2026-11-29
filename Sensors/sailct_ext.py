@@ -22,26 +22,34 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-SAILCT basestation sensor extension
+"""SAILCT basestation sensor extension.
 
 Note: this file does not deal with ARS payload files as the previous basestation did.
 """
 
+import pathlib
 import shutil
+import typing
 
 from BaseLog import log_error
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
+    import FileMgr
 
-def init_logger(module_name, init_dict=None):
+
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
     """
-    init_loggers
-
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-    """
-
     if init_dict is None:
         log_error("No datafile supplied for init_loggers - version mismatch?")
         return -1
@@ -52,16 +60,23 @@ def init_logger(module_name, init_dict=None):
 
 
 # pylint: disable=unused-argument
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
-    """
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
 
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
+    """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
         return -1
@@ -87,14 +102,22 @@ def asc2eng(base_opts, module_name, datafile=None):
 
 
 def process_data_files(
-    base_opts,
-    module_name,
-    calib_consts,
-    fc,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes other files
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    calib_consts: dict,
+    fc: FileMgr.FileCode,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes the logger's uploaded data files.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        calib_consts: The calibration constants.
+        fc: The file code of the logger file.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
@@ -116,17 +139,23 @@ def process_data_files(
         return 1
 
 
-def ConvertDatToEng(inp_file_name, out_file_name):
-    """
-    Converts a SailCT data file to a SailCT eng file
+def ConvertDatToEng(inp_file_name: str | pathlib.Path, out_file_name: pathlib.Path) -> int:
+    """Converts a SailCT data file to a SailCT eng file.
+
+    Args:
+        inp_file_name: The SailCT data file.
+        out_file_name: The eng file to make.
+
+    Returns:
+        0 for success, 1 for failure.
     """
     try:
-        inp_file = open(inp_file_name, "r")
+        inp_file = pathlib.Path(inp_file_name).open("r")
     except Exception:
         log_error(f"Unable to open {inp_file_name}")
         return 1
     try:
-        out_file = open(out_file_name, "w")
+        out_file = pathlib.Path(out_file_name).open("w")
     except Exception:
         log_error(f"Unable to open {out_file_name}")
         return 1

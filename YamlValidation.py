@@ -35,14 +35,18 @@ A pydantic error's ``loc`` is a path of keys and indices into the loaded data; t
 module maps that path back to the line in the yaml source so an operator can find it.
 """
 
+import datetime
 import pathlib
 from collections.abc import Callable
-from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
 Path_t = tuple[str | int, ...]
+# What yaml.safe_load gives: scalars (yaml dates and timestamps as datetime), lists and mappings of them
+type YamlValue = (
+    None | bool | int | float | str | datetime.date | datetime.datetime | list[YamlValue] | dict[YamlValue, YamlValue]
+)
 Locator = Callable[[Path_t], int | None]
 
 
@@ -76,7 +80,7 @@ def _line_map(node: yaml.Node | None, path: Path_t = (), lines: dict[Path_t, int
     return lines
 
 
-def load_yaml_with_lines(path: pathlib.Path) -> tuple[object, Locator]:
+def load_yaml_with_lines(path: pathlib.Path) -> tuple[YamlValue, Locator]:
     """Loads a yaml file and returns a way to find the source line of any part of it.
 
     Args:
@@ -87,9 +91,8 @@ def load_yaml_with_lines(path: pathlib.Path) -> tuple[object, Locator]:
         key/index path - e.g. a pydantic error's loc - to the line of its longest
         prefix found in the source, or None.
 
-    Raises:
-        OSError: The file can't be read.
-        yaml.YAMLError: The file isn't valid yaml (see format_yaml_error).
+    A file that can't be read raises OSError, and one that isn't valid yaml yaml.YAMLError (see
+    format_yaml_error).
     """
     text = path.read_text()
     data = yaml.safe_load(text)
@@ -114,9 +117,6 @@ def format_yaml_error(path: pathlib.Path, err: yaml.YAMLError) -> str:
 
     Returns:
         One line naming the file, the line (when yaml reports one) and the problem.
-
-    Raises:
-        None.
     """
     mark = getattr(err, "problem_mark", None)
     where = f"{path}:{mark.line + 1}" if mark is not None else f"{path}"
@@ -144,9 +144,6 @@ def format_validation_errors(
 
     Returns:
         One string per error.
-
-    Raises:
-        None.
     """
     messages = []
     for error in err.errors():
@@ -169,16 +166,12 @@ class LoadedYaml:
     """
 
     def __init__(self, path: pathlib.Path, data: dict, locate: Locator) -> None:
-        """Args:
+        """Holds a loaded file.
+
+        Args:
             path: The file.
             data: Its contents.
             locate: Its line locator.
-
-        Returns:
-            None
-
-        Raises:
-            Nothing.
         """
         self.path = path
         self.data = data
@@ -192,15 +185,12 @@ class LoadedYaml:
 
         Returns:
             "file:line", or "file" if no line is known.
-
-        Raises:
-            Nothing.
         """
         line = self.locate(loc)
         return f"{self.path}:{line}" if line is not None else f"{self.path}"
 
 
-def _without_nulls(value: Any) -> Any:
+def _without_nulls(value: YamlValue) -> YamlValue:
     """A copy of a value with null entries left out (null only means "remove").
 
     Args:
@@ -208,9 +198,6 @@ def _without_nulls(value: Any) -> Any:
 
     Returns:
         The value, with any null mapping entries dropped, at every level.
-
-    Raises:
-        Nothing.
     """
     if isinstance(value, dict):
         return {k: _without_nulls(v) for k, v in value.items() if v is not None}
@@ -229,15 +216,12 @@ def merge_loaded(loaded: list[LoadedYaml]) -> tuple[dict, list[str]]:
     Returns:
         (merged, changes): changes describes each override and removal,
         "file:line: where: overrides file:line (old -> new)".
-
-    Raises:
-        Nothing.
     """
     merged: dict = {}
     origin: dict[tuple, LoadedYaml] = {}
     changes: list[str] = []
 
-    def note_origin(value: Any, path: tuple, src: LoadedYaml) -> None:
+    def note_origin(value: YamlValue, path: tuple, src: LoadedYaml) -> None:
         # Everything under a newly added key comes from src
         origin[path] = src
         if isinstance(value, dict):
@@ -283,9 +267,6 @@ def _represent_list(dumper: yaml.SafeDumper, data: list) -> yaml.Node:
 
     Returns:
         The YAML node.
-
-    Raises:
-        Nothing.
     """
     flow = all(not isinstance(item, (dict, list)) for item in data)
     return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=flow)
@@ -302,8 +283,5 @@ def dump_text(data: dict) -> str:
 
     Returns:
         The YAML text.
-
-    Raises:
-        Nothing.
     """
     return yaml.dump(data, Dumper=_BlockDumper, sort_keys=False, default_flow_style=False, width=float("inf"))

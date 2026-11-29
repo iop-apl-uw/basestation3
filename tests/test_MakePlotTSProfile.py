@@ -68,7 +68,7 @@ test_cases: list[tuple[str, list[str]]] = [
     "filename,expected_files",
     test_cases,
 )
-def test_makeplottsprofile(tmp_path, caplog, filename, expected_files):
+def test_makeplottsprofile(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, filename: str, expected_files: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg256_AMOS_Aug24_TSPlot")
     mission_dir = tmp_path / "mission_dir"
     allowed_msgs = [""]
@@ -87,7 +87,7 @@ def test_makeplottsprofile(tmp_path, caplog, filename, expected_files):
         assert (mission_dir / "plots" / out_file).exists()
 
 
-def test_makeplottsprofile_ncdf_with_wl_variables(tmp_path, caplog):
+def test_makeplottsprofile_ncdf_with_wl_variables(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """plot_ncdf_profile() must plot both the T/S profile and the wl
     profile when an .ncdf contains both sets of variables - regression
     guard for the wl support added alongside BaseNetwork.py's own
@@ -138,7 +138,7 @@ def test_makeplottsprofile_ncdf_with_wl_variables(tmp_path, caplog):
 
 
 @pytest.mark.parametrize("file_name", ["p2560081.npro_ct.dat", "p2560081.npro_wl.dat", "p2560090.ncdf"])
-def test_makeplottsprofile_appends_plot_files(tmp_path, file_name: str) -> None:
+def test_makeplottsprofile_appends_plot_files(tmp_path: pathlib.Path, file_name: str) -> None:
     """The plots go onto processed_other_files as files (each plot's list was appended whole, so
     .mailer/.ftp never matched them)."""
     shutil.copy(pathlib.Path("testdata/sg256_AMOS_Aug24_TSPlot") / file_name, tmp_path)
@@ -156,7 +156,7 @@ def test_makeplottsprofile_appends_plot_files(tmp_path, file_name: str) -> None:
     assert all(isinstance(f, pathlib.Path) and f.parent == tmp_path / "plots" for f in plots)
 
 
-def test_makeplottsprofile_skips_missing_profile_files(tmp_path, caplog):
+def test_makeplottsprofile_skips_missing_profile_files(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A profile name that was never created (production case: a bare
     .npro passed on by Base.py after x3decode_ts r7560, iopbase3 sg262
     dive 102) is skipped with a warning, not a FileNotFoundError traceback."""

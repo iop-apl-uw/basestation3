@@ -27,13 +27,13 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Base.py: Main entry point for Seaglider basestation.
+"""Base.py: Main entry point for Seaglider basestation.
 
 Cleans up and converts raw data files & organizes files associated
 with dive.
 """
 
+import collections.abc
 import cProfile
 import functools
 import os
@@ -51,6 +51,7 @@ import tarfile
 import threading
 import time
 import traceback
+import types
 
 import orjson
 
@@ -99,7 +100,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -134,6 +135,7 @@ processed_logger_other_files: list[pathlib.Path]
 
 # Utility functions
 def set_globals() -> None:
+    """(Re)initializes the module's lists of processed files - between runs in one process (tests)."""
     global \
         logger_eng_readers, \
         processed_logger_payload_files, \
@@ -162,13 +164,21 @@ set_globals()
 
 
 def load_files_to_skip(base_opts: BaseOpts.BaseOptions) -> list[str]:
+    """Reads files_to_skip.txt: the base names not to process, one per line (# comments).
+
+    Args:
+        base_opts: The options (mission_dir).
+
+    Returns:
+        The base names (none if there's no file).
+    """
     skip_file = base_opts.mission_dir / files_to_skip
     skip_file_list = []
     if not skip_file.exists() or not skip_file.is_file():
         return skip_file_list
     try:
         line_num = 0
-        with open(skip_file) as fi:
+        with pathlib.Path(skip_file).open() as fi:
             for ll in fi.readlines():
                 line_num += 1
                 lline = ll.strip()
@@ -197,12 +207,15 @@ def load_files_to_skip(base_opts: BaseOpts.BaseOptions) -> list[str]:
 def read_processed_files(
     glider_dir: pathlib.Path, instrument_id: int
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Reads the processed file cache
+    """Reads the processed file cache.
 
-    Returns: list of processed dive files and a list of processed pdos logfiles
-             None for error opening the file
+    Args:
+        glider_dir: The mission directory holding the cache.
+        instrument_id: The glider's id.
 
-    Raises: IOError for file errors
+    Returns:
+        (processed files, processed pdos logfiles), each name -> time processed; both empty if there is
+        no cache yet.
     """
     processed_dive_file_name = glider_dir / processed_files_cache
 
@@ -265,10 +278,15 @@ def write_processed_dives(
     files_dict: dict[str, float],
     pdos_logfiles_dict: dict[str, float],
 ) -> int:
-    """Writes out the processed dive file
+    """Writes out the processed file cache.
 
-    Returns: 0 for success, non-zero for failure
-    Raises: IOError for fil
+    Args:
+        glider_dir: The mission directory to write the cache in.
+        files_dict: Processed files, name -> time processed.
+        pdos_logfiles_dict: Processed pdos logfiles, name -> time processed.
+
+    Returns:
+        0.
     """
     processed_dive_file_name = glider_dir / processed_files_cache
 
@@ -307,11 +325,15 @@ def write_processed_dives(
     return 0
 
 
-def group_dive_files(dive_files, instrument_id):
-    """Given a sorted list of dive files, break the list up
-    into a dictionary with the key as the base name for the
-    files (no extensions or leading dirs) and the item as a list of
-    file fragments
+def group_dive_files(dive_files: list[str], instrument_id: int) -> dict[str, list[str]]:
+    """Groups a sorted list of a dive's files by base name.
+
+    Args:
+        dive_files: The files, sorted.
+        instrument_id: The glider's id.
+
+    Returns:
+        Base name (no extensions or leading dirs) -> its file fragments.
     """
     file_group = {}
     for i in dive_files:
@@ -324,24 +346,33 @@ def group_dive_files(dive_files, instrument_id):
 
 
 def process_dive_selftest(
-    base_opts,
-    dive_files,
-    dive_num,
-    fragment_size_dict,
-    calib_consts,
-    instrument_id,
-    comm_log,
-    complete_files_dict,
-    files_to_skip,
-    incomplete_files,
-):
-    """Given a list of files belonging to a single dive, process them
+    base_opts: BaseOpts.BaseOptions,
+    dive_files: list[str],
+    dive_num: int,
+    fragment_size_dict: collections.abc.Mapping[str, CommLog.file_expected_actual_nt],
+    calib_consts: dict[str, str | int | float],
+    instrument_id: int,
+    comm_log: CommLog.CommLog,
+    complete_files_dict: dict[str, float],
+    files_to_skip: list[str],
+    incomplete_files: list[str],
+) -> int:
+    """Processes the files belonging to a single dive (or selftest).
+
+    Args:
+        base_opts: The options.
+        dive_files: The dive's raw files.
+        dive_num: The dive.
+        fragment_size_dict: Fragment name -> expected and received sizes (CommLog.get_fragment_size_dict).
+        calib_consts: The mission's calibration constants.
+        instrument_id: The glider's id.
+        comm_log: The parsed comm.log.
+        complete_files_dict: Base name -> when it was last processed (processed_files.cache).
+        files_to_skip: Base names not to process (files_to_skip.txt).
+        incomplete_files: Files found incomplete (appended to).
 
     Returns:
-    -1 for failure to process
-    0 for nothing to do (dive already processed)
-    1 for successful processing
-
+        -1 for failure to process, 0 for nothing to do (dive already processed), 1 for successful processing.
     """
     ret_val = 0
     force_data_processing = False
@@ -440,26 +471,31 @@ def process_dive_selftest(
     return ret_val
 
 
-def select_fragments(file_group, instrument_id):
-    """Given a sorted list of fragments, possibly containing PARTIAL files,
-    return a list which contains only one file for each fragment slot.
-    Note: this depends on the non-PARITAL file being GREATER (to the right)
-    of any PARITAL files, if it exists in the list
+def select_fragments(file_group: list[str], instrument_id: int) -> list[str]:
+    """Picks one file for each fragment slot from a sorted list that may hold PARTIAL files.
+
+    This depends on the non-PARTIAL file being GREATER (to the right) of any PARTIAL files, if it exists in
+    the list. A PARTIAL left in raises a conversion alert with its resend.
+
+    Args:
+        file_group: The fragments, sorted.
+        instrument_id: The glider's id.
+
+    Returns:
+        One fragment per slot.
     """
-    new_file_group = []
-    current_frag = None
+    # The last fragment of each run with the same name (a PARTIAL's resend sorts after it)
+    new_file_group: list[str] = []
     for fragment in file_group:
-        if current_frag is None:
-            current_frag = fragment
-        if FileMgr.get_non_partial_filename(
-            current_frag
-        ) != FileMgr.get_non_partial_filename(fragment):
-            new_file_group.append(current_frag)
-        current_frag = fragment
-    new_file_group.append(current_frag)
+        if new_file_group and FileMgr.get_non_partial_filename(
+            new_file_group[-1]
+        ) == FileMgr.get_non_partial_filename(fragment):
+            new_file_group[-1] = fragment
+        else:
+            new_file_group.append(fragment)
     for fragment in new_file_group:
         if fragment != FileMgr.get_non_partial_filename(fragment):
-            root, _ = os.path.splitext(FileMgr.get_non_partial_filename(fragment))
+            root, _ = os.path.splitext(FileMgr.get_non_partial_filename(fragment))  # noqa: PTH122 - builds a name (a str)
             defrag_file_name = root + "." + file_trans_received
             log_conversion_alert(
                 defrag_file_name,
@@ -470,8 +506,16 @@ def select_fragments(file_group, instrument_id):
     return new_file_group
 
 
-def generate_resend(fragment_name, instrument_id):
-    """Given a fragment name, return the appropriate resend dive message"""
+def generate_resend(fragment_name: str, instrument_id: int) -> str:
+    """The resend_dive command for a fragment (e.g. "resend_dive /d 42 3").
+
+    Args:
+        fragment_name: The fragment.
+        instrument_id: The glider's id.
+
+    Returns:
+        The command, or "" for a file that isn't the glider's.
+    """
     fragment_fc = FileMgr.FileCode(fragment_name, instrument_id)
     ret_val = ""
     if fragment_fc.is_seaglider() or fragment_fc.is_seaglider_selftest():
@@ -496,11 +540,19 @@ def generate_resend(fragment_name, instrument_id):
     return ret_val
 
 
-def check_process_file_group(base, file_group, complete_files_dict, files_to_skip):
-    """Determines if the file group should be processed and reports details on why
+def check_process_file_group(
+    base: str, file_group: list[str], complete_files_dict: dict[str, float], files_to_skip: list[str]
+) -> bool:
+    """Determines if the file group should be processed.
 
-    Returns: True to indicate the group should be processed
-             False to inicated the group should not be processed
+    Args:
+        base: The group's base name.
+        file_group: Its fragments.
+        complete_files_dict: Base name -> when it was last processed.
+        files_to_skip: Base names not to process.
+
+    Returns:
+        Whether to process the group - it isn't skipped, and it's new or a fragment changed since.
     """
     if base in files_to_skip:
         # log_info(f"Skipping {base}")
@@ -511,20 +563,28 @@ def check_process_file_group(base, file_group, complete_files_dict, files_to_ski
 
     for file_name in file_group:
         # Get the file stamp of the fragment and compare against the most recent conversion
-        if os.path.getmtime(file_name) > complete_files_dict[base]:
+        if pathlib.Path(file_name).stat().st_mtime > complete_files_dict[base]:
             return True
 
     return False
 
 
-def cat_fragments(output_file_name, fragment_list):
-    """Helper routine to assemble a list of fragment"""
+def cat_fragments(output_file_name: str | pathlib.Path, fragment_list: list[str]) -> int:
+    """Concatenates fragments into one file.
+
+    Args:
+        output_file_name: The file.
+        fragment_list: The fragments, in order.
+
+    Returns:
+        0 for success, 1 if a fragment couldn't be read (logged).
+    """
     log_debug(f"About to open {output_file_name}")
     ret_val = 0
-    with open(output_file_name, "wb") as output_file:
+    with pathlib.Path(output_file_name).open("wb") as output_file:
         for filename in fragment_list:
             try:
-                with open(filename, "rb") as fi:
+                with pathlib.Path(filename).open("rb") as fi:
                     data = fi.read()
             except PermissionError:
                 log_error(f"Could not open {filename} due to file permissions")
@@ -534,55 +594,61 @@ def cat_fragments(output_file_name, fragment_list):
     return ret_val
 
 
-def test_decompress(inp_file_name, inp_file_list):
-    """Tests which of the two input inputs decompresses better
+def test_decompress(inp_file_name: str, inp_file_list: list[str]) -> bool:
+    """Tests which of the two inputs decompresses better.
 
-    Return:
-        True if inp_file_name is better
-        False if inp_file_list is better
+    Args:
+        inp_file_name: A reassembled file.
+        inp_file_list: The fragments it could also be made from.
+
+    Returns:
+        True if inp_file_name is better, False if inp_file_list is.
     """
-
     tmp_file = inp_file_name + ".temp"
     ret1 = BaseGZip.decompress(inp_file_name, tmp_file)
-    os.unlink(tmp_file)
+    pathlib.Path(tmp_file).unlink()
 
     tmp_in_file = inp_file_list[0] + ".temp_in"
     cat_fragments(tmp_in_file, inp_file_list)
     tmp_out_file = inp_file_list[0] + ".temp_out"
 
     ret2 = BaseGZip.decompress(tmp_in_file, tmp_out_file)
-    os.unlink(tmp_in_file)
-    os.unlink(tmp_out_file)
+    pathlib.Path(tmp_in_file).unlink()
+    pathlib.Path(tmp_out_file).unlink()
     return ret1 <= ret2
 
 
 def process_file_group(
-    base_opts,
-    file_group,
-    fragment_size_dict,
-    calib_consts,
-    instrument_id,
-    comm_log,
-    incomplete_files,
-):
-    """Given a file group - one or more fragments - process the files
+    base_opts: BaseOpts.BaseOptions,
+    file_group: list[str],
+    fragment_size_dict: collections.abc.Mapping[str, CommLog.file_expected_actual_nt],
+    calib_consts: dict[str, str | int | float],
+    instrument_id: int,
+    comm_log: CommLog.CommLog,
+    incomplete_files: list[str],
+) -> int:
+    """Processes a file group - one or more fragments - into the file they make.
 
-    Input:
-        file_group - list of fragments
-        fragment_size_dict - mapping of all fragments and expected sizes
+    Any exception is a critical error, not expected.
+
+    Args:
+        base_opts: The options.
+        file_group: The fragments.
+        fragment_size_dict: Fragment name -> expected and received sizes.
+        calib_consts: The mission's calibration constants.
+        instrument_id: The glider's id.
+        comm_log: The parsed comm.log.
+        incomplete_files: Files found incomplete (appended to).
 
     Returns:
-       0 success
-       1 failure
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
+        0 for success, 1 for failure.
     """
     # pylint: disable=R0914
 
     ret_val = 0
 
     log_debug(f"process_file_group dictionary = {pprint.pformat(file_group)}")
-    root, _ = os.path.splitext(FileMgr.get_non_partial_filename(file_group[0]))
+    root, _ = os.path.splitext(FileMgr.get_non_partial_filename(file_group[0]))  # noqa: PTH122 - builds a name (a str)
     defrag_file_name = root + "." + file_trans_received
 
     log_info(f"Processing {root}")
@@ -654,7 +720,7 @@ def process_file_group(
             fragments_1a.append(fragment)
             continue
 
-        root, ext = os.path.splitext(fragment)
+        root, ext = os.path.splitext(fragment)  # noqa: PTH122 - builds a name (a str)
         fragment_1a = root + ".1a" + ext
         # Ignore any size issues for the last fragment or logger payload files
         if fragment is last_fragment or fc.is_logger_payload():
@@ -770,14 +836,14 @@ def process_file_group(
         if fc.is_tgz():
             # Use our own unzip - more robust
             head, tail = os.path.split(defrag_file_name)
-            b, e = os.path.splitext(tail)
+            b, e = os.path.splitext(tail)  # noqa: PTH122 - builds a name (a str)
             b = f"{b[0:7]}{'t'}{b[8:]}"
-            tar_file_name = os.path.join(head, f"{b}{e}")
+            tar_file_name = str(pathlib.Path(head) / f"{b}{e}")  # a name - kept a str, like defrag_file_name
             r_v = BaseGZip.decompress(defrag_file_name, tar_file_name)
             if r_v > 0:
                 log_error(f"Problem gzip decompressing {defrag_file_name}")
             # If the file
-            if os.path.exists(tar_file_name):
+            if pathlib.Path(tar_file_name).exists():
                 defrag_file_name = tar_file_name
             else:
                 ret_val = r_v
@@ -833,8 +899,7 @@ def process_file_group(
                         else:
                             file_list.append(tarmember_fullpath)
                         try:
-                            os.chmod(
-                                tarmember_fullpath,
+                            pathlib.Path(tarmember_fullpath).chmod(
                                 stat.S_IRUSR
                                 | stat.S_IWUSR
                                 | stat.S_IRGRP
@@ -894,7 +959,7 @@ def process_file_group(
             incomplete_files.append(defrag_file_name)
             ret_val = 1
         else:
-            if os.path.getsize(uc_file_name) == 0:
+            if pathlib.Path(uc_file_name).stat().st_size == 0:
                 log_error(
                     f"File {uc_file_name} is zero sized - skipping further processing"
                 )
@@ -966,7 +1031,7 @@ def process_file_group(
                 else:
                     # Save the asc file out for debugging
                     sg_data_file.dat_to_asc()
-                    with open(fc.mk_base_ascfile_name(), "w") as fo:
+                    with pathlib.Path(fc.mk_base_ascfile_name()).open("w") as fo:
                         sg_data_file.dump(fo)
                     del fo
                     processed_other_files.append(fc.mk_base_ascfile_name())
@@ -989,7 +1054,7 @@ def process_file_group(
                             )
                             ret_val = 1
                         else:
-                            with open(fc.mk_base_engfile_name(), "w") as fo:
+                            with pathlib.Path(fc.mk_base_engfile_name()).open("w") as fo:
                                 sg_data_file.dump(fo)
 
                 # Add this to the list potential dives to be processed for
@@ -1068,15 +1133,25 @@ def process_file_group(
     return ret_val
 
 
-def check_file_fragments(defrag_file_name, fragment_list, fragment_size_dict, instrument_id):
-    """Checks that the file fragments are of a reasonable size
+def check_file_fragments(
+    defrag_file_name: str,
+    fragment_list: list[str],
+    fragment_size_dict: collections.abc.Mapping[str, CommLog.file_expected_actual_nt],
+    instrument_id: int,
+) -> bool:
+    """Checks that the file fragments are of a reasonable size.
 
     Note: this function will issue incorrect diagnostics if the size of fragment is
     differnt then what is noted in the comm.log (that is, N_FILEKB has been changed)
 
+    Args:
+        defrag_file_name: The file the fragments make.
+        fragment_list: The fragments.
+        fragment_size_dict: Fragment name -> expected and received sizes.
+        instrument_id: The glider's id.
+
     Returns:
-       TRUE for success
-       FALSE for a failure and issues a warning
+        True for success, False for a failure (and a warning).
     """
     ret_val = True
 
@@ -1113,11 +1188,11 @@ def check_file_fragments(defrag_file_name, fragment_list, fragment_size_dict, in
 
         fragment_cntr = fragment_cntr + 1
 
-        current_fragment_size = os.stat(fragment).st_size
+        current_fragment_size = pathlib.Path(fragment).stat().st_size
         # preceeding frags must be frag_size (may be padded with \1A chars)
         if fragment_list.index(fragment) != (number_of_fragments - 1):
             expectedsize = fragment_size_dict[
-                FileMgr.get_non_1a_filename(os.path.basename(fragment))
+                FileMgr.get_non_1a_filename(pathlib.Path(fragment).name)
             ].expectedsize
             if current_fragment_size != expectedsize:
                 msg = "Fragment %s file size (%d) not equal to expected size (%d)" % (
@@ -1142,7 +1217,7 @@ def check_file_fragments(defrag_file_name, fragment_list, fragment_size_dict, in
             # is just applies to raw for the last fragment in the chain.  If that isn't the case,
             # the last frag size should be <= frag_size
             expectedsize, receivedsize = fragment_size_dict[
-                FileMgr.get_non_1a_filename(os.path.basename(fragment))
+                FileMgr.get_non_1a_filename(pathlib.Path(fragment).name)
             ]
             if receivedsize >= 0 and expectedsize != receivedsize:
                 msg = "Fragment %s file size (%d) not equal to expected size (%d)" % (
@@ -1178,11 +1253,16 @@ def check_file_fragments(defrag_file_name, fragment_list, fragment_size_dict, in
     return ret_val
 
 
-def process_pdoscmd_log(base_opts, pdos_logfile_name, instrument_id):
-    """Processes a pdos_logfile.  These file names are outside the normal rules of
-    file processing, so are handled in this different routine
+def process_pdoscmd_log(base_opts: BaseOpts.BaseOptions, pdos_logfile_name: str, instrument_id: int) -> int:
+    """Processes a pdos logfile - its names are outside the normal rules of file processing.
 
-    Return 0 for success, non-zero for failure
+    Args:
+        base_opts: The options.
+        pdos_logfile_name: The pdos log.
+        instrument_id: The glider's id.
+
+    Returns:
+        0 for success, non-zero for failure.
     """
     log_info(f"Processing {pdos_logfile_name}")
 
@@ -1191,7 +1271,7 @@ def process_pdoscmd_log(base_opts, pdos_logfile_name, instrument_id):
 
     fc = FileMgr.FileCode(pdos_logfile_name, instrument_id)
     if fc.is_seaglider() or fc.is_seaglider_selftest():
-        root, ext = os.path.splitext(pdos_logfile_name)
+        root, ext = os.path.splitext(pdos_logfile_name)  # noqa: PTH122 - builds a name (a str)
         pdos_logfile_1a_name = root + ".1a" + ext
         if Strip1A.strip1A(pdos_logfile_name, pdos_logfile_1a_name):
             log_error(
@@ -1211,13 +1291,13 @@ def process_pdoscmd_log(base_opts, pdos_logfile_name, instrument_id):
         else:
             shutil.copyfile(pdos_logfile_1a_name, fc.mk_base_pdos_logfile_name())
 
-        _, ext = os.path.splitext(fc.full_filename())
+        ext = pathlib.Path(fc.full_filename()).suffix
         BaseDB.logControlFile(
             base_opts,
             fc.dive_number(),
             int(ext.lstrip(".")),
             "pdoslog",
-            os.path.basename(fc.mk_base_pdos_logfile_name()),
+            pathlib.Path(fc.mk_base_pdos_logfile_name()).name,
         )
         return 0
     else:
@@ -1225,17 +1305,19 @@ def process_pdoscmd_log(base_opts, pdos_logfile_name, instrument_id):
         return 1
 
 
-def expunge_secrets(logfile_name):
-    """Removes the sensitive parameters from a logfile
+def expunge_secrets(logfile_name: str | pathlib.Path) -> int:
+    """Removes the sensitive parameters from a logfile.
 
-    Returns: 0 for success
-             non-zero for failure
+    Args:
+        logfile_name: The log file (rewritten).
+
+    Returns:
+        0 for success, non-zero for failure.
     """
-
     private = ["$PASSWD", "$TEL_NUM", "$TEL_PREFIX", "$ALT_TEL_NUM", "$ALT_TEL_PREFIX"]
 
     try:
-        pub = open(logfile_name, "rb")
+        pub = pathlib.Path(logfile_name).open("rb")
     except OSError:
         log_error(
             f"could not open {logfile_name} for reading - skipping secret expunge"
@@ -1290,14 +1372,14 @@ def expunge_secrets(logfile_name):
     pub.close()
 
     if private_keys_found:
-        base, _ = os.path.splitext(logfile_name)
+        base, _ = os.path.splitext(logfile_name)  # noqa: PTH122 - builds a name (a str)
         try:
-            pvt = open(base + ".pvt", "w")
+            pvt = pathlib.Path(base + ".pvt").open("w")
         except OSError:
             log_error(f"could not open {base}.pvt for writing")
             return 1
         try:
-            pub = open(logfile_name, "w")
+            pub = pathlib.Path(logfile_name).open("w")
         except OSError:
             log_error(f"could not open {logfile_name} for writing")
             return 1
@@ -1308,23 +1390,25 @@ def expunge_secrets(logfile_name):
         pub.close()
         pvt.close()
 
-        os.chmod(base + ".pvt", 0o660)
+        pathlib.Path(base + ".pvt").chmod(0o660)
     else:
         log_info(f"No private keys found in {logfile_name}")
     return 0
 
 
-def expunge_secrets_st(selftest_name):
-    """Removes the sensitive parameters from a revE selftest
+def expunge_secrets_st(selftest_name: str | pathlib.Path) -> int:
+    """Removes the sensitive parameters from a revE selftest.
 
-    Returns: 0 for success
-             non-zero for failure
+    Args:
+        selftest_name: The selftest capture (rewritten).
+
+    Returns:
+        0 for success, non-zero for failure.
     """
-
     private = ("password = ", "telnum = ", "altnum = ")
 
     try:
-        pub = open(selftest_name, "rb")
+        pub = pathlib.Path(selftest_name).open("rb")
     except OSError:
         log_error(
             f"could not open {selftest_name} for reading - skipping secret expunge"
@@ -1334,7 +1418,7 @@ def expunge_secrets_st(selftest_name):
     public_lines = b""
     private_lines = b""
 
-    base, _ = os.path.splitext(selftest_name)
+    base, _ = os.path.splitext(selftest_name)  # noqa: PTH122 - builds a name (a str)
     pvt_name = base + ".pvtst"
 
     private_keys_found = False
@@ -1360,12 +1444,12 @@ def expunge_secrets_st(selftest_name):
 
     if private_keys_found:
         try:
-            pvt = open(pvt_name, "wb")
+            pvt = pathlib.Path(pvt_name).open("wb")
         except OSError:
             log_error(f"could not open {pvt_name} for writing")
             return 1
         try:
-            pub = open(selftest_name, "wb")
+            pub = pathlib.Path(selftest_name).open("wb")
         except OSError:
             log_error(f"could not open {selftest_name} for writing")
             return 1
@@ -1376,7 +1460,7 @@ def expunge_secrets_st(selftest_name):
         pub.close()
         pvt.close()
 
-        os.chmod(pvt_name, 0o660)
+        pathlib.Path(pvt_name).chmod(0o660)
     else:
         log_info(f"No private keys found in {selftest_name}")
     return 0
@@ -1385,7 +1469,16 @@ def expunge_secrets_st(selftest_name):
 def remove_dive_from_dict(
     complete_files_dict: dict[str, float], dive_num: int, instrument_id: int
 ) -> dict[str, float]:
-    """Returns an updated complete_files_dict with all files from a dive_num removed"""
+    """Drops a dive's files from complete_files_dict (self-test files are kept).
+
+    Args:
+        complete_files_dict: File name -> time processed.
+        dive_num: The dive whose files go.
+        instrument_id: The glider's id.
+
+    Returns:
+        A new dict without the dive's files.
+    """
     new_dict: dict[str, float] = {}
     for k, v in complete_files_dict.items():
         fc = FileMgr.FileCode(k, instrument_id)
@@ -1394,8 +1487,13 @@ def remove_dive_from_dict(
     return new_dict
 
 
-def signal_handler_abort_processing(signum, frame):
-    """Handles SIGUSR1 - indicates processing should stop"""
+def signal_handler_abort_processing(signum: int, frame: types.FrameType | None) -> None:
+    """Handles SIGUSR1 - indicates processing should stop.
+
+    Args:
+        signum: The signal.
+        frame: The interrupted frame (unused).
+    """
     # pylint: disable=unused-argument
     if signum == signal.SIGUSR1:
         log_warning("Caught SIGUSR1 - attempting to stop further processing")
@@ -1403,8 +1501,15 @@ def signal_handler_abort_processing(signum, frame):
 
 
 class ProcessProgress:
+    """Times main()'s sections and notifies vis of progress through them."""
+
     # TODO - add in comm.log data - dive_number, call_cycle, calls_made for stats building
-    def __init__(self, base_opts):
+    def __init__(self, base_opts: BaseOpts.BaseOptions) -> None:
+        """Progress for a run.
+
+        Args:
+            base_opts: The options.
+        """
         self.update_base_opts(base_opts)
 
         # Default section times.  Numbers from AWS instance with NFS file system
@@ -1427,16 +1532,22 @@ class ProcessProgress:
             "mission_extensions": {"yellow": 60.0, "red": 120.0},
             "notifications": {"yellow": 8.0, "red": 15.0},
         }
-        self.times = {k: {"start": 0, "stop": 0} for k in self.section_times}
+        self.times = {k: {"start": 0.0, "stop": 0.0} for k in self.section_times}
 
-    def update_base_opts(self, base_opts):
+    def update_base_opts(self, base_opts: BaseOpts.BaseOptions) -> None:
+        """Takes the run's glider, job and mission from the options.
+
+        Args:
+            base_opts: The options.
+        """
         self.glider_id = base_opts.instrument_id
         self.job_id = base_opts.job_id
         self.mission_dir = pathlib.Path(base_opts.mission_dir)
         # TODO - possibly drop
         self.base_opts = base_opts
 
-    def write_stats(self):
+    def write_stats(self) -> None:
+        """Logs each section's run time."""
         # TODO - convert to write to a database - under option (off by default)
         log_info("Base.py::main() stats")
         for k, v in self.times.items():
@@ -1445,8 +1556,14 @@ class ProcessProgress:
     def process_progress(
         self, section: str, action: str, send: bool = True, reason: str | None = None
     ) -> None:
-        """Notifiy vis of progress through main() and calcuate runtime stats"""
+        """Notifies vis of progress through main() and records the section's start/stop times.
 
+        Args:
+            section: The section of main() (a key of section_times).
+            action: What happened - "start" and "stop" are timed.
+            send: Send the progress message (when notify_vis is set).
+            reason: Why, added to the message if given.
+        """
         if section not in self.section_times:
             log_warning(f"Unknown section name {section}")
             return
@@ -1488,16 +1605,15 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     account.  Running this process multiple times is not detremental - no files
     from the glider are destroyed or altered as part of this processing.
 
+    Args:
+        cmdline_args: The command line arguments (default sys.argv[1:]).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-    data_product_file_names = []
+    data_product_file_names: list[pathlib.Path] = []
     failed_profiles = []
     incomplete_files = []
 
@@ -1742,15 +1858,12 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                 "exc",
             )
         else:
-            if command_list_with_ts is None:
-                # Couldn't be read (logged) - nothing to merge
-                command_list_with_ts = []
             new_list_with_ts = CommLog.merge_lists_with_ts(
                 comm_log.raw_lines_with_ts, command_list_with_ts
             )
             comm_log_merged_name = base_opts.mission_dir / "comm_merged.log"
             try:
-                comm_log_merged = open(comm_log_merged_name, "w")
+                comm_log_merged = pathlib.Path(comm_log_merged_name).open("w")
             except OSError as exception:
                 log_error(
                     "Could not open %s (%s) - no merged comm log created"
@@ -1774,7 +1887,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
         # Handle the zipped FLASH file
         flash_file_name = base_opts.mission_dir / "FLASH.gz"
-        if os.path.exists(flash_file_name):
+        if pathlib.Path(flash_file_name).exists():
             (
                 rename_divenum,
                 rename_call_counter,
@@ -1788,7 +1901,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
         # Handle the FLASH file
         flash_file_name = base_opts.mission_dir / "FLASH"
-        if os.path.exists(flash_file_name):
+        if pathlib.Path(flash_file_name).exists():
             (
                 rename_divenum,
                 rename_call_counter,
@@ -1808,8 +1921,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         # Unzip parm file
         # First - strip 1a
         parms_zipped_file_name = base_opts.mission_dir / "parms.gz"
-        if os.path.exists(parms_zipped_file_name):
-            root, ext = os.path.splitext(parms_zipped_file_name)
+        if pathlib.Path(parms_zipped_file_name).exists():
+            root, ext = os.path.splitext(parms_zipped_file_name)  # noqa: PTH122 - builds a name (a str)
             parms_zipped_file_name_1a = root + ".1a" + ext
             if Strip1A.strip1A(parms_zipped_file_name, parms_zipped_file_name_1a):
                 log_error(
@@ -1823,8 +1936,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                         f"Problem decompressing {parms_zipped_file_name} - skipping"
                     )
                 else:
-                    os.remove(parms_zipped_file_name_1a)
-                    os.remove(parms_zipped_file_name)
+                    pathlib.Path(parms_zipped_file_name_1a).unlink()
+                    pathlib.Path(parms_zipped_file_name).unlink()
 
         # Handle the parms files
         parms_file_name = base_opts.mission_dir / "parms"
@@ -1836,7 +1949,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
             # parms_name = "parms.%04dpu.%03d" % (comm_log.last_surfacing().dive_num, comm_log.last_surfacing().calls_made)
             if rename_divenum is not None:
                 parms_name = "parms.%d.%d" % (rename_divenum, rename_call_counter)
-                parms_name = os.path.join(base_opts.mission_dir, parms_name)
+                parms_name = base_opts.mission_dir / parms_name
                 log_info(f"Moving {parms_file_name} to {parms_name}")
                 shutil.move(parms_file_name, parms_name)
 
@@ -1932,11 +2045,11 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         log_debug(f"Checking {i} for processing")
 
         if (
-            os.path.basename(i) not in processed_pdos_logfiles_dict
-            or os.path.getmtime(base_opts.mission_dir / i)
-            > processed_pdos_logfiles_dict[os.path.basename(i)]
+            pathlib.Path(i).name not in processed_pdos_logfiles_dict
+            or pathlib.Path(base_opts.mission_dir / i).stat().st_mtime
+            > processed_pdos_logfiles_dict[pathlib.Path(i).name]
         ) and not process_pdoscmd_log(base_opts, i, instrument_id):
-            new_pdos_logfiles_processed.append(os.path.basename(i))
+            new_pdos_logfiles_processed.append(pathlib.Path(i).name)
 
     # PDos logs notification
     if new_pdos_logfiles_processed:
@@ -2164,8 +2277,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         # Do this without regard to what dives got processed
         for known_file in known_files:
             backup_filename = base_opts.mission_dir / known_file
-            if os.path.exists(backup_filename):
-                if backup_dive_num is not None:
+            if pathlib.Path(backup_filename).exists():
+                if backup_dive_num is not None and backup_call_cycle is not None:
                     backup_target_filename = "%s.%04d.%04d" % (
                         backup_filename,
                         int(backup_dive_num),
@@ -2181,21 +2294,25 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                             base_opts,
                             backup_dive_num,
                             backup_call_cycle,
-                            os.path.basename(backup_filename),
-                            os.path.basename(backup_target_filename),
+                            pathlib.Path(backup_filename).name,
+                            pathlib.Path(backup_target_filename).name,
                         )
                 else:
                     log_error(
                         f"Could not find a dive number in the comm.log - not backing up file {backup_filename}"
                     )
 
-    if backup_dive_num is not None and int(backup_dive_num) >= 1:
+    if (
+        backup_dive_num is not None
+        and backup_call_cycle is not None
+        and int(backup_dive_num) >= 1
+    ):
         cmdfile_name = (
             f"cmdfile.{int(backup_dive_num):04d}.{int(backup_call_cycle):04d}"
         )
 
         fullname = base_opts.mission_dir / cmdfile_name
-        if os.path.exists(fullname):
+        if pathlib.Path(fullname).exists():
             BaseDB.logParameterChanges(base_opts, backup_dive_num, cmdfile_name)
 
     # Known files have been backed up.
@@ -2213,29 +2330,29 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     for ii in range(len(known_files)):
         known_file = base_opts.mission_dir / known_files[ii]
 
-        if os.path.exists(delete_files[ii]):
+        if pathlib.Path(delete_files[ii]).exists():
             # See if the glider (via x!) or some other process has touched .delete_{known_file}
             # where the known_file has any . replaced with _
             # In which case, waste them both if they exist
             # Check for the .delete file first and eliminate it always since it might become stale or out of sync
             # then waste known_file if it happens to exist at this time
             try:
-                os.remove(delete_files[ii])
+                pathlib.Path(delete_files[ii]).unlink()
             except OSError:
                 log_error(f"Unable to remove {delete_files[ii]} -- permissions?")
 
-            if os.path.exists(known_file):
+            if pathlib.Path(known_file).exists():
                 log_info(f"Deleting {known_file}")
                 try:
-                    os.remove(known_file)
+                    pathlib.Path(known_file).unlink()
                 except OSError:
                     log_error(f"Unable to remove {known_file} -- permissions?")
         else:
             if (
                 base_opts.delete_upload_files
-                and not os.path.exists(preserve_files[ii])
+                and not pathlib.Path(preserve_files[ii]).exists()
                 and known_files[ii] != "cmdfile"
-                and os.path.exists(known_file)
+                and pathlib.Path(known_file).exists()
             ):
                 # Remove the uploaded file if it was transferred in the most recent comm session
                 # and the size and date criteria are met
@@ -2249,23 +2366,23 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                     # A session still open (no disconnect yet) isn't a completed upload
                     and session.disconnect_ts is not None
                     and time.mktime(session.disconnect_ts)
-                    > os.stat(known_file).st_mtime
+                    > pathlib.Path(known_file).stat().st_mtime
                 ):
                     if (
                         session.file_stats[known_files[ii]].receivedsize
-                        != os.stat(known_file).st_size
+                        != pathlib.Path(known_file).stat().st_size
                     ):
                         log_info(
                             "File %s appear to be uploaded, but file size does not match (%d:%d) - not deleting"
                             % (
                                 known_file,
                                 session.file_stats[known_files[ii]].receivedsize,
-                                os.stat(known_file).st_size,
+                                pathlib.Path(known_file).stat().st_size,
                             )
                         )
                     else:
                         try:
-                            os.unlink(known_file)
+                            pathlib.Path(known_file).unlink()
                         except Exception:
                             log_error(f"Could not remove uploaded file {known_file}")
                         else:
@@ -2500,7 +2617,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                     return 1
                 if mp_ret_val:
                     failed_mission_profile = True
-                else:
+                elif mission_profile_name is not None:
                     data_product_file_names.append(mission_profile_name)
             except Exception:
                 log_error("Failed to create mission profile", "exc")
@@ -2549,7 +2666,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                 return 1
             if mt_retval == 1:
                 failed_mission_timeseries = True
-            elif mt_retval == 0:
+            elif mt_retval == 0 and mission_timeseries_name is not None:
                 data_product_file_names.append(mission_timeseries_name)
         except Exception:
             log_error("Failed to create mission timeseries", "exc")
@@ -2692,7 +2809,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     alert_message_base_name = "alert_message.html"
     (backup_dive_num, backup_call_cycle) = comm_log.get_last_dive_num_and_call_counter()
-    if backup_dive_num is not None:
+    if backup_dive_num is not None and backup_call_cycle is not None:
         alert_message_file_name = "%s.%04d.%04d" % (
             alert_message_base_name,
             int(backup_dive_num),
@@ -2738,7 +2855,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         if conversion_alerts_d:
             resend_file_name = base_opts.mission_dir / "pdoscmds.bat.resend"
 
-            with open(resend_file_name, "w") as resend_file:
+            with pathlib.Path(resend_file_name).open("w") as resend_file:
                 for _, alert_tuple in conversion_alerts_d.items():
                     for _, resend_cmd in alert_tuple:
                         if resend_cmd:
@@ -2748,7 +2865,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         pagers_convert_msg = ""
 
         try:
-            alert_msg_file = open(alert_msg_file_name, "w")
+            alert_msg_file = pathlib.Path(alert_msg_file_name).open("w")
         except Exception:
             log_error("Could not open alert_msg_file_name", "exc")
             log_info("... skipping")
@@ -2949,11 +3066,11 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
             BaseDB.addValToDB(base_opts, int(backup_dive_num), "alerts", 1)
     else:
         # No alerts - remove the alert file, if it exists
-        if os.path.exists(alert_msg_file_name):
+        if pathlib.Path(alert_msg_file_name).exists():
             if backup_dive_num is not None and int(backup_dive_num) > 0:
                 BaseDB.addValToDB(base_opts, int(backup_dive_num), "alerts", 0)
             try:
-                os.remove(alert_msg_file_name)
+                pathlib.Path(alert_msg_file_name).unlink()
             except Exception:
                 log_error(f"Could not remove alert message file {alert_msg_file_name}")
 
@@ -3074,7 +3191,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
                 if base_opts.divetarballs > 0:
                     try:
-                        with open(tar_name, "rb") as fi:
+                        with pathlib.Path(tar_name).open("rb") as fi:
                             buff = fi.read()
                     except Exception:
                         log_error(
@@ -3093,7 +3210,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                         )
 
                         try:
-                            with open(tar_frag_name, "wb") as fo:
+                            with pathlib.Path(tar_frag_name).open("wb") as fo:
                                 fo.write(
                                     buff[
                                         ii * base_opts.divetarballs : (ii + 1)
@@ -3137,10 +3254,9 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     for p in processed_file_names:
         if p is None:
             continue
-        _, tail = os.path.splitext(p)
-        if tail == ".cap":
+        if pathlib.Path(p).suffix == ".cap":
             try:
-                fi = open(p, "rb")
+                fi = pathlib.Path(p).open("rb")
             except Exception:
                 log_error(f"Unable to open {p} - skipping", "exc")
             else:
@@ -3164,8 +3280,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                 crits = prog.findall(new_cap_text)
                 num_crits = len(crits)
 
-                f = os.path.basename(p)
-                dive = int(os.path.basename(p)[4:8])
+                f = pathlib.Path(p).name
+                dive = int(pathlib.Path(p).name[4:8])
 
                 if num_crits > 0:
                     if critical_msg == "":
@@ -3304,9 +3420,9 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         fc = FileMgr.FileCollector(base_opts.mission_dir, instrument_id)
         try:
             for file in fc.get_intermediate_files():
-                if os.path.isfile(file):
-                    os.remove(file)
-                    log_info("Deleted intermediate file: " + os.path.basename(file))
+                if pathlib.Path(file).is_file():
+                    pathlib.Path(file).unlink()
+                    log_info("Deleted intermediate file: " + pathlib.Path(file).name)
         except Exception:
             log_debug(
                 f"Error ({sys.exc_info()}) when deleting intermediate files: \n{repr(fc.get_intermediate_files())}"
@@ -3320,7 +3436,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     # granular about what is completed
     base_completed_name_fullpath = base_opts.mission_dir / base_completed_name
     try:
-        with open(base_completed_name_fullpath, "w") as file:
+        with pathlib.Path(base_completed_name_fullpath).open("w") as file:
             file.write(
                 "Finished processing "
                 + time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))
@@ -3347,7 +3463,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             prof_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

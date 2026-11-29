@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots gliders course through the water"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots gliders course through the water."""
 
 import contextlib
 import pathlib
@@ -61,7 +58,17 @@ def plot_CTW(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots the glider course through the water"""
+    """Plots the glider course through the water.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     # TODO create roll to right and left vectors
     # TODO add new traces that overlay exiting traces with low alpha circles
     # TODO see grouped_legend.py for how to group things into one trace
@@ -127,8 +134,8 @@ def plot_CTW(
         lons = dive_nc_file.variables["longitude"][:]
 
     # In the event there is no CTD columns, the assumption is the GSM model
-    # was computed against the truck time grid
-    if ctd_time is None:
+    # was computed against the truck time grid (time and depth as a pair)
+    if ctd_time is None or ctd_depth is None:
         ctd_time = sg_time
         ctd_depth = sg_depth
 
@@ -397,7 +404,7 @@ def plot_CTW(
         }
     )
 
-    def roll_heading(deg):
+    def roll_heading(deg: float) -> float:
         if deg >= 360.0:
             deg -= 360.0
         if deg < 0:
@@ -405,7 +412,7 @@ def plot_CTW(
         return deg
 
     # Add heading cone
-    def line_end(deg, disp):
+    def line_end(deg: float, disp: float) -> tuple[float, float]:
         deg = roll_heading(deg)
         return (np.sin(np.radians(deg)) * disp, np.cos(np.radians(deg)) * disp)
 

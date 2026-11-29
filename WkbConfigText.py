@@ -28,33 +28,32 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Generates cut-and-paste proposed CTD sampling-schedule text for the WKB
-schedule plot, always in scicon.sch's `ct = { ... }` format regardless of
+"""Generates cut-and-paste proposed CTD sampling-schedule text for the WKB schedule plot.
+
+The text is always in scicon.sch's `ct = { ... }` format regardless of
 the dive's actual CT mount (see proposed_config_text) - and reports the
 dive's actual CT type/mount for the plot's explanatory note (ct_type_name,
 ct_mount).
 """
 
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
-
 import math
 import typing
 
+import netCDF4
 import numpy as np
 from numpy.typing import NDArray
 
 import MakeDiveProfiles
 
 
-def _sg_ct_type(dive_nc_file) -> int | None:
+def _sg_ct_type(dive_nc_file: netCDF4.Dataset) -> int | None:
     """Reads sg_cal_sg_ct_type, or None if the variable is absent (older files)."""
     if "sg_cal_sg_ct_type" not in dive_nc_file.variables:
         return None
     return int(dive_nc_file.variables["sg_cal_sg_ct_type"].getValue())
 
 
-def ct_type_name(dive_nc_file) -> str:
+def ct_type_name(dive_nc_file: netCDF4.Dataset) -> str:
     """Human-readable CT sensor type, e.g. "unpumped RBR Legato".
 
     Args:
@@ -70,7 +69,7 @@ def ct_type_name(dive_nc_file) -> str:
     return MakeDiveProfiles.sb_ct_type_map.get(ct_type, f"unknown (type {ct_type})")
 
 
-def ct_mount(dive_nc_file) -> typing.Literal["truck", "scicon", "logger"]:
+def ct_mount(dive_nc_file: netCDF4.Dataset) -> typing.Literal["truck", "scicon", "logger"]:
     """Determines the dive's CT sensor mount: "truck", "scicon", or "logger".
 
     GPCTD (sg_cal_sg_ct_type == 2) is always logger-mounted - its own
@@ -128,7 +127,7 @@ def scicon_ct_block(buckets_depths: NDArray[np.floating], sampling_rate: NDArray
     return _ct_block(list(zip((float(d) for d in buckets_depths), (float(r) for r in sampling_rate), strict=True)))
 
 
-def ctd_instrument_name(dive_nc_file) -> str:
+def ctd_instrument_name(dive_nc_file: netCDF4.Dataset) -> str:
     """Determines the science-grid instrument name for the dive's CT sensor.
 
     Matches the exact classification DiveCTD.py uses to pick its ctd_type

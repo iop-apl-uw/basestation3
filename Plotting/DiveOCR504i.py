@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots Satlantic ocr504i"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots Satlantic ocr504i."""
 
 import pathlib
 import typing
@@ -58,8 +55,17 @@ def plot_ocr504i(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots raw output from Satlantic ocr504i"""
+    """Plots raw output from Satlantic ocr504i.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if (
         "ocr504i_time" not in dive_nc_file.variables
         and "eng_ocr504i" not in dive_nc_file.variables
@@ -81,13 +87,14 @@ def plot_ocr504i(
     binned_profile = "profile_data_point" in dive_nc_file.dimensions
     binned_tag = ""
 
-    chans = [None] * 4
     try:
-        for ii in range(4):
-            chans[ii] = dive_nc_file.variables[
+        chans = [
+            dive_nc_file.variables[
                 "%socr504i_chan%d"
                 % ("" if scicon or binned_profile else "eng_", ii + 1)
             ][:]
+            for ii in range(4)
+        ]
         depth = dive_nc_file.variables["depth"][:]
         sg_time = dive_nc_file.variables["time"][:]
         # Interpolate around missing depth observations
@@ -117,8 +124,6 @@ def plot_ocr504i(
     else:
         ocr504i_time = sg_time
 
-    chans_dive = [None] * 4
-    chans_climb = [None] * 4
 
     if binned_profile:
         max_depth_sample_index = None
@@ -132,9 +137,8 @@ def plot_ocr504i(
         time_dive = (ocr504i_time[0, :] - start_time) / 60.0
         time_climb = (ocr504i_time[1, :] - start_time) / 60.0
 
-        for ii in range(4):
-            chans_dive[ii] = chans[ii][0, :]
-            chans_climb[ii] = chans[ii][1, :]
+        chans_dive = [chan[0, :] for chan in chans]
+        chans_climb = [chan[1, :] for chan in chans]
     else:
         # Find the deepest sample
         max_depth_sample_index = np.argmax(depth)
@@ -149,9 +153,8 @@ def plot_ocr504i(
         time_dive = (ocr504i_time[0:max_depth_sample_index] - start_time) / 60.0
         time_climb = (ocr504i_time[max_depth_sample_index:] - start_time) / 60.0
 
-        for ii in range(4):
-            chans_dive[ii] = chans[ii][0:max_depth_sample_index]
-            chans_climb[ii] = chans[ii][max_depth_sample_index:]
+        chans_dive = [chan[0:max_depth_sample_index] for chan in chans]
+        chans_climb = [chan[max_depth_sample_index:] for chan in chans]
 
         # For samples and timeout plots
 

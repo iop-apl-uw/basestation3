@@ -28,11 +28,8 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plot for compass mag calibration"""
+"""Plot for compass mag calibration."""
 # fmt: off
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
 
 import argparse
 import json
@@ -81,7 +78,17 @@ def plot_mag(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plot for compass mag calibration"""
+    """Plot for compass mag calibration.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "eng_mag_x" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
 

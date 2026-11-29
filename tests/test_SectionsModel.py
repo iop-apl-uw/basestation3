@@ -30,8 +30,9 @@
 import logging
 import pathlib
 import re
+from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 import pytest
 import testutils
@@ -40,6 +41,7 @@ from pydantic import ConfigDict, Field, StrictInt, create_model
 
 import Base  # noqa: F401 - normal import order
 import BaseLog
+import BaseOpts
 import SectionsModel
 
 SAMPLE = pathlib.Path("sg000/sections.yml")
@@ -57,7 +59,7 @@ sections:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     BaseLog.BaseLogger.reset()
     yield
     BaseLog.BaseLogger.reset()
@@ -164,9 +166,8 @@ def test_no_defaults_and_get_value(tmp_path: pathlib.Path) -> None:
 def test_adding_a_key_is_one_line(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """A new ENTRY_KEYS line is accepted at every level and in an extension's entries."""
     keys = {**SectionsModel.ENTRY_KEYS, "opacity": (Annotated[StrictInt, Field(ge=0, le=100)], "trace opacity")}
-    model = create_model(
-        "SectionValues", __config__=ConfigDict(extra="forbid"), **{k: (t | None, None) for k, (t, _) in keys.items()}
-    )
+    fields: dict[str, Any] = {k: (t | None, None) for k, (t, _) in keys.items()}
+    model = create_model("SectionValues", __config__=ConfigDict(extra="forbid"), **fields)
     monkeypatch.setattr(SectionsModel, "SectionValues", model)
     path = _write(
         tmp_path,
@@ -204,7 +205,8 @@ def test_mission_profiles_unusable_file_alert(tmp_path: pathlib.Path) -> None:
     from Plotting import MissionProfiles
 
     _write(tmp_path, "variables:\n  t: {}\n")
-    assert MissionProfiles.mission_profiles(SimpleNamespace(mission_dir=tmp_path), []) == ([], [])
+    opts = cast("BaseOpts.BaseOptions", SimpleNamespace(mission_dir=tmp_path))
+    assert MissionProfiles.mission_profiles(opts, "") == ([], [])
     (alert,) = BaseLog.log_alerts()["SECTIONS_CONFIG"]
     assert "no sections - nothing to plot - not plotting" in alert
 

@@ -28,13 +28,17 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for creating and managing the QC vectors"""
+"""Routines for creating and managing the QC vectors."""
 
 import collections
+import pathlib
 import pickle
 import re
+import typing
 
+import netCDF4
 import numpy as np
+import numpy.typing as npt
 from scipy.interpolate import interp1d
 
 import Utils
@@ -106,13 +110,28 @@ if nc_qc_type != "Q":  # encoding QC values as integers?
     # array of (integer) values
 
 
-def initialize_qc(length, qc_tag=QC_GOOD):
-    """Create a QC vector of the given length"""
+def initialize_qc(length: int, qc_tag: int | np.integer = QC_GOOD) -> npt.NDArray:
+    """Creates a QC vector of the given length.
+
+    Args:
+        length: Its length.
+        qc_tag: The value everywhere.
+
+    Returns:
+        The vector.
+    """
     return qc_tag * np.ones(length)
 
 
-def trump_qc(qc):
-    """Determine what qc existing values would trump (and hence not change) qc"""
+def trump_qc(qc: int) -> list[int]:
+    """The existing QC values that would trump (and hence not be changed by) qc.
+
+    Args:
+        qc: The QC value being asserted.
+
+    Returns:
+        The values that win over it, plus qc itself.
+    """
     # Implement QC preference rules
     # If an existing qc value is already set to a trump value, don't override it
     trump_qc_v = []  # no trump
@@ -130,33 +149,31 @@ def trump_qc(qc):
     return trump_qc_v
 
 
-def update_qc(qc, previous_qc=QC_NO_CHANGE):
-    """Update a scalar QC value, respecting preference order."""
+def update_qc(qc: int, previous_qc: int = QC_NO_CHANGE) -> int:
+    """Updates a scalar QC value, respecting the preference order.
+
+    Args:
+        qc: The new value.
+        previous_qc: The current value.
+
+    Returns:
+        previous_qc if it trumps qc, else qc.
+    """
     return previous_qc if previous_qc in trump_qc(qc) else qc
 
 
-def assert_qc(qc, qc_v, indices_v, reason, log_changes=True):
-    """Assert qc into the associated qc vector at given indices
-    Inputs:
-    qc         - the qc value
-    qc_v       - the qc array
-    indices_v - where to update
-    reason     - why the change is made
-    log_changes - if False, skip the log_debug/log_info "Changed (n/m) ..."
-        report (still updates qc_v/qc_log as normal) - for callers whose
-        indices_v can be very large (e.g. a whole timeseries interpolated
-        onto a different sample time), where the per-index listing is
-        unreadable console noise rather than useful audit trail. Defaults
-        to True (existing behavior, unchanged for every other caller).
+def assert_qc(qc: int, qc_v: npt.NDArray, indices_v: list[int] | npt.NDArray, reason: str, log_changes: bool = True) -> None:
+    """Asserts qc into a QC vector at the given indices (where it isn't trumped).
 
-    Returns:
-    None
-
-    Side effects:
-    qc_v possibly updated at indices_v
-
-    Raises:
-    None
+    Args:
+        qc: The QC value.
+        qc_v: The QC vector (updated).
+        indices_v: Where to update.
+        reason: Why the change is made.
+        log_changes: If False, skip the log_debug/log_info "Changed (n/m) ..." report (qc_v and the QC log are
+            still updated) - for callers whose indices_v can be very large (e.g. a whole timeseries
+            interpolated onto a different sample time), where the per-index listing is console noise rather
+            than a useful audit trail.
     """
     if qc == QC_NO_CHANGE:
         return  # nothing to do...
@@ -195,8 +212,13 @@ def assert_qc(qc, qc_v, indices_v, reason, log_changes=True):
             # log_info("Changed %d of %d points to %s because %s" % (len(changed_i_v),len(qc_v),qc_name_d[qc],reason),loc='parent')
 
 
-def report_qc(tag, qc_v):  # pylint: disable=unused-argument
-    """Debugging report on the state of a QC variable"""
+def report_qc(tag: str, qc_v: npt.NDArray) -> None:  # pylint: disable=unused-argument
+    """Debugging report on the state of a QC variable (disabled).
+
+    Args:
+        tag: The variable's name.
+        qc_v: Its QC vector.
+    """
     return  # disable
 
     # DEBUGGING
@@ -231,22 +253,14 @@ def report_qc(tag, qc_v):  # pylint: disable=unused-argument
 # For this reason, use inherit_qc after all the calculations are settled down
 # based on the imperative phases.
 # If you don't, then you will be double interpolating in salinity!!
-def inherit_qc(from_qc_v, to_qc_v, from_data_type, to_data_type):
-    """Inherit QC flags from one qc vector to another, handling qc level priority
-    Inputs:
-    from_qc_v - initial QC vector
-    to_qc_v   - inheriting QC vector
-    from_data_type - type of initial QC data
-    to_data_type - type of inheriting QC data
+def inherit_qc(from_qc_v: npt.NDArray, to_qc_v: npt.NDArray, from_data_type: str, to_data_type: str) -> None:
+    """Inherits QC flags from one QC vector to another, respecting the QC level priority.
 
-    Returns:
-    None
-
-    Side effects:
-    tp_qc_v possibly updated
-
-    Raises:
-    None
+    Args:
+        from_qc_v: The initial QC vector.
+        to_qc_v: The inheriting QC vector (updated).
+        from_data_type: The initial data's type (for the reason logged).
+        to_data_type: The inheriting data's type.
     """
     num_points = len(from_qc_v)
     reason = f"changed {from_data_type} implies changed {to_data_type}"
@@ -258,30 +272,33 @@ def inherit_qc(from_qc_v, to_qc_v, from_data_type, to_data_type):
         assert_qc(qc_tag, to_qc_v, qc_i_v, reason)
 
 
-def manual_qc(directives, fn, assertion, qc, qc_v, data_type):
-    """Determine if there are any manual updates to the qc vector
-    Inputs:
-    directives - the dive directives
-    fn         - the directive function to evaluate
-    assertion  - the attribute to record results on directives
-    qc         - the qc value to test and set
-    qc_v       - the qc array
-    data_type  - the type of measurement data being checked
+def manual_qc(
+    directives: ProfileDirectives, fn: str, assertion: str, qc: int, qc_v: npt.NDArray, data_type: str
+) -> list[int] | npt.NDArray:
+    """Applies any manual (directive) updates to a QC vector.
+
+    Args:
+        directives: The dive's directives.
+        fn: The directive function to evaluate.
+        assertion: The attribute to record the results on directives.
+        qc: The QC value to test and set.
+        qc_v: The QC vector (updated).
+        data_type: The kind of measurement data being checked.
 
     Returns:
-    indices_i_v - final locations where qv_v is qc
-
-    Side effects:
-    qc_v possibly updated
+        The final locations where qc_v is qc.
 
     Raises:
-    None
+        TypeError: fn is a predicate (skip_profile, reviewed, ...), not a directive that selects points.
     """
     o_indices_i_v = [i for i in range(len(qc_v)) if qc_v[i] == qc]
     setattr(directives, assertion, o_indices_i_v)  # set the new
     indices_i_v = directives.eval_function(
         fn
     )  # see if the scientist had any input on this matter
+    if isinstance(indices_i_v, bool):
+        # A predicate (skip_profile, reviewed, ...) selects no points - a caller's mistake
+        raise TypeError(f"manual_qc: {fn} is a predicate, not a directive that selects points")
     # make (and report) changes
     changed_i_v = Utils.setdiff(o_indices_i_v, indices_i_v)
     if changed_i_v:
@@ -294,15 +311,16 @@ def manual_qc(directives, fn, assertion, qc, qc_v, data_type):
     return indices_i_v
 
 
-def find_qc(qc_v, qc_values, mask=False):
-    """Find the location (or provide a mask) of entries in qc_v with the given qc values
-    Inputs:
-    qc_v       - the qc array
-    qc_values  - the qc values you are interested in
-    mask       - whether you want a mask (True) or a set of indicies (False)
+def find_qc(qc_v: npt.NDArray, qc_values: list[int], mask: bool = False) -> list:
+    """Finds the entries of a QC vector with any of the given values.
+
+    Args:
+        qc_v: The QC vector.
+        qc_values: The QC values of interest.
+        mask: Return a mask (True) rather than indices (False).
 
     Returns:
-    indices_v  - location (or mask) of those qc values
+        Their locations (or mask).
     """
     # indices = (map if mask else filter )(lambda i: qc_v[i] in qc_values, list(range(len(qc_v))))
     if mask:
@@ -314,36 +332,42 @@ def find_qc(qc_v, qc_values, mask=False):
     return indices_v
 
 
-def bad_qc(qc_v, mask=False):
-    """By default return location (or mask) of all "bad" qc values
-    Inputs:
-    qc_v       - the qc array
+def bad_qc(qc_v: npt.NDArray, mask: bool = False) -> list:
+    """The locations (or mask) of all "bad" QC values.
+
+    Args:
+        qc_v: The QC vector.
+        mask: Return a mask rather than indices.
 
     Returns:
-    indices_v  - location of "bad" values
+        Where the "bad" values are.
     """
     return find_qc(qc_v, bad_qc_values, mask=mask)
 
 
-def good_qc(qc_v, mask=False):
-    """By default return location (or mask) of all "good" qc values
-    Inputs:
-    qc_v       - the qc array
+def good_qc(qc_v: npt.NDArray, mask: bool = False) -> list:
+    """The locations (or mask) of all "good" QC values.
+
+    Args:
+        qc_v: The QC vector.
+        mask: Return a mask rather than indices.
 
     Returns:
-    indices_v  - location of "good" values
+        Where the "good" values are.
     """
     return find_qc(qc_v, good_qc_values, mask=mask)
 
 
-def qc_checks_indices(qc_v, ctd_depth_m_v):
-    """Compute indices of good points for qc_checks() below
-    Inputs:
-    qc_v - array of QC tags corresonding to some data vector to check
-    ctd_depth_m_v - the corresponding depths of those data points
+def qc_checks_indices(qc_v: npt.NDArray, ctd_depth_m_v: npt.NDArray) -> tuple:
+    """Computes the indices of good points for qc_checks() below.
 
-    Outputs:
-    Various index arrays...
+    Args:
+        qc_v: The QC tags of a data vector to check.
+        ctd_depth_m_v: The corresponding depths.
+
+    Returns:
+        (ia_v, im_v, ic_v, ip_v, the number of good points, the depth differences) - the index arrays
+        qc_checks uses.
     """
     # Restrict tests to apparently good points
     bad_i_v = bad_qc(qc_v)
@@ -364,16 +388,18 @@ def qc_checks_indices(qc_v, ctd_depth_m_v):
     return (ia_v, im_v, ic_v, ip_v, len(ic_v), diff_depth_m_v)
 
 
-def qc_noise(data_v, window_size=15, std_band=3):
-    """Handle scicon CT noise (electronic) at high sample speeds
-    By detrending the signal and removing points that are unlikely to be valid
-    Inputs:
-    data_v -- a data array
-    window_size -- number of points to use during detrending; 0 disables
-    std_band -- number of standard deviations permitted before rejecting point
+def qc_noise(data_v: npt.NDArray, window_size: int = 15, std_band: float = 3) -> list[int] | npt.NDArray:
+    """Finds scicon CT (electronic) noise at high sample speeds.
+
+    By detrending the signal and flagging points that are unlikely to be valid.
+
+    Args:
+        data_v: The data.
+        window_size: Number of points to use during detrending; 0 disables.
+        std_band: Standard deviations permitted before rejecting a point.
 
     Returns:
-    bad_i_v -- location of noise points
+        The noise points' locations.
     """
     if window_size == 0:
         return []  # disabled, nothing bad
@@ -397,47 +423,43 @@ def qc_noise(data_v, window_size=15, std_band=3):
 # NOTE: in python, the _qc vectors are updated by side-effect so return values are not strictly needed
 # CONSIDER making high-frequency noise filter available via a QC declaration? QC_temp_noise, QC_cond_noise, etc. Default is 0, no.
 def qc_checks(
-    temp_v,
-    temp_qc_v,
-    cond_v,
-    cond_qc_v,
-    salin_v,
-    salin_qc_v,
-    ctd_depth_m_v,
-    calib_consts,
-    qc_bound_action,
-    qc_spike_action,
-    tag="",
-    perform_scicon_noise_filter=False,
-):
-    """Performs standard (ARGO) quality control checks on temp_v, cond_v, and salinity
-    Inputs:
-    temp_v     - array of temperatures (or [])
-    temp_qc_v  - array of initial temperature QC tags (or [])
-    cond_v     - array of conductivities (or [])
-    cond_qc_v  - array of initial conductivities QC tags (or [])
-    salin_v    - array of salinities (or [])
-    salin_qc_v - array of initial salinity QC tags (or [])
-    ctd_depth_m_v - depth of CT sensor [m]
-    calib_consts - calibration constants, including QC bounds below
-    qc_bound_action - what QC flag to use on bound violations
-    qc_spike_action - what QC flag to use on spike detections
-    tag - a distinguishing tag, with trailing space if provided
-    perform_scicon_noise_filter -- whether to apply SCICON noise filter to C and T data
-    Returns:
-    temp_qc_v  - array of modified temperature QC tags (or [])
-    cond_qc_v  - array of modified conductivities QC tags (or [])
-    salin_qc_v - array of modified salinity QC tags (or [])
+    temp_v: npt.NDArray | list,
+    temp_qc_v: npt.NDArray | list,
+    cond_v: npt.NDArray | list,
+    cond_qc_v: npt.NDArray | list,
+    salin_v: npt.NDArray | list,
+    salin_qc_v: npt.NDArray | list,
+    ctd_depth_m_v: npt.NDArray,
+    calib_consts: dict[str, str | int | float],
+    qc_bound_action: int,
+    qc_spike_action: int,
+    tag: str = "",
+    perform_scicon_noise_filter: bool = False,
+) -> tuple:
+    """Performs standard (ARGO) quality control checks on temperature, conductivity and salinity.
 
-    Raises:
-    None
+    Args:
+        temp_v: Temperatures (or []).
+        temp_qc_v: Their initial QC tags (or []).
+        cond_v: Conductivities (or []).
+        cond_qc_v: Their initial QC tags (or []).
+        salin_v: Salinities (or []).
+        salin_qc_v: Their initial QC tags (or []).
+        ctd_depth_m_v: Depth of the CT sensor [m].
+        calib_consts: The calibration constants, including the QC bounds.
+        qc_bound_action: The QC flag for bound violations.
+        qc_spike_action: The QC flag for spike detections.
+        tag: A distinguishing tag, with a trailing space if given.
+        perform_scicon_noise_filter: Whether to apply the SCICON noise filter to C and T.
+
+    Returns:
+        (temp_qc_v, cond_qc_v, salin_qc_v): the modified QC tags (or []).
     """
     perform_cond_bounds_check = False  # was True
+    noise_window = 0  # samples; 0 is no noise filter
     if perform_scicon_noise_filter:
-        try:
-            perform_scicon_noise_filter = calib_consts["QC_high_freq_noise"]
-        except KeyError:
-            perform_scicon_noise_filter = 15  # should never get here; this is the default in MDP:sg_config_constants()
+        # 15 should never be needed; it's the default in MDP:sg_config_constants()
+        noise_window = int(calib_consts.get("QC_high_freq_noise", 15))
     # Spread parameters that control the basic QC tests
     QC_temp_min = calib_consts["QC_temp_min"]
     QC_temp_max = calib_consts["QC_temp_max"]
@@ -462,6 +484,11 @@ def qc_checks(
     num_points = len(ctd_depth_m_v)
     if num_points <= 3:
         return (temp_qc_v, cond_qc_v, salin_qc_v)  # no checks, no change
+
+    # [] (no data) becomes an empty array; an array passes through as itself, so its QC tags are updated in place
+    temp_v, temp_qc_v = np.asarray(temp_v), np.asarray(temp_qc_v)
+    cond_v, cond_qc_v = np.asarray(cond_v), np.asarray(cond_qc_v)
+    salin_v, salin_qc_v = np.asarray(salin_v), np.asarray(salin_qc_v)
 
     # Determine which checks we should perform -- who supplied data of any sort?
     do_temp_checks = len(temp_v) == num_points
@@ -522,8 +549,8 @@ def qc_checks(
                     qc_spike_action, temp_qc_v, badts_i_v, f"{tag}temperature spikes"
                 )
 
-            if perform_scicon_noise_filter:
-                bad_i_v = qc_noise(temp_v[ia_v], perform_scicon_noise_filter)
+            if noise_window:
+                bad_i_v = qc_noise(temp_v[ia_v], noise_window)
                 bad_i_v = ia_v[bad_i_v]
                 assert_qc(
                     qc_spike_action,
@@ -604,8 +631,8 @@ def qc_checks(
                     qc_spike_action, cond_qc_v, badcs_i_v, f"{tag}conductivity spikes"
                 )
 
-            if perform_scicon_noise_filter:
-                bad_i_v = qc_noise(cond_v[ia_v], perform_scicon_noise_filter)
+            if noise_window:
+                bad_i_v = qc_noise(cond_v[ia_v], noise_window)
                 bad_i_v = ia_v[bad_i_v]
                 assert_qc(
                     qc_spike_action,
@@ -617,16 +644,16 @@ def qc_checks(
     return (temp_qc_v, cond_qc_v, salin_qc_v)
 
 
-def ensure_increasing_time(time_v, time_name, sg_epoch_start_time_s):
-    """Ensure the time vector (elapsed or epoch) is increasing by interpolation if needed
-    Inputs:
-    time_v -- the time vector, in epoch time
-    time_name -- a description of the time vector
-    sg_epoch_start_time_s -- when the glider started taking data
+def ensure_increasing_time(time_v: npt.NDArray, time_name: str, sg_epoch_start_time_s: float) -> tuple[npt.NDArray, list[int]]:
+    """Makes a time vector (elapsed or epoch) increasing, interpolating where it isn't.
+
+    Args:
+        time_v: The time vector, in epoch time.
+        time_name: A description of it.
+        sg_epoch_start_time_s: When the glider started taking data.
 
     Returns:
-    corrected_time_v -- the possibly corrected time vector
-    bad_time_i_v -- the points where time stood still or went backwards
+        (corrected_time_v, bad_time_i_v): the possibly corrected times, and where time stood still or went back.
     """
     corrected_time_v = time_v
     diff_time_v = np.diff(time_v)
@@ -668,27 +695,29 @@ def ensure_increasing_time(time_v, time_name, sg_epoch_start_time_s):
 
 
 def interpolate_data_qc(
-    y_v, x_v, interp_points_i_v, interp_type, directives, qc_v, qc_tag
-):
-    """Returns possibly linearly interpolated y_v wrt x_v at regions defined by interp_points_i_v
-    Anchors are given by interp_anchors_i_v, if any
-    qc_v vector possibly updated if interpolation is not possible
+    y_v: npt.NDArray,
+    x_v: npt.NDArray,
+    interp_points_i_v: list[int] | npt.NDArray,
+    interp_type: str,
+    directives: ProfileDirectives,
+    qc_v: npt.NDArray,
+    qc_tag: int,
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """Linearly interpolates y_v (with respect to x_v) at the given points, where possible.
 
-    Inputs:
-    y_v - initial y float values
-    x_v - initial x float values
-    interp_points_i_v  - locations to interpolate
-    interp_type   - string indicating type of data
-    directives - the dive directives
-    qc_v     - qc values for y_v
-    qc_tag - qc tag to use if we fail to interpolate
+    qc_v is updated (with qc_tag) where interpolation isn't possible.
+
+    Args:
+        y_v: The y values.
+        x_v: The x values.
+        interp_points_i_v: The points to interpolate.
+        interp_type: The kind of data.
+        directives: The dive's directives.
+        qc_v: y_v's QC (updated).
+        qc_tag: The QC tag where interpolation fails.
 
     Returns:
-    y_interp_v - possibly interpolated y_v
-    qc_v       - possibly modified qc_v values for y_v (also by side effect)
-
-    Raises:
-    None
+        (y_interp_v, qc_v): the possibly interpolated y_v, and its QC.
     """
     y_interp_v = np.array(y_v)  # initialize with a copy
     if len(interp_points_i_v):  # or len(interp_points_i_v)
@@ -740,69 +769,75 @@ def interpolate_data_qc(
     return (y_interp_v, qc_v)
 
 
-def encode_to_str(x):
-    """Encodes a QC vector as a string"""
+def encode_to_str(x: npt.NDArray) -> str:
+    """Encodes a QC vector as a string (one character per value).
+
+    Args:
+        x: The QC vector.
+
+    Returns:
+        The string.
+    """
     ret_val = ""
     for v in x:
         ret_val += chr(int(v) + nc_qc_character_base)
     return ret_val
 
 
-def encode_qc(qc_v):
-    """Ensure qc vector is encoded for writing to netCDF based on nc_qc_type"""
-    type_qc = type(qc_v)
-    if type_qc in np.ScalarType:
-        scalar = True
+def encode_qc(qc_v: npt.NDArray | str | int | float) -> npt.NDArray | str | int | float:
+    """Encodes a QC vector (or value) for writing to netCDF, per nc_qc_type.
+
+    Args:
+        qc_v: The QC vector or value.
+
+    Returns:
+        It encoded - a string for "Q", numbers for "i".
+    """
+    # An array here can also be a netCDF variable
+    if isinstance(qc_v, (str, int, float, np.generic)):
+        type_qc = type(qc_v)
     else:
-        scalar = False
-        type_qc = type(qc_v[0].item())  # get equivalent python scalar type
+        type_qc = type(qc_v[0].item())  # the equivalent python scalar type
     if nc_qc_type == "Q":
+        # A str is already encoded
         if type_qc is float or type_qc is int:
-            if scalar:
+            if isinstance(qc_v, (str, int, float, np.generic)):
                 qc_v = chr(int(qc_v) + nc_qc_character_base)
-            else:  # array
-                # For Python3, tostring is not an string, but an array of bytes that is the underlying
-                # in-memory representation
-                # qc_v = array([chr(int(v) + nc_qc_character_base) for v in qc_v]).tostring()
+            else:
                 qc_v = encode_to_str(qc_v)
-        elif type_qc is str:
-            pass
-    else:  # must be 'i'
-        if type_qc is float or type_qc is int:
-            pass  # netcdf will coerce
-        elif type_qc is str:
-            qc_v = decode_qc(qc_v)
+    elif type_qc is str:  # must be 'i'; numbers are left for netcdf to coerce
+        qc_v = decode_qc(qc_v)
     return qc_v
 
 
-def decode_qc(qc_v):
-    """Ensure qc vector is a vector of floats"""
-    type_qc = type(qc_v)
-    if type_qc in np.ScalarType:
-        scalar = True
-    else:
-        scalar = False
-        type_qc = type(qc_v[0].item())  # get equivalent python scalar type
-    if nc_qc_type == "Q":
-        if type_qc is float or type_qc is int:
-            return qc_v
-        elif type_qc is str:
-            pass  # decode below
-    else:  # must be 'i'
-        if type_qc is float or type_qc is int:
-            return qc_v  # netcdf will coerce
-        elif type_qc is str:
-            pass  # must be from a previous setting of encode? decode below
-    # if we get here, type_qv is str
-    if scalar:
-        qc_v = float(ord(qc_v[0])) - nc_qc_character_base
-    else:  # array
-        qc_v = np.array(list(map(ord, qc_v)), np.float64) - nc_qc_character_base
-    return qc_v
+@typing.overload
+def decode_qc(qc_v: npt.NDArray | netCDF4.Variable) -> npt.NDArray: ...
+@typing.overload
+def decode_qc(qc_v: str | int | float) -> int | float: ...
+def decode_qc(qc_v: npt.NDArray | netCDF4.Variable | str | int | float) -> npt.NDArray | int | float:
+    """Decodes a QC vector (or value) to numbers.
+
+    Args:
+        qc_v: The QC vector or value, encoded or not.
+
+    Returns:
+        It as numbers.
+    """
+    # Numbers are returned as they are; anything else is characters (from encode_qc, or a netCDF char
+    # variable) to decode, whatever nc_qc_type is. An array here can also be a netCDF variable.
+    if isinstance(qc_v, (int, float)):
+        return qc_v
+    if isinstance(qc_v, np.number):
+        return float(qc_v)
+    if isinstance(qc_v, str):
+        return float(ord(qc_v[0])) - nc_qc_character_base
+    if type(qc_v[0].item()) in (float, int):
+        return qc_v if isinstance(qc_v, np.ndarray) else qc_v[:]  # a netCDF variable's values
+    return np.array(list(map(ord, qc_v)), np.float64) - nc_qc_character_base
 
 
 class ProfileDirectives:
-    """Processing of profile directives"""
+    """Processing of profile directives."""
 
     comment = re.compile(r"%.*")  # % and anything after it, to a newline
     no_prefix = "no_"
@@ -850,22 +885,54 @@ class ProfileDirectives:
         "glider_data_points",
     )
 
-    def __init__(self, mission_dir, dive_num, filename=None):
+    def __init__(
+        self, mission_dir: pathlib.Path, dive_num: int | typing.Literal["*"], filename: str | pathlib.Path | None = None
+    ) -> None:
+        """The directives for a dive.
+
+        Args:
+            mission_dir: The mission directory (for the suggestions file).
+            dive_num: The dive - only its directives are kept ("*": every dive's, for checking a file).
+            filename: A directives file to read, or None.
+        """
         self.dive_num = dive_num  # functions apply to this dive only
         self.functions = []  # tokenized function lines w/o comments
         self.lines = []  # the valid lines with comments for this dive
         self.comments = []  # the comments preceding an applicable function
         self.suggestions_filename = mission_dir / "sg_directives_suggestions.txt"
+        # Set by MakeDiveProfiles once the dive's data is known (with depth, time, ...; directives read those
+        # through eval): no points and not reviewed until then
+        self.data_points: list[int] = []
+        self.glider_data_points: list[int] = []
+        self.depth: npt.NDArray | list = []
+        self.glider_depth: npt.NDArray | list = []
+        self.dive_depth: npt.NDArray | list = []
+        self.climb_depth: npt.NDArray | list = []
+        self.time: npt.NDArray | list = []
+        self.reviewed = False
         if filename:
             self.parse_file(filename)
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """Says how many functions it holds, for which dive.
+
+        Returns:
+            "<N edit functions for dive D>".
+        """
         return "<%d edit functions for dive %d>" % (len(self.functions), self.dive_num)
 
-    def parse(self, line, filename=None, linenum=None):
-        """Tokenize line for use in eval function
-        Retain only if it applies to this dive
-        Retain comments as well
+    def parse(self, line: str, filename: str | pathlib.Path | None = None, linenum: int | None = None) -> list | None:
+        """Tokenizes a line for the eval functions, keeping it only if it applies to this dive.
+
+        Comments are kept as well.
+
+        Args:
+            line: The line.
+            filename: Its file (for messages).
+            linenum: Its line number (for messages).
+
+        Returns:
+            The tokenized function, or None if the line has none for this dive (or is malformed - logged).
         """
         # should we save comments and original line if successful?
         # accumulate comment lines before the successful lines as well?
@@ -952,27 +1019,36 @@ class ProfileDirectives:
 
     # print all functions in a single string (for dumping to nc file)
     # just append the saved strings AND their comments?
-    def dump_string(self):
-        """Form composite string of comments and functions for this instance"""
+    def dump_string(self) -> str:
+        """Forms a composite string of the comments and functions for this instance.
+
+        Returns:
+            The lines, each ended with a newline.
+        """
         sstring = ""
         for line in self.lines:
             sstring += line + "\n"
         return sstring
 
-    def parse_string(self, sstring):
-        """Parse comments and functions from string
-        This could be the output of dump_string(), which see
+    def parse_string(self, sstring: str) -> None:
+        """Parses comments and functions from a string - e.g. the output of dump_string().
+
+        Args:
+            sstring: The directives.
         """
         self.comments = []  # reset
         for line in sstring.split("\n"):
             self.parse(line)
         return None
 
-    def parse_file(self, filename):
-        """Parse comments and functions from filename"""
+    def parse_file(self, filename: str | pathlib.Path) -> None:
+        """Parses comments and functions from a file.
 
+        Args:
+            filename: The file.
+        """
         try:
-            file = open(filename)
+            file = pathlib.Path(filename).open()
         except Exception:
             log_error(f"Unable to open {filename}")
             return None
@@ -984,9 +1060,16 @@ class ProfileDirectives:
         file.close()  # needed?
         return None
 
-    def eval_function(self, function_tag, absent_predicate_value=False):
-        """Evaluate and return the indices for a specific function, if present in the directives"""
+    def eval_function(self, function_tag: str, absent_predicate_value: bool = False) -> list[int] | bool:
+        """Evaluates a function in the directives.
 
+        Args:
+            function_tag: The function, e.g. bad_salinity or skip_profile.
+            absent_predicate_value: A predicate's value when the directives don't mention it.
+
+        Returns:
+            The indices it selects, or for a predicate, its value.
+        """
         indices = []
         f = function_tag
         l_no = len(self.no_prefix)
@@ -1001,8 +1084,15 @@ class ProfileDirectives:
             log_error(f"Unknown directive in basestation code  '{function_tag}'")
         return indices
 
-    def eval_arg(self, arg):  # pylint: disable=no-self-use
-        """Runs eval on class arg"""
+    def eval_arg(self, arg: str) -> float:  # pylint: disable=no-self-use
+        """Evaluates a directive's argument - an attribute of this object, or a number.
+
+        Args:
+            arg: The argument.
+
+        Returns:
+            Its value (0 if it's neither).
+        """
         try:
             value = eval("self." + arg)  # pylint: disable=eval-used
         except Exception:
@@ -1013,8 +1103,16 @@ class ProfileDirectives:
                 value = 0
         return value
 
-    def eval_set(self, function_tag, indices=None):
-        """Evals a list"""
+    def eval_set(self, function_tag: str, indices: list[int] | None = None) -> list[int]:
+        """Evaluates a function's ranges into a set of indices.
+
+        Args:
+            function_tag: The function.
+            indices: The indices so far.
+
+        Returns:
+            The indices with the function's ranges added (or, for no_ functions, removed).
+        """
         if not indices:
             indices = []
         statements = []
@@ -1036,8 +1134,15 @@ class ProfileDirectives:
             indices = Utils.sort_i(Utils.setdiff(indices, sub_i_v))
         return indices
 
-    def eval_range(self, statement):
-        """Evals a range"""
+    def eval_range(self, statement: list) -> list[int]:
+        """Evaluates one range statement (between, below, after ...) into indices.
+
+        Args:
+            statement: The tokenized statement.
+
+        Returns:
+            The indices, sorted.
+        """
         args = statement[2:]
         if len(args) >= 1:
             index_name = args[0]
@@ -1113,9 +1218,15 @@ class ProfileDirectives:
             indices = [0]
         return Utils.sort_i(Utils.unique(indices))
 
-    def eval_predicate(self, function_tag, absent_predicate_value):
-        """Returns True if function_tag is bound, False if no_function_tag is bound else False
-        Used for boolean control tags like skip_profile, etc.
+    def eval_predicate(self, function_tag: str, absent_predicate_value: bool) -> bool:
+        """Whether a boolean control tag (skip_profile etc.) is set.
+
+        Args:
+            function_tag: The tag.
+            absent_predicate_value: Its value when neither it nor no_<tag> is given.
+
+        Returns:
+            True if function_tag is bound, False if no_function_tag is, else absent_predicate_value.
         """
         # BUG if you have x and no_x, the final value depends on the order!
         # at the moment, specific directives from a sg_directive.txt file
@@ -1149,30 +1260,38 @@ class ProfileDirectives:
         else:  # -1
             return value
 
-    def suggest(self, suggestion):
-        """Emits a suggestion"""
+    def suggest(self, suggestion: str) -> None:
+        """Writes a suggested directive to the mission's suggestions file.
+
+        Args:
+            suggestion: The directive.
+        """
         # TODO: Potential bug here - assume the reviewed have been added via eval
         if not self.reviewed:
             if self.dive_num:
                 suggestion = "%d %s" % (self.dive_num, suggestion)
             log_info(f"SUGGESTION: {suggestion}", loc="parent")
             try:
-                so = open(self.suggestions_filename, "a")
+                so = self.suggestions_filename.open("a")
                 so.write(f"{suggestion}\n")
                 so.close()
             except Exception:  # unable to open or close file?
                 pass
 
 
-def qc_log_start(file_name):
-    """Start QC logging file"""
+def qc_log_start(file_name: str | pathlib.Path) -> None:
+    """Starts the QC log file.
+
+    Args:
+        file_name: The file.
+    """
     global f_qclog  # pylint: disable=global-statement
-    f_qclog = open(file_name, "wb")
+    f_qclog = pathlib.Path(file_name).open("wb")
     return
 
 
-def qc_log_stop():
-    """Stop QC logging file"""
+def qc_log_stop() -> None:
+    """Stop QC logging file."""
     global f_qclog  # pylint: disable=global-statement
     if f_qclog:
         f_qclog.close()
@@ -1180,25 +1299,33 @@ def qc_log_stop():
     return
 
 
-def qc_log(value):
-    """Add to  QC log"""
+def qc_log(value: object) -> None:
+    """Adds to the QC log (if one is open).
 
+    Args:
+        value: What to record.
+    """
     if f_qclog:
         log_info(value)
         pickle.dump(value, f_qclog)
     return
 
 
-def smooth_legato_pressure(legato_pressure, legato_time, n_stddevs=2.0, max_dz_dt=0.5):
-    """Detects cases where the pressure signal spikes and
-    replaces them with an interpolated value
+def smooth_legato_pressure(
+    legato_pressure: npt.NDArray, legato_time: npt.NDArray, n_stddevs: float = 2.0, max_dz_dt: float = 0.5
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """Replaces spikes in the Legato pressure signal with interpolated values.
+
+    Some good points may be interpolated out.
+
+    Args:
+        legato_pressure: The pressure.
+        legato_time: Its times.
+        n_stddevs: Standard deviations from the trend that count as a spike.
+        max_dz_dt: The largest believable rate of change.
 
     Returns:
-        interpolated_pressure
-        indexes of interpolated points - possiblly empty
-
-    Note:
-        Some good points maybe be interplated out
+        (pressure, interpolated points' indices - possibly empty).
     """
     # Compute dz/dt
     dzdt = np.diff(legato_pressure) / np.diff(legato_time)
@@ -1258,9 +1385,17 @@ def smooth_legato_pressure(legato_pressure, legato_time, n_stddevs=2.0, max_dz_d
 qc_log_type = collections.namedtuple("qc_log_type", ["qc_str", "qc_type", "qc_points"])
 
 
-def load_qc_pickl(qc_file):
+def load_qc_pickl(qc_file: str | pathlib.Path) -> list | None:
+    """Reads a QC log pickle (qc_log_start/qc_log).
+
+    Args:
+        qc_file: The pickle.
+
+    Returns:
+        Its qc_log_type entries, or None if it can't be opened.
+    """
     try:
-        fi = open(qc_file, "rb")
+        fi = pathlib.Path(qc_file).open("rb")
     except Exception:
         return None
 
@@ -1274,8 +1409,15 @@ def load_qc_pickl(qc_file):
     return ret_list
 
 
-def qc_log_list_from_history(nci):
-    """Parses the history attribute of the nci file to generate the equivelent of the qc pickle"""
+def qc_log_list_from_history(nci: netCDF4.Dataset) -> list:
+    """Rebuilds the QC log (the pickle's entries) from a netCDF file's history attribute.
+
+    Args:
+        nci: The open netCDF file.
+
+    Returns:
+        The qc_log_type entries.
+    """
     ret_list = []
     if not hasattr(nci, "history"):
         return ret_list
@@ -1375,17 +1517,32 @@ skip_qc_list = [
 ]
 
 
-def check_in_list(qc_str, qc_list):
-    """Check for inclusion of qc_str in a qc list"""
+def check_in_list(qc_str: str, qc_list: list[str]) -> bool:
+    """Whether a QC reason matches any pattern in a list.
+
+    Args:
+        qc_str: The reason.
+        qc_list: The patterns (re.match).
+
+    Returns:
+        Whether one matches.
+    """
     for skip_qc in qc_list:  # noqa: SIM110
         if re.match(skip_qc, qc_str):
             return True
     return False
 
 
-def qc_list_to_points_list(qc_log_list, max_points, is_temp):
-    """Converts a qc_log_list into a set of parallel lists with the QC reasons broken out
-    ready for use in hovertips
+def qc_list_to_points_list(qc_log_list: list, max_points: int, is_temp: bool) -> tuple[list[list[str]], set[int]]:
+    """Breaks a QC log out into parallel lists of reasons per point, for plot hovertips.
+
+    Args:
+        qc_log_list: The QC log entries.
+        max_points: The number of points.
+        is_temp: Temperature reasons (else conductivity).
+
+    Returns:
+        (one list of reason strings per entry, the points that have any).
     """
     ret_list = []
     qc_pts = set()
@@ -1421,7 +1578,16 @@ def qc_list_to_points_list(qc_log_list, max_points, is_temp):
     return ret_list, qc_pts
 
 
-def qc_to_str(qc_var, add_str=None):
+def qc_to_str(qc_var: npt.NDArray, add_str: str | None = None) -> list[str]:
+    """The QC names for a QC vector.
+
+    Args:
+        qc_var: The QC vector.
+        add_str: Appended to each name, or None.
+
+    Returns:
+        One name per value.
+    """
     ret_list = []
     for ii in range(qc_var.size):
         ret_list.append(f"{qc_name_d[qc_var[ii]]}{add_str if add_str else ''}")

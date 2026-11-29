@@ -36,6 +36,7 @@ whole Legato plot down with it.
 """
 
 import logging
+import pathlib
 import types
 
 import netCDF4
@@ -50,7 +51,7 @@ MAX_DEPTH_I = 10
 
 
 def _overlay(
-    depth_dive: np.ndarray, depth_climb: np.ndarray, caplog, tmp_path
+    depth_dive: np.ndarray, depth_climb: np.ndarray, caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path
 ) -> go.Figure:
     depth = np.concatenate((depth_dive, depth_climb))
     time_var = np.arange(float(N))
@@ -63,7 +64,14 @@ def _overlay(
     fig = go.Figure()
     with caplog.at_level(logging.WARNING):
         PlotUtils.add_sample_range_overlay(
-            base_opts, "legato", 5, time_var, MAX_DEPTH_I, 0.0, fig, f_depth
+            base_opts,  # ty: ignore[invalid-argument-type] - a stand-in with only what the overlay reads
+            "legato",
+            5,
+            time_var,
+            MAX_DEPTH_I,
+            0.0,
+            fig,
+            f_depth,
         )
     return fig
 
@@ -73,7 +81,7 @@ def _names(fig: go.Figure) -> list[str]:
     return [t.name for t in fig.data if t.name and t.name.endswith("samples stats")]
 
 
-def _depth_warnings(caplog) -> list[str]:
+def _depth_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -81,7 +89,7 @@ def _depth_warnings(caplog) -> list[str]:
     ]
 
 
-def test_normal_profile_adds_both_traces(caplog, tmp_path) -> None:
+def test_normal_profile_adds_both_traces(caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path) -> None:
     fig = _overlay(
         np.linspace(0, 100, MAX_DEPTH_I),
         np.linspace(100, 0, N - MAX_DEPTH_I),
@@ -103,7 +111,7 @@ def test_normal_profile_adds_both_traces(caplog, tmp_path) -> None:
     ],
     ids=["negative", "all-nan", "absurd"],
 )
-def test_implausible_depth_skips_only_that_half(bad, caplog, tmp_path) -> None:
+def test_implausible_depth_skips_only_that_half(bad: np.ndarray, caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path) -> None:
     fig = _overlay(bad, np.linspace(100, 0, N - MAX_DEPTH_I), caplog, tmp_path)
     assert _names(fig) == ["Climb samples stats"]
     warnings = [r for r in caplog.records if "implausible max depth" in r.getMessage()]
@@ -115,7 +123,7 @@ def test_implausible_depth_skips_only_that_half(bad, caplog, tmp_path) -> None:
     )
 
 
-def test_implausible_depth_both_halves_adds_nothing(caplog, tmp_path) -> None:
+def test_implausible_depth_both_halves_adds_nothing(caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path) -> None:
     fig = _overlay(
         np.full(MAX_DEPTH_I, -3.0), np.full(N - MAX_DEPTH_I, np.nan), caplog, tmp_path
     )
@@ -123,7 +131,7 @@ def test_implausible_depth_both_halves_adds_nothing(caplog, tmp_path) -> None:
     assert len(_depth_warnings(caplog)) == 2
 
 
-def test_zero_max_depth_is_plotted(caplog, tmp_path) -> None:
+def test_zero_max_depth_is_plotted(caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path) -> None:
     """A surface-only half (max depth exactly 0) is valid, not bad data."""
     fig = _overlay(
         np.zeros(MAX_DEPTH_I), np.linspace(10, 0, N - MAX_DEPTH_I), caplog, tmp_path
@@ -135,7 +143,7 @@ def test_zero_max_depth_is_plotted(caplog, tmp_path) -> None:
 # --- Nsquared on a dive cut short (sg263 NANOOS_Aug26 dive 176) ---------------
 
 
-def _ctd_dive_file(tmp_path, n_good: int, n: int = 200) -> netCDF4.Dataset:
+def _ctd_dive_file(tmp_path: pathlib.Path, n_good: int, n: int = 200) -> netCDF4.Dataset:
     """A dive file with a down/up CT profile, only the first n_good points valid."""
     f = tmp_path / "p2630176.nc"
     depth = np.concatenate((np.linspace(1.0, 800.0, n // 2), np.linspace(800.0, 1.0, n - n // 2)))
@@ -152,7 +160,7 @@ def _ctd_dive_file(tmp_path, n_good: int, n: int = 200) -> netCDF4.Dataset:
     return netCDF4.Dataset(str(f), "r")
 
 
-def test_nsquared_too_few_good_points(tmp_path, caplog) -> None:
+def test_nsquared_too_few_good_points(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """2 good CT points of 670 (a humidity-leak abort): one warning and None, not a traceback."""
     ds = _ctd_dive_file(tmp_path, n_good=2)
     try:
@@ -164,7 +172,7 @@ def test_nsquared_too_few_good_points(tmp_path, caplog) -> None:
     assert "Traceback" not in caplog.text and "Failed to compute Nsquared" not in caplog.text
 
 
-def test_nsquared_full_profile(tmp_path) -> None:
+def test_nsquared_full_profile(tmp_path: pathlib.Path) -> None:
     ds = _ctd_dive_file(tmp_path, n_good=200)
     try:
         n2 = PlotUtils.Nsquared(ds)
@@ -182,7 +190,7 @@ def test_ctdvars_buoyancy_frequency_defaults_to_none() -> None:
     assert ctd_vars.buoy_f_dive is None and ctd_vars.buoy_f_climb is None
 
 
-def test_nsquared_no_good_points(tmp_path, caplog) -> None:
+def test_nsquared_no_good_points(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """No good CT points at all (sg639 OSU_refurb dive 1, all salinity QC'd bad): one warning and None.
 
     argmax of the empty good-point depths raised before the too-few-bins check.
@@ -206,7 +214,7 @@ def test_nsquared_no_good_points(tmp_path, caplog) -> None:
     ],
     ids=["one good depth", "no good depths", "two good depths"],
 )
-def test_interp_missing_depth(depth: list[float], expected: list[float], caplog) -> None:
+def test_interp_missing_depth(depth: list[float], expected: list[float], caplog: pytest.LogCaptureFixture) -> None:
     """Fewer than 2 good depths are returned as they are, with a warning (one raised TypeError)."""
     with caplog.at_level(logging.WARNING):
         out = PlotUtils.interp_missing_depth(np.arange(5.0), np.array(depth))

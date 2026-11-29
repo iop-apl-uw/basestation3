@@ -22,16 +22,19 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-WETlabs puck basestation sensor extension
-"""
+"""WETlabs puck basestation sensor extension."""
 
 import copy
+import typing
 
 import BaseNetCDF
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
 # The basic idea:
 # We define four different canonical wetlab puck type names
@@ -98,7 +101,7 @@ scattering_units = "meter^-1 steradian^-1"
 chl_units = "micrograms/liter"
 ppb_units = "1e-9"  # a part per billion
 
-columns_d = {
+columns_d: dict[str, dict[str, typing.Any]] = {
     # Back scatter channels:
     # color: IR  R   O Y G   B   I V
     # nm:    880 700     532 470
@@ -234,20 +237,22 @@ display_sg_calib_vars = (
 )
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
 
-    meta_data_adds = {
+    meta_data_adds: dict[str, list] = {
         "sg_cal_remap_wetlabs_eng_cols": [
             False,
             "c",
@@ -493,16 +498,23 @@ def init_sensor(module_name, init_dict=None):
 
 
 # pylint: disable=unused-argument
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
-    """
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
 
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
+    """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
         return -1
@@ -519,19 +531,29 @@ def asc2eng(base_opts, module_name, datafile=None):
 
 
 def remap_engfile_columns_netcdf(
-    base_opts, module, calib_consts=None, column_names=None
-):
-    """
-    Called from MakeDiveProfiles.py to remap column headers from older .eng files to
-    current naming standards for netCDF output
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_consts: dict | None = None,
+    column_names: list[str] | None = None,
+) -> int:
+    """Remaps column headers from older .eng files to the current names for netCDF output.
+
+    Called from MakeDiveProfiles.py.
 
     The format in the sg_calib_constants.m file is
         remap_eng_cols='oldname:newname,oldname,newname';
     For example, remapping from iRobot/Hydroid gliders
         remap_eng_cols='oldname:newname,oldname,newname';
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        calib_consts: The calibration constants.
+        column_names: The eng file's column names (renamed in place).
+
     Returns:
-    0 - match found and processed
-    1 - no match found
+        0 - match found and processed
+        1 - no match found
     """
     if column_names is None:
         log_error(
@@ -562,22 +584,26 @@ def remap_engfile_columns_netcdf(
 
 
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
     """
-
     if (
         l_dict is None
         or eng_f is None
@@ -658,13 +684,22 @@ def sensor_data_processing(
     return 0
 
 
-def remap_instrument_names(base_opts, module, current_names=None):
-    """Given a list of instrument names, map into the canonical names
+def remap_instrument_names(
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    current_names: list[str] | None = None,
+) -> int:
+    """Given a list of instrument names, map into the canonical names.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        current_names: The instrument names (renamed in place).
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
 
     """
     if current_names is None:

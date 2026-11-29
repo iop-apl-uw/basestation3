@@ -31,16 +31,25 @@
 import pathlib
 import shutil
 import types
+import typing
 from unittest.mock import patch
 
+import netCDF4
+
+import BaseOpts
 import BaseParquet
 import Utils
 
 NC = pathlib.Path("testdata/sg236_NANOOS_May23_netcdfs/p2360001.nc")
 
 
-def _opts() -> types.SimpleNamespace:
-    return types.SimpleNamespace(dump_whole_mission_config=False, whole_mission_config=None)
+def _opts() -> BaseOpts.BaseOptions:
+    return typing.cast(
+        "BaseOpts.BaseOptions",
+        types.SimpleNamespace(
+            dump_whole_mission_config=False, whole_mission_config=None
+        ),
+    )
 
 
 def test_write_parquet_files_merge_failure_returns_failure() -> None:
@@ -49,14 +58,16 @@ def test_write_parquet_files_merge_failure_returns_failure() -> None:
         assert BaseParquet.write_parquet_files([NC], _opts()) == (1, [])
 
 
-def test_write_parquet_file_closes_the_netcdf_file(tmp_path) -> None:
+def test_write_parquet_file_closes_the_netcdf_file(tmp_path: pathlib.Path) -> None:
     nc = tmp_path / NC.name
     shutil.copy(NC, nc)
     opened = []
     real_open = Utils.open_netcdf_file
 
-    def open_netcdf_file(*args, **kwargs):
-        opened.append(real_open(*args, **kwargs))
+    def open_netcdf_file(
+        filename: str | pathlib.Path, mode: typing.Literal["r"] = "r"
+    ) -> netCDF4.Dataset:
+        opened.append(real_open(filename, mode))
         return opened[-1]
 
     with patch.object(BaseParquet.Utils, "open_netcdf_file", open_netcdf_file):

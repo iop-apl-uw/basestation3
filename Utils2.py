@@ -28,31 +28,23 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Misc utility routines that require other basestation modules"""
+"""Misc utility routines that require other basestation modules."""
 
 # This is the place for routines that depend on other basestation modules that in turn
 # depend on other modules (with possible circular references).
 
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
-
 import collections
 import contextlib
-import os
 import pathlib
 import re
-from typing import TYPE_CHECKING
 
 import netCDF4
 
 import BaseNetCDF
+import BaseOpts
 import CalibConst
 import Utils
 from BaseLog import log_debug, log_error, log_warning
-
-if TYPE_CHECKING:
-    import BaseOpts
-
 
 col_ncmeta_map_type = collections.namedtuple(
     "col_ncmeta_map_type", ["nc_var_name", "nc_meta_str"]
@@ -67,27 +59,35 @@ def read_cnf_file(
     mission_dir: pathlib.Path | None = None,
     results_d: dict | None = None,
 ) -> tuple[dict, dict] | tuple[None, None]:
-    """Open and read a glider cnf file, returning parameter=value results as a dict.
-    (NOTE: These files have a different format from cnf files parsed by ConfigParser)
-    Returns None if no file.
-    Multiple entries for a property are encoded as lists of values if encode_list is True,
-    otherwise the last value is returned.
-    If property is member of ensure_list, even a singleton will be returned as a list.
-    Values are parsed as integers or floats, else they are recorded as strings.
-    If lower is True property names are coerced to lower-case.
-    If results_d is a dict, save and restore the file contents (as a string) to it; assert metadata if needed
-    Return any parameter metadata (in the case this is a sensor cnf file from scicon)
+    """Reads a glider .cnf file's parameter=value lines into a dict.
+
+    These files have a different format from the cnf files ConfigParser reads. Values are parsed as
+    integers or floats, else kept as strings.
+
+    Args:
+        conf_file_name: The file's name (e.g. "SBECT.cnf").
+        encode_list: A property given more than once becomes a list of its values; if False, the last
+            value is kept.
+        ensure_list: Properties that are always lists, even with one value (default ["column"]).
+        lower: Lower-case the property names.
+        mission_dir: The directory the file is in (default: the current directory).
+        results_d: If a dict, the file's contents (as a string) are saved to it, or restored from it when
+            the file is gone, and the netCDF metadata is registered as needed.
+
+    Returns:
+        (values, metadata): the properties, and any parameter metadata (from a scicon sensor cnf file);
+        (None, None) if there's no file.
     """
     if ensure_list is None:
         ensure_list = ["column"]
     nc_conf_file_name = conf_file_name.replace(".", "_")
     cnf_file_contents = None
-    filename = conf_file_name
+    filename = pathlib.Path(conf_file_name)
     if mission_dir is not None:
-        filename = os.path.join(mission_dir, conf_file_name)
-    if os.path.exists(filename):
+        filename = mission_dir / conf_file_name
+    if filename.exists():
         try:
-            cnf_file = open(filename, "r")
+            cnf_file = filename.open("r")
         except OSError as exception:
             log_debug("Could not open %s (%s)" % (filename, exception.args))
             # fallthrough
@@ -194,15 +194,14 @@ def read_cnf_file(
 
 
 def extract_calib_consts(dive_nc_file: netCDF4.Dataset) -> dict[str, str | int | float]:
-    """Extracts the calibration constants from the netCDF file
+    """Extracts the calibration constants from a dive's netCDF file.
 
-    Input:
-    dive_nc_file - Open dive netcdf file
+    Args:
+        dive_nc_file: The open dive netCDF file.
 
     Returns:
-    calib_consts - calibration constants dictionary
+        The calibration constants.
     """
-
     calib_consts = {}
 
     sgc_var = re.compile(f"^{BaseNetCDF.nc_sg_cal_prefix}")
@@ -226,6 +225,18 @@ def get_mission_timeseries_name(
     direc: str | None = None,
     basename: str = "timeseries",
 ) -> pathlib.Path:
+    """The path of a mission's whole-mission netCDF file, e.g. sg123_<mission title>_timeseries.nc.
+
+    The name comes from the mission's sg_calib_constants.m (glider id and mission title).
+
+    Args:
+        base_opts: The options (mission_dir, and ignore_flight_model if set); if None, direc is used.
+        direc: The mission directory when there are no options (default: the current directory).
+        basename: The file's kind, e.g. "timeseries" or "profile".
+
+    Returns:
+        The path, in the mission directory.
+    """
     ignore_fm = True
     if base_opts:
         mydir = base_opts.mission_dir
@@ -259,6 +270,16 @@ def get_mission_timeseries_name(
 
 
 def add_scicon_stats(instrument: str) -> dict:
+    """The netCDF metadata for a scicon instrument's auxdata and on/pump-time statistics.
+
+    Also registers the instrument's auxdata dimension with BaseNetCDF.
+
+    Args:
+        instrument: The instrument's name, e.g. "sbect".
+
+    Returns:
+        Variable name -> netCDF metadata entry, for the extension to add.
+    """
     meta_data_adds = {}
 
     nc_instrument_auxdata_info = f"{instrument}_auxdata_info"
@@ -366,7 +387,8 @@ def add_scicon_stats(instrument: str) -> dict:
 
 # TODO - move this to the extension and have other things call that to get answers
 def known_tridente_channels() -> tuple:
-    """
+    """The tridente channel combinations known to basestation.
+
     The list of all possible tridente channels can be auto generated but
     to conserve memory and runtime, the list is kept the those known variantes.
 
@@ -376,5 +398,7 @@ def known_tridente_channels() -> tuple:
 
     See tridente.md in the docs directory for furhter details on the naming scheme
 
+    Returns:
+        The channel combinations, e.g. "bb700bb470chla470".
     """
     return ("bb700bb470chla470", "bb700chla470fdom365", "chla470fdom365tu700")

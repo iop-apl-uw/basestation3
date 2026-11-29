@@ -27,6 +27,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import pathlib
 import sys
 from unittest.mock import MagicMock
 
@@ -35,7 +36,7 @@ import pytest
 import FTPPush
 
 
-def _make_base_opts(tmp_path, ftp_type: str) -> MagicMock:
+def _make_base_opts(tmp_path: pathlib.Path, ftp_type: str) -> MagicMock:
     base_opts = MagicMock()
     base_opts.mission_dir = tmp_path
     base_opts.ftp_type = ftp_type
@@ -49,7 +50,7 @@ def _patch_common(monkeypatch: pytest.MonkeyPatch, base_opts: MagicMock) -> None
 
 
 def test_ftppush_all_processes_all_three_types(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """--ftp_type all (the default) should push via .ftp, .sftp, and .ftps."""
     base_opts = _make_base_opts(tmp_path, "all")
@@ -58,13 +59,13 @@ def test_ftppush_all_processes_all_three_types(
     calls = []
 
     def fake_process_ftp(
-        base_opts,
-        processed_file_names,
-        mission_ts,
-        mission_pro,
-        known_ftp_tags,
-        ftp_type,
-    ):
+        base_opts: MagicMock,
+        processed_file_names: list[pathlib.Path],
+        mission_ts: pathlib.Path | None,
+        mission_pro: pathlib.Path | None,
+        known_ftp_tags: list[str],
+        ftp_type: str,
+    ) -> int:
         calls.append(ftp_type)
         return 0
 
@@ -80,7 +81,7 @@ def test_ftppush_all_processes_all_three_types(
     "ftp_type,expected", [("ftp", ".ftp"), ("sftp", ".sftp"), ("ftps", ".ftps")]
 )
 def test_ftppush_single_type_only_pushes_that_type(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, ftp_type: str, expected: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, ftp_type: str, expected: str
 ) -> None:
     """Passing a specific --ftp_type should restrict processing to just that dotfile."""
     base_opts = _make_base_opts(tmp_path, ftp_type)
@@ -89,13 +90,13 @@ def test_ftppush_single_type_only_pushes_that_type(
     calls = []
 
     def fake_process_ftp(
-        base_opts,
-        processed_file_names,
-        mission_ts,
-        mission_pro,
-        known_ftp_tags,
-        ftp_type,
-    ):
+        base_opts: MagicMock,
+        processed_file_names: list[pathlib.Path],
+        mission_ts: pathlib.Path | None,
+        mission_pro: pathlib.Path | None,
+        known_ftp_tags: list[str],
+        ftp_type: str,
+    ) -> int:
         calls.append(ftp_type)
         return 0
 
@@ -107,19 +108,19 @@ def test_ftppush_single_type_only_pushes_that_type(
     assert calls == [expected]
 
 
-def test_ftppush_aggregates_failures(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def test_ftppush_aggregates_failures(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """If any of the three types fails, main() should return a non-zero exit code."""
     base_opts = _make_base_opts(tmp_path, "all")
     _patch_common(monkeypatch, base_opts)
 
     def fake_process_ftp(
-        base_opts,
-        processed_file_names,
-        mission_ts,
-        mission_pro,
-        known_ftp_tags,
-        ftp_type,
-    ):
+        base_opts: MagicMock,
+        processed_file_names: list[pathlib.Path],
+        mission_ts: pathlib.Path | None,
+        mission_pro: pathlib.Path | None,
+        known_ftp_tags: list[str],
+        ftp_type: str,
+    ) -> int:
         return 1 if ftp_type == ".sftp" else 0
 
     monkeypatch.setattr(FTPPush.BaseDotFiles, "process_ftp", fake_process_ftp)

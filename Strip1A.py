@@ -28,11 +28,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Strip1A.py: Strips '1A's from files, called by basestation code
-"""
+"""Strip1A.py: Strips '1A's from files, called by basestation code."""
 
 import os
+import pathlib
 import pdb
 import sys
 import time
@@ -46,31 +45,34 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
         pdb.post_mortem(traceb)
 
 
-def strip1A(in_filename, out_filename, size=0):
-    """strip1A makes a copy of source file, then truncates copy according to calling method.
-    If source is a log files: caller must indicate size.
-    If source is a data file: do not indicate size. strip1A will remove pairs of trailing 1As.
+def strip1A(in_filename: str, out_filename: str, size: int = 0) -> int:
+    """Copies a file, then truncates the copy to remove the glider's 1A padding.
 
-    Returns: 0 success, 1 for error
+    For a log file, the caller gives the size to keep; for a data file, no size - pairs of trailing
+    1As are removed. Any exception is a critical error, not expected.
 
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
+    Args:
+        in_filename: The file.
+        out_filename: The stripped copy.
+        size: The size to truncate to (log files), or 0.
+
+    Returns:
+        0 for success, 1 for error (logged).
     """
-
     try:
-        in_file = open(in_filename, "rb")
+        in_file = pathlib.Path(in_filename).open("rb")
     except OSError:
         log_error("Could not open %s for reading" % in_filename)
         return 1
     try:
-        out_file = open(out_filename, "wb")
+        out_file = pathlib.Path(out_filename).open("wb")
     except OSError:
         log_error("Could not open %s for writing" % out_filename)
         return 1
@@ -136,17 +138,16 @@ def strip1A(in_filename, out_filename, size=0):
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Processes seaglider file for 1a padding
+    """Processes a seaglider file for 1a padding (test entry point).
 
-    returns:
-        0 for success
-        1 for failure
+    Any exception is a critical error, not expected.
 
-    raises:
-        Any exceptions raised are considered critical errors and not expected
+    Args:
+        cmdline_args: The command line.
 
+    Returns:
+        0 for success, 1 for failure.
     """
-
     base_opts = BaseOpts.BaseOptions(
         "Test entry point for Strip1a processing",
         cmdline_args=cmdline_args,

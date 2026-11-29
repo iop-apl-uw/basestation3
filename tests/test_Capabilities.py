@@ -42,7 +42,7 @@ import Capabilities
 
 def test_noop_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Capabilities.sys, "platform", "darwin")
-    def _no_libc(*args: Any, **kwargs: Any) -> None:
+    def _no_libc(*args: object, **kwargs: object) -> None:
         raise AssertionError("must not touch libc off Linux")
 
     monkeypatch.setattr(Capabilities.ctypes, "CDLL", _no_libc)
@@ -55,7 +55,7 @@ class _FakeLibc:
         self.result = result
         self.calls: list[tuple] = []
 
-    def capset(self, header_ref: Any, data: Any) -> int:
+    def capset(self, header_ref: Any, data: Any) -> int:  # noqa: ANN401 - Capabilities passes a ctypes byref() and struct array
         header = ctypes.cast(header_ref, ctypes.POINTER(Capabilities._CapUserHeader)).contents
         halves = [(d.effective, d.permitted, d.inheritable) for d in data]
         self.calls.append((header.version, header.pid, halves))

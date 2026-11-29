@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for creating Navy data products"""
+"""Routines for creating Navy data products."""
 
 import math
 import pathlib
@@ -36,8 +36,10 @@ import pdb
 import sys
 import time
 import traceback
+import typing
 
 import numpy as np
+import numpy.typing as npt
 
 import BaseOpts
 import MakeDiveProfiles
@@ -51,26 +53,26 @@ DEBUG_PDB = False
 
 
 def print_kkyy(
-    depth_reduced_v,
-    tempc_reduced_v,
-    salin_reduced_v,
-    timestamp,
-    ddlat,
-    ddlon,
-    instrument_id,
-    kkyy_file,
-):
-    """Populates a KKYY file
+    depth_reduced_v: npt.NDArray[np.float64],
+    tempc_reduced_v: npt.NDArray[np.float64],
+    salin_reduced_v: npt.NDArray[np.float64],
+    timestamp: time.struct_time,
+    ddlat: float,
+    ddlon: float,
+    instrument_id: int,
+    kkyy_file: typing.TextIO,
+) -> None:
+    """Populates a KKYY file.
 
-    Input:
-        depth_reduced_v, tempc_reduced_v, salin_reduced_v - arrays with a reduced number of observations
-        timestamp -
-        ddlat,ddtlon - decimal degrees for the location of the profile
-        instrument_id  - Seaglider serial number
-        kkyy_file - output file, already opened for write
-
-    Output:
-        None
+    Args:
+        depth_reduced_v: Depths (m) - binned, so a reduced number of observations.
+        tempc_reduced_v: Temperatures (degC) at those depths.
+        salin_reduced_v: Salinities (PSU) at those depths.
+        timestamp: The profile's time (its GPS fix).
+        ddlat: The profile's latitude, decimal degrees.
+        ddlon: The profile's longitude, decimal degrees.
+        instrument_id: Seaglider serial number.
+        kkyy_file: Output file, already opened for write.
     """
     kkyy_file.write(
         "KKYY %02d%02d%1d %02d%02d%1s %1d%05ld %06ld 888%1s%1s %03d%02d\n"
@@ -133,14 +135,15 @@ def print_kkyy(
 #
 
 
-def WMO_3333(lat, lon):
-    """Enncode quadrant of globe
+def WMO_3333(lat: float, lon: float) -> int:
+    """Encodes the quadrant of the globe (WMO code table 3333).
 
-    Input:
-        lat,lon - latitude and longitude in dd
+    Args:
+        lat: Latitude, decimal degrees.
+        lon: Longitude, decimal degrees.
 
-    Output:
-        Encoding
+    Returns:
+        1 NE, 7 NW, 3 SE, 5 SW.
     """
     if lat > 0:
         if lon > 0:
@@ -160,7 +163,11 @@ def WMO_3333(lat, lon):
 
 def load_additional_arguments() -> tuple[list[str], dict, dict]:
     """Defines and extends arguments related to this extension.
-    Called by BaseOpts when the extension is set to be loaded
+
+    Called by BaseOpts when the extension is set to be loaded.
+
+    Returns:
+        (the BaseOpts options to add this module to, option groups, additional arguments).
     """
     return (
         # Add this module to these options defined in BaseOpts
@@ -197,16 +204,25 @@ def main(
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-):
-    """Basestation extension for creating KKYY file
+) -> int:
+    """Basestation extension for creating KKYY file.
+
+    Args:
+        cmdline_args: Command line arguments, when run stand-alone.
+        instrument_id: The glider's id (unused).
+        base_opts: Options object - None when run stand-alone (built from cmdline_args).
+        sg_calib_file_name: The mission's sg_calib_constants.m.
+        dive_nc_file_names: The dive netCDF files processed in this run.
+        nc_files_created: The netCDF files created or updated in this run.
+        processed_other_files: Output list - files this extension creates are appended here.
+        known_mailer_tags: The tags .mailer accepts.
+        known_ftp_tags: The tags .ftp accepts.
+        processed_file_names: All the files processed in this run.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     # pylint: disable=unused-argument
     if base_opts is None:
@@ -293,7 +309,7 @@ def main(
         kkyy_down_file_name = dive_nc_file_name.with_suffix(".dn_kkyy")
 
         try:
-            kkyy_up_file = open(kkyy_up_file_name, "w")
+            kkyy_up_file = kkyy_up_file_name.open("w")
         except OSError:
             log_error(
                 f"Could not open {kkyy_up_file_name} for writing - skipping output",
@@ -341,7 +357,7 @@ def main(
                 processed_other_files.append(kkyy_up_file_name)
 
         try:
-            kkyy_down_file = open(kkyy_down_file_name, "w")
+            kkyy_down_file = kkyy_down_file_name.open("w")
         except OSError:
             log_error(
                 f"Could not open {kkyy_down_file_name} for writing - skipping output",

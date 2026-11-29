@@ -57,11 +57,9 @@ gliderdac_deployment_config from the .conf's [gliderdac] section (or from the
 command line options of the same names), as GliderDAC.py does.
 """
 
-from __future__ import annotations
-
 import pathlib
 import sys
-from typing import Annotated, Any
+from typing import Annotated
 
 import numpy as np
 import yaml
@@ -102,9 +100,6 @@ def template_options(groups: set[str]) -> dict[str, BaseOptsType.options_t]:
 
     Returns:
         Option name -> definition, in merge order.
-
-    Raises:
-        Nothing.
     """
     return {
         name: BaseOptsType.options_t(
@@ -160,8 +155,11 @@ def _qc_name(value: str) -> str:
 
 
 class VariableSpec(BaseModel):
-    """One variable's template entry. Every field is optional in a single file - a
-    deployment file may only add attributes - and checked for completeness after the merge."""
+    """One variable's template entry.
+
+    Every field is optional in a single file - a deployment file may only add attributes - and is checked for
+    completeness after the merge.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -206,9 +204,6 @@ def check_file(path: pathlib.Path) -> tuple[LoadedTemplate | None, list[str]]:
     Returns:
         (loaded, problems): loaded is None if there were problems. Each problem is
         "file:line: where: message".
-
-    Raises:
-        Nothing.
     """
     try:
         data, locate = YamlValidation.load_yaml_with_lines(path)
@@ -241,9 +236,6 @@ def suspect_attributes(template: LoadedTemplate) -> list[str]:
 
     Returns:
         One warning per suspect attribute, "file:line: where: message".
-
-    Raises:
-        Nothing.
     """
     fields = set(VariableSpec.model_fields) - {"attributes"}
     warnings = []
@@ -278,15 +270,12 @@ def check_merged_template(merged: dict, loaded: list[LoadedTemplate]) -> tuple[l
     Returns:
         (problems, dropped): problems fail the load; dropped describes each removed
         variable. Each is "file:line: where: message".
-
-    Raises:
-        Nothing.
     """
 
     def where(loc: tuple) -> str:
         # The last file that mentions loc - or failing that, its nearest parent
         for template in reversed(loaded):
-            node: Any = template.data
+            node: YamlValidation.YamlValue = template.data
             for key in loc:
                 node = node.get(key) if isinstance(node, dict) else None
             if node is not None:
@@ -334,12 +323,7 @@ class MergeResult:
     """
 
     def __init__(self) -> None:
-        """Returns:
-            None
-
-        Raises:
-            Nothing.
-        """
+        """An empty result, filled in by load_merged."""
         self.template: dict | None = None
         self.problems: list[str] = []
         self.dropped: list[str] = []
@@ -356,9 +340,6 @@ def load_merged(paths: list[pathlib.Path]) -> MergeResult:
 
     Returns:
         The merged template and what was found on the way.
-
-    Raises:
-        Nothing.
     """
     result = MergeResult()
     loaded = []
@@ -377,7 +358,7 @@ def load_merged(paths: list[pathlib.Path]) -> MergeResult:
     return result
 
 
-def templates_from_opts(base_opts: Any) -> list[pathlib.Path] | None:
+def templates_from_opts(base_opts: BaseOpts.BaseOptions) -> list[pathlib.Path] | None:
     """The template files to merge, from the gliderdac_*_config options.
 
     As GliderDAC.py has always done: all three options must be set, and a file
@@ -389,9 +370,6 @@ def templates_from_opts(base_opts: Any) -> list[pathlib.Path] | None:
 
     Returns:
         The existing files in merge order, or None (logged) if an option isn't set.
-
-    Raises:
-        Nothing.
     """
     for name in TEMPLATE_OPTIONS:
         if not getattr(base_opts, name, None):
@@ -415,9 +393,6 @@ def _dump(data: dict) -> None:
 
     Returns:
         None
-
-    Raises:
-        Nothing.
     """
     print(YamlValidation.dump_text(data), end="")
 
@@ -430,9 +405,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 if everything checked is valid, 1 if not (or the arguments are wrong).
-
-    Raises:
-        Nothing expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Check GliderDAC configuration templates",

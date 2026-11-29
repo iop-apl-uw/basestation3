@@ -30,17 +30,16 @@
 
 """Contains all routines for extracting data from a glider's comm logfile."""
 
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
-
 import collections
 import contextlib
 import os
+import pathlib
 import pdb
 import re
 import sys
 import time
 import traceback
+import typing
 
 import numpy as np
 import scipy
@@ -76,8 +75,15 @@ msg_gc_entries = {
 }
 
 
-def map_state_code(state_str):
-    """Converts a state string to a state code"""
+def map_state_code(state_str: str) -> int:
+    """Converts a state string to a state code.
+
+    Args:
+        state_str: The state, e.g. "begin dive".
+
+    Returns:
+        Its code (index in the state list), or -1.
+    """
     state_strs = [
         "begin dive",
         "end dive",
@@ -104,7 +110,14 @@ def map_state_code(state_str):
 
 
 def map_eop_code(eop_str: str) -> int:
-    """Converts an end of phase string to a code"""
+    """Converts an end of phase string to a code.
+
+    Args:
+        eop_str: The end of phase name (as in the glider's constant.h).
+
+    Returns:
+        The code, or -1 for an unknown name.
+    """
     # Copied from glider constant.h - order is very important
     eop_strs: list[str] = [
         "CONTROL_FINISHED_OK",
@@ -162,15 +175,32 @@ logfile_accum_heads: dict[str, str | tuple[str, ...]] = {
 def add_to_table_vars(
     logfile_parm: str, logfile_header_prm: str, logfile_header_fmt: str | tuple[str]
 ) -> None:
+    """Registers a table-valued log parameter (e.g. $SM_CCo) and its header's format.
+
+    Args:
+        logfile_parm: The parameter, e.g. "$SM_CCo".
+        logfile_header_prm: The header line that names its columns.
+        logfile_header_fmt: The header's column names.
+    """
     known_accums[logfile_parm] = logfile_header_prm
     logfile_accum_heads[logfile_header_prm] = logfile_header_fmt
 
 
 def known_accum_headers() -> tuple[str, ...]:
+    """The header lines of the registered table-valued parameters.
+
+    Returns:
+        The header lines.
+    """
     return tuple([v for k, v in known_accums.items()])
 
 
 def table_vars() -> tuple[re.Pattern[str], ...]:
+    """Patterns matching the netCDF variables of the registered table-valued parameters.
+
+    Returns:
+        One compiled pattern per parameter.
+    """
     return tuple(
         [
             re.compile("^%s__" % f"{BaseNetCDF.nc_sg_log_prefix}{k[1:]}")
@@ -179,7 +209,8 @@ def table_vars() -> tuple[re.Pattern[str], ...]:
     )
 
 
-def register_table_dim_info():
+def register_table_dim_info() -> None:
+    """Registers a netCDF dimension for each table-valued parameter."""
     for table_var in known_accums:
         BaseNetCDF.register_sensor_dim_info(
             f"{BaseNetCDF.nc_sg_log_prefix}{table_var[1:]}_info",
@@ -191,9 +222,10 @@ def register_table_dim_info():
 
 
 class LogFile:
-    """Object representing a seaglider log file"""
+    """Object representing a seaglider log file."""
 
-    def __init__(self):
+    def __init__(self) -> None:
+        """An empty log file (see parse_log_file)."""
         self.version = None
         self.glider = None
         self.mission = None
@@ -201,8 +233,8 @@ class LogFile:
         self.start_ts = time.strptime("1 1 70 0 0 0", "%m %d %y %H %M %S")
         self.columns = []
         self.data = {}
-        self.gc_data = None
-        self.gc_state_data = None
+        self.gc_data: dict = {}
+        self.gc_state_data: dict = {}
         self.gc = []
         self.state = []
         self.warn = []
@@ -224,8 +256,12 @@ class LogFile:
         # Final output of table based data
         self.tables = collections.defaultdict(lambda: collections.defaultdict(list))
 
-    def dump(self, fo=sys.stdout):
-        """Dumps out the logfile"""
+    def dump(self, fo: typing.TextIO = sys.stdout) -> None:
+        """Dumps out the logfile.
+
+        Args:
+            fo: Where to write it.
+        """
         print("version: %2.2f" % (self.version), file=fo)
         print("glider: %d" % (self.glider), file=fo)
         print("mission: %d" % (self.mission), file=fo)
@@ -289,7 +325,7 @@ multi_value_parms: dict[str, dict[int, tuple[str, ...]]] = {
 
 
 def split_multi_value_parm(parm_name: str, value: str) -> list[tuple[str, str]] | None:
-    """Splits a multi-valued log parameter into its component parameters
+    """Splits a multi-valued log parameter into its component parameters.
 
     Args:
         parm_name: log parameter name, including the leading '$' - must be a key of multi_value_parms
@@ -302,6 +338,8 @@ def split_multi_value_parm(parm_name: str, value: str) -> list[tuple[str, str]] 
     Raises:
         KeyError: parm_name is not in multi_value_parms
     """
+    if parm_name not in multi_value_parms:
+        raise KeyError(f"{parm_name} is not a multi-valued parameter")
     splits = value.split(",")
     component_names = multi_value_parms[parm_name].get(len(splits))
     if component_names is None:
@@ -310,6 +348,13 @@ def split_multi_value_parm(parm_name: str, value: str) -> list[tuple[str, str]] 
 
 
 def parse_value(parm_name: str, str_value: str, log_file: LogFile) -> None:
+    """Parses one log parameter's value into log_file, by its netCDF metadata's type.
+
+    Args:
+        parm_name: The parameter, e.g. "$D_TGT".
+        str_value: Its value, as written.
+        log_file: The log file being built (updated).
+    """
     # parse the value
     nc_var_name = BaseNetCDF.nc_sg_log_prefix + parm_name.lstrip("$")
     try:
@@ -319,7 +364,12 @@ def parse_value(parm_name: str, str_value: str, log_file: LogFile) -> None:
         md = BaseNetCDF.form_nc_metadata(
             nc_var_name, nc_data_type="c"
         )  # default metadata: treat as scalar string
-    _, nc_data_type, _, _ = md
+    if md is None:
+        # form_nc_metadata only fails on a multi-dimension MMP entry - keep the value as text
+        log_error(f"No netCDF metadata could be formed for {nc_var_name} - keeping {parm_name} as text")
+        nc_data_type = "c"
+    else:
+        _, nc_data_type, _, _ = md
     if nc_data_type == "d":
         try:
             value = float(str_value)
@@ -382,9 +432,6 @@ def _warn_thresholds(alert_thresholds: dict[str, int] | None) -> dict[str, int]:
 
     Returns:
         kind -> threshold, for every kind in WARN_COUNTED.
-
-    Raises:
-        Nothing.
     """
     out = {}
     for kind in WARN_COUNTED:
@@ -401,9 +448,6 @@ def warn_alert_thresholds(base_opts: BaseOpts.BaseOptions) -> dict[str, int]:
 
     Returns:
         kind -> threshold, for parse_log_file's alert_thresholds.
-
-    Raises:
-        Nothing.
     """
     return {kind: getattr(base_opts, f"{kind}_alert_threshold") for kind in WARN_COUNTED}
 
@@ -417,9 +461,6 @@ def _classify_warn(value: str) -> tuple[str, str, int] | None:
     Returns:
         (kind, name, count) for a counted kind - count is N for "N ct parse errors", else 1 -
         or None.
-
-    Raises:
-        Nothing.
     """
     text = value.strip()
     for kind, (_, pattern, _) in WARN_COUNTED.items():
@@ -442,9 +483,6 @@ def _log_warn_counts(
 
     Returns:
         None
-
-    Raises:
-        Nothing.
     """
     for (kind, name), (count, first_line) in counts.items():
         tag, _, what = WARN_COUNTED[kind]
@@ -455,11 +493,11 @@ def _log_warn_counts(
 
 
 def parse_log_file(
-    in_filename,
-    issue_warn=False,
+    in_filename: str | pathlib.Path,
+    issue_warn: bool = False,
     alert_thresholds: dict[str, int] | None = None,
-):
-    """Parses a Seaglider log file
+) -> LogFile | None:
+    """Parses a Seaglider log file.
 
     TODO: bubble up exceptions
 
@@ -474,9 +512,6 @@ def parse_log_file(
 
     Returns:
         A LogFile object, or None for an error.
-
-    Raises:
-        Nothing expected - errors are logged and None returned.
     """
     warn_counts: dict[tuple[str, str], list[int]] = {}
 
@@ -494,7 +529,7 @@ def parse_log_file(
     # TODO: Add handling for .asc and .eng files
 
     try:
-        raw_log_file = open(in_filename, "rb")
+        raw_log_file = pathlib.Path(in_filename).open("rb")
     except OSError:
         log_error(f"Could not open {in_filename} for reading")
         return None
@@ -829,10 +864,10 @@ def parse_log_file(
     # In the former case we want to drop the bad line(s); in the later case we want to preserve the data we think we trust
     # as long as the number of entries are consistent
     indices = list(range(len(gc_header_parts)))  # assume the best
-    indices_tmp = None
+    indices_tmp: list[int] = []  # set from the first line
     for gc_line in log_file.gc:  # these are the string data lines, in an array
         gc_line_parts = gc_line.split(",")
-        if indices_tmp is None:
+        if not indices_tmp:
             if len(gc_line_parts) < len(gc_header_parts):
                 log_warning(
                     "GC line (%s) contains fewer columns then header calls for - only processing the first %d columns"
@@ -1166,7 +1201,14 @@ def parse_log_file(
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Test entry point for logfile processing"""
+    """Test entry point for logfile processing.
+
+    Args:
+        cmdline_args: The command line arguments (default sys.argv[1:]).
+
+    Returns:
+        0.
+    """
     base_opts = BaseOpts.BaseOptions(
         "Test entry point for logfile processing",
         cmdline_args=cmdline_args,

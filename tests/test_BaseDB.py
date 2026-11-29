@@ -84,7 +84,7 @@ def _copy_nc(tmp_path: pathlib.Path, name: str) -> pathlib.Path:
 
 
 def _gc_rows(opts: BaseOpts.BaseOptions) -> list[dict]:
-    con = Utils.open_mission_database(opts, ro=True)  # ty: ignore[invalid-argument-type]
+    con = Utils.open_mission_database(opts, ro=True)
     assert con is not None
     try:
         con.row_factory = sqlite3.Row
@@ -102,7 +102,7 @@ def _info_logging(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(BaseLog.BaseLogger, "log_level", logging.DEBUG)
 
 
-def test_gc_nan_values_load_as_null(tmp_path, caplog) -> None:
+def test_gc_nan_values_load_as_null(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     clean_nc = _copy_nc(tmp_path, "clean")
     nan_nc = _copy_nc(tmp_path, "nan")
     with netCDF4.Dataset(nan_nc, "r+") as ds:
@@ -131,7 +131,7 @@ def test_gc_nan_values_load_as_null(tmp_path, caplog) -> None:
                 assert n_row[col] == c_val, (ii, col)
 
 
-def test_tc_nan_values_load_as_null(tmp_path, caplog) -> None:
+def test_tc_nan_values_load_as_null(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     nc = _copy_nc(tmp_path, "tc")
     n_events = 3
     with netCDF4.Dataset(nc, "r+") as ds:
@@ -142,7 +142,7 @@ def test_tc_nan_values_load_as_null(tmp_path, caplog) -> None:
         ds.variables["tc_amps"][1] = numpy.nan
 
     opts = _base_opts(tmp_path / "mission")
-    con = Utils.open_mission_database(opts)  # ty: ignore[invalid-argument-type]
+    con = Utils.open_mission_database(opts)
     assert con is not None
     caplog.set_level(logging.WARNING)
     with netCDF4.Dataset(nc) as nci:
@@ -162,8 +162,8 @@ def test_tc_nan_values_load_as_null(tmp_path, caplog) -> None:
     ("val", "expected"),
     [
         (numpy.ma.masked, None),
-        (numpy.ma.masked_array(1.5, mask=True), None),
-        (numpy.ma.masked_array(1.5, mask=False), 1.5),
+        (numpy.ma.MaskedArray(1.5, mask=True), None),
+        (numpy.ma.MaskedArray(1.5, mask=False), 1.5),
         (numpy.nan, None),
         (numpy.inf, None),
         (-numpy.inf, None),
@@ -177,15 +177,15 @@ def test_tc_nan_values_load_as_null(tmp_path, caplog) -> None:
         (None, None),
     ],
 )
-def test_sql_value(val, expected) -> None:
+def test_sql_value(val: object, expected: object) -> None:
     out = BaseDB._sql_value(val)
     assert out == expected
     assert type(out) is type(expected)
 
 
-def test_insert_column_binds_values(tmp_path) -> None:
+def test_insert_column_binds_values(tmp_path: pathlib.Path) -> None:
     opts = _base_opts(tmp_path / "mission")
-    con = Utils.open_mission_database(opts)  # ty: ignore[invalid-argument-type]
+    con = Utils.open_mission_database(opts)
     assert con is not None
     cur = con.cursor()
     cur.execute("INSERT INTO dives(dive) VALUES(?)", (DIVE,))

@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots internal pressure and RH"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots internal pressure and RH."""
 
 import collections
 import pathlib
@@ -93,6 +90,12 @@ additional_plot = collections.namedtuple(
 def add_additional_trace(
     fig: plotly.graph_objects.Figure, add_plot: additional_plot
 ) -> None:
+    """Adds an additional_plot's column as a line trace.
+
+    Args:
+        fig: The figure.
+        add_plot: The trace to add.
+    """
     fig.add_trace(
         {
             "name": add_plot.trace_name,
@@ -119,7 +122,18 @@ def mission_int_sensors(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots internal pressure, RH, temp"""
+    """Plots internal pressure, RH, temp.
+
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     log_info("Starting mission_int_sensors")
 
     if dbcon is None:

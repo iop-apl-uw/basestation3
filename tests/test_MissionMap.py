@@ -35,7 +35,6 @@ import sqlite3
 
 import pytest
 
-import Base  # noqa: F401 - import order: avoids the CalibConst circular import
 import BaseOpts
 import PlotUtils
 from Plotting import MissionMap
@@ -66,7 +65,7 @@ def test_mission_map_ignores_swapped_lat_limits(tmp_path: pathlib.Path, caplog: 
         tmp_path, "lat_north = 71.25;\nlat_south = 72.75;\nlon_west = -69;\nlon_east = -64.5;\n"
     )
     with caplog.at_level(logging.WARNING):
-        _, files = MissionMap.mission_map(base_opts, ["SG261 test"], dbcon=conn)
+        _, files = MissionMap.mission_map(base_opts, "SG261 test", dbcon=conn)
     assert "lat_south (72.75) is not south of lat_north (71.25)" in caplog.text
     assert "ignoring the plot limits" in caplog.text
     assert files
@@ -80,6 +79,6 @@ def test_mission_map_without_bathymetry_in_extent(tmp_path: pathlib.Path, caplog
         tmp_path, "lat_north = 72.75;\nlat_south = 71.25;\nlon_west = -64.5;\nlon_east = -69;\n"
     )
     with caplog.at_level(logging.WARNING):
-        _, files = MissionMap.mission_map(base_opts, ["SG261 test"], dbcon=conn)
+        _, files = MissionMap.mission_map(base_opts, "SG261 test", dbcon=conn)
     assert "No bathymetry within the map extent" in caplog.text
     assert "Traceback" not in caplog.text

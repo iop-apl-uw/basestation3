@@ -44,7 +44,7 @@ import testutils
 import Base
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import tridente_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import tridente_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 
 @pytest.mark.parametrize(

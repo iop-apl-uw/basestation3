@@ -28,11 +28,13 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for creating mission profile from a Seaglider's dive profiles"""
+"""Routines for creating mission profile from a Seaglider's dive profiles."""
 
+import collections.abc
 import cProfile
 import functools
 import os
+import pathlib
 import pdb
 import pprint
 import pstats
@@ -41,7 +43,9 @@ import time
 import traceback
 import warnings
 
+import netCDF4
 import numpy as np
+import numpy.typing as npt
 
 import BaseDotFiles
 import BaseGZip
@@ -67,35 +71,41 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
         pdb.post_mortem(traceb)
 
 
-def bin_data(bin_width, which_half, include_empty_bins, depth_m_v, inp_data_columns):
-    """Bins data accorrding to the specified bin_width
+def bin_data(
+    bin_width: float,
+    which_half: Globals.WhichHalf,
+    include_empty_bins: bool,
+    depth_m_v: npt.NDArray[np.floating],
+    inp_data_columns: collections.abc.Sequence[npt.NDArray[np.floating]],
+) -> tuple | list:
+    """Bins data according to the specified bin_width.
 
     Note: deepest bin is included in the down profile
 
-    Input:
-        bin_width - width of bin, in meters
-        which_half - see WhichHalf for details
-        include_empty_bins - Should the empty bins be included or eliminated?
-        depth_m_v - vehicle depth (corrected for latitude), in meters
-        inp_data_columns - list of data columns - each the same length as depth_m_v
+    Args:
+        bin_width: Width of a bin, in meters.
+        which_half: Which part of the profile to bin (see Globals.WhichHalf).
+        include_empty_bins: True to keep the empty bins, False to drop them.
+        depth_m_v: Vehicle depth (corrected for latitude), in meters.
+        inp_data_columns: The data columns, each the same length as depth_m_v.
 
-    Output:
-        obs_bin - number of observations for each bin
-        depth_m_bin - depth in m, binned
-        data_columns_bin - data colums binned
+    Returns:
+        (obs_bin, depth_m_bin, data_columns_bin) - the number of observations in each bin, the
+        binned depth (m) and the binned data columns (float64 arrays); [None, None, None] on an
+        unexpected error.
 
+    Raises:
+        ValueError: For a combined profile without empty bins (not supported - no caller asks for it).
     """
-
     if not include_empty_bins and which_half == Globals.WhichHalf.combine:
-        log_error("Combined profiles and stripping empty bins not currently supported")
-        return None
+        raise ValueError("Combined profiles and stripping empty bins not currently supported")
 
     try:
         num_data_cols = len(inp_data_columns)
@@ -372,23 +382,54 @@ def bin_data(bin_width, which_half, include_empty_bins, depth_m_v, inp_data_colu
 # as an 'auxillary_variable').
 
 
-def make_mission_profile(dive_nc_profile_names, base_opts):
-    """Creates a mission profile from a list of dive profiles
+def _create_nc_var(
+    nc_file: netCDF4.Dataset,
+    var_name: str,
+    var_dims: tuple[str, ...],
+    profile: bool,
+    value: object = None,
+    additional_meta_data_d: dict | None = None,
+    remove_meta_data: list[str] | None = None,
+    timeseries_val: bool | str = False,
+) -> netCDF4.Variable:
+    """BaseNetCDF.create_nc_var, for a variable the mission profile can't do without.
 
-    Input:
-        dive_nc_profile_names - A list of fully qualified dive profile filenames.
-        base_opts - command-line options structure
+    Args:
+        nc_file: The file to create it in.
+        var_name: The variable.
+        var_dims: Its dimensions.
+        profile: Whether the file is a profile file.
+        value: A value to assign, if any.
+        additional_meta_data_d: Attributes overriding the metadata table's.
+        remove_meta_data: Attributes to leave out.
+        timeseries_val: Whether value is a timeseries value, or the type code to store it as.
 
     Returns:
-        tuple(ret_val, mission_profile_name)
-        ret_val
-            0 - success
-            1 - failure
-        mission_profile_name - the name possibly changed from the input parameter
+        The variable.
 
     Raises:
+        RuntimeError: If create_nc_var couldn't create it (it logs why).
     """
+    var = BaseNetCDF.create_nc_var(
+        nc_file, var_name, var_dims, profile, value, additional_meta_data_d, remove_meta_data, timeseries_val
+    )
+    if var is None:
+        raise RuntimeError(f"Could not create {var_name} in {nc_file.filepath()}")
+    return var
 
+
+def make_mission_profile(
+    dive_nc_profile_names: list[pathlib.Path], base_opts: BaseOpts.BaseOptions
+) -> tuple[int, pathlib.Path | None]:
+    """Creates a mission profile from a list of dive profiles.
+
+    Args:
+        dive_nc_profile_names: The dive netCDF files (sorted in place by dive).
+        base_opts: Options object.
+
+    Returns:
+        (0 for success or 1 for failure, the mission profile file - None if not yet named).
+    """  # noqa: DOC501,DOC503 - RuntimeError skips a dive; caught in the dive loop
     if base_opts.dump_whole_mission_config:
         Utils.dump_mission_cfg(sys.stdout, BaseNetCDF.nc_var_metadata)
         return (0, None)
@@ -420,9 +461,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         wh_file = "combine"
         wh_str = "Up and Down profile combined"
     else:
-        log_error(
-            "Unknown WhichHalf %d - assuming %d" % which_half, Globals.WhichHalf.both
-        )
+        log_error(f"Unknown WhichHalf {which_half} - assuming {Globals.WhichHalf.both}")
         wh_file = "up_and_down"
         wh_str = "Up and Down profile"
 
@@ -894,7 +933,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
     #
     BaseNetCDF.write_nc_globals(mission_profile_file, master_globals_d, base_opts)
     # Where to store all the variables
-    mission_nc_var_d = {}
+    mission_nc_var_d: dict[str, netCDF4.Variable | np.ndarray] = {}
 
     # Was unlimited...
     # NOTE: the number of data points is the number of dives * number of profiles (1 or 2)
@@ -932,7 +971,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
     #     # override the nc_coordinates declaration (NO!)
     #     aux_attrs = {nc_coordinates: "dive_number"}  # DEAD
     # YUCK! We reuse this variable name, which normally is part of ctd_results_info
-    mission_nc_var_d["depth"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["depth"] = _create_nc_var(
         mission_profile_file,
         "depth",
         (BaseNetCDF.nc_dim_depth,),
@@ -950,7 +989,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
 
     # Create the profile vars
     # if False:
-    #     mission_nc_var_d["dive_number"] = BaseNetCDF.create_nc_var(
+    #     mission_nc_var_d["dive_number"] = _create_nc_var(
     #         mission_profile_file,
     #         "dive_number",
     #         (BaseNetCDF.nc_dim_profile,),
@@ -959,7 +998,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
     #         {nc_coordinates: "depth"},
     #     )  # DEAD
     # else:
-    mission_nc_var_d["dive_number"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["dive_number"] = _create_nc_var(
         mission_profile_file,
         "dive_number",
         (BaseNetCDF.nc_dim_profile,),
@@ -968,7 +1007,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         None,
         timeseries_val=True,
     )
-    mission_nc_var_d["trajectory"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["trajectory"] = _create_nc_var(
         mission_profile_file,
         "trajectory",
         (BaseNetCDF.nc_dim_trajectory_info,),
@@ -977,7 +1016,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         None,
         timeseries_val=True,
     )
-    mission_nc_var_d["year"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["year"] = _create_nc_var(
         mission_profile_file,
         "year",
         (BaseNetCDF.nc_dim_profile,),
@@ -986,7 +1025,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["month"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["month"] = _create_nc_var(
         mission_profile_file,
         "month",
         (BaseNetCDF.nc_dim_profile,),
@@ -995,7 +1034,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["date"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["date"] = _create_nc_var(
         mission_profile_file,
         "date",
         (BaseNetCDF.nc_dim_profile,),
@@ -1004,7 +1043,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d[BaseNetCDF.nc_sg_time_var] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d[BaseNetCDF.nc_sg_time_var] = _create_nc_var(
         mission_profile_file,
         BaseNetCDF.nc_sg_time_var,
         (BaseNetCDF.nc_dim_profile,),
@@ -1013,7 +1052,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["hour"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["hour"] = _create_nc_var(
         mission_profile_file,
         "hour",
         (BaseNetCDF.nc_dim_profile,),
@@ -1022,10 +1061,10 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["dd"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["dd"] = _create_nc_var(
         mission_profile_file, "dd", (BaseNetCDF.nc_dim_profile,), True, None, aux_attrs
     )
-    mission_nc_var_d["longitude"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["longitude"] = _create_nc_var(
         mission_profile_file,
         "longitude",
         (BaseNetCDF.nc_dim_profile,),
@@ -1034,7 +1073,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["latitude"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["latitude"] = _create_nc_var(
         mission_profile_file,
         "latitude",
         (BaseNetCDF.nc_dim_profile,),
@@ -1043,7 +1082,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["start_time"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["start_time"] = _create_nc_var(
         mission_profile_file,
         "start_time",
         (BaseNetCDF.nc_dim_profile,),
@@ -1052,7 +1091,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["end_time"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["end_time"] = _create_nc_var(
         mission_profile_file,
         "end_time",
         (BaseNetCDF.nc_dim_profile,),
@@ -1061,7 +1100,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["start_latitude"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["start_latitude"] = _create_nc_var(
         mission_profile_file,
         "start_latitude",
         (BaseNetCDF.nc_dim_profile,),
@@ -1070,7 +1109,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["end_latitude"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["end_latitude"] = _create_nc_var(
         mission_profile_file,
         "end_latitude",
         (BaseNetCDF.nc_dim_profile,),
@@ -1079,7 +1118,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["start_longitude"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["start_longitude"] = _create_nc_var(
         mission_profile_file,
         "start_longitude",
         (BaseNetCDF.nc_dim_profile,),
@@ -1088,7 +1127,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         aux_attrs,
         timeseries_val=True,
     )
-    mission_nc_var_d["end_longitude"] = BaseNetCDF.create_nc_var(
+    mission_nc_var_d["end_longitude"] = _create_nc_var(
         mission_profile_file,
         "end_longitude",
         (BaseNetCDF.nc_dim_profile,),
@@ -1109,7 +1148,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
     for dive_varname in included_binned_vars:
         md = BaseNetCDF.nc_var_metadata[dive_varname]
         include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
-        mission_nc_var_d[dive_varname] = BaseNetCDF.create_nc_var(
+        mission_nc_var_d[dive_varname] = _create_nc_var(
             mission_profile_file,
             dive_varname,
             (BaseNetCDF.nc_dim_profile, BaseNetCDF.nc_dim_depth),
@@ -1335,7 +1374,7 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
     # create scalar nc variables
     for scalar_var in included_scalar_vars:
         values = mission_nc_var_d[scalar_var]
-        mission_nc_var_d[scalar_var] = BaseNetCDF.create_nc_var(
+        mission_nc_var_d[scalar_var] = _create_nc_var(
             mission_profile_file,
             scalar_var,
             (BaseNetCDF.nc_dim_profile,),
@@ -1356,9 +1395,9 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
         if BaseGZip.compress(mission_profile_name, mission_profile_name_gz):
             log_warning("Failed to compress %s" % mission_profile_name)
     else:
-        if os.path.exists(mission_profile_name_gz):
+        if mission_profile_name_gz.exists():
             try:
-                os.remove(mission_profile_name_gz)
+                mission_profile_name_gz.unlink()
             except Exception:
                 log_error("Couldn't remove %s" % mission_profile_name_gz)
 
@@ -1366,14 +1405,13 @@ def make_mission_profile(dive_nc_profile_names, base_opts):
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Command line driver for creating mission profiles from single dive netCDF files
+    """Command line driver for creating mission profiles from single dive netCDF files.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
-        0 - success
-        1 - failure
-
-    Raises:
-        None - all exceptions are caught and logged
+        0 for success, 1 for failure.
     """
     base_opts = BaseOpts.BaseOptions(
         "Command line driver for creating mission profiles from single dive netCDF files",
@@ -1433,7 +1471,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

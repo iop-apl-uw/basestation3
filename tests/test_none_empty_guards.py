@@ -34,21 +34,23 @@ import asyncio
 import pathlib
 import sys
 import types
+import typing
 
 import numpy as np
 import pytest
 
+import BaseOpts
 import ExtractTimeseries
 import FlightModel
 import rafos
 import Utils2
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import tmicl_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import tmicl_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 
 @pytest.mark.parametrize("data", [np.empty((0, 3)), np.ones((3, 2))[:0], None])
-def test_tmicl_eng_file_reader_no_data(data, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tmicl_eng_file_reader_no_data(data: np.ndarray | None, monkeypatch: pytest.MonkeyPatch) -> None:
     """An array from the binary branch made "if not data" raise; empty or None skips the file."""
     monkeypatch.setattr(tmicl_ext, "extract_file_metadata", lambda *_: ({"columns": "time a b"}, None))
     monkeypatch.setattr(tmicl_ext, "extract_file_data", lambda *_: data)
@@ -69,12 +71,38 @@ def test_flight_checkpoint_before_any_dive(tmp_path: pathlib.Path, monkeypatch: 
     db = tmp_path / "flight_dive_data.pkl"
     capture = types.SimpleNamespace(stopStringCapture=lambda: "", startStringCapture=lambda: None)
     monkeypatch.setattr(FlightModel.BaseLogger, "self", capture, raising=False)
-    monkeypatch.setattr(FlightModel, "flight_dive_data_filename", str(db))
+    monkeypatch.setattr(FlightModel, "flight_dive_data_filename", db)
     monkeypatch.setattr(FlightModel, "flight_dive_data_d", {"last_updated": 0, "history": ""})
     monkeypatch.setattr(FlightModel, "flight_dive_nums", [])
     monkeypatch.setattr(FlightModel, "checkpoint_flight_dive_data", True)
     monkeypatch.setattr(FlightModel, "dump_checkpoint_data_matfiles", False)
-    monkeypatch.setattr(FlightModel, "flight_directory", str(tmp_path))
-    FlightModel.save_flight_database(None)
+    monkeypatch.setattr(FlightModel, "flight_directory", tmp_path)
+    FlightModel.save_flight_database(typing.cast("BaseOpts.BaseOptions", None))  # base_opts is unused there
     assert db.exists()
     assert not list(tmp_path.glob("fdd_*"))
+
+
+def test_flight_figure_without_flight_directory(caplog: pytest.LogCaptureFixture) -> None:
+    """Writing an FM figure before main() set flight_directory logs and writes nothing."""
+    FlightModel.set_globals()
+    FlightModel.write_figure("dv0001_test.webp")
+    FlightModel.write_figure_plotly(typing.cast("BaseOpts.BaseOptions", None), "dv0001_test", None)
+    assert caplog.text.count("flight_directory not set") == 2
+
+
+def test_flight_load_dive_data_before_setup() -> None:
+    """Without nc_path_format (set in main()) a dive isn't loaded - and isn't marked bad."""
+    FlightModel.set_globals()
+    dd = FlightModel.flight_data(1)
+    assert FlightModel.load_dive_data(typing.cast("BaseOpts.BaseOptions", None), dd) is None
+    assert dd.dive_data_ok is None
+    assert FlightModel.load_dive_data_DAC(typing.cast("BaseOpts.BaseOptions", None), dd) is None
+
+
+def test_flight_solvers_before_setup() -> None:
+    """The a/b grid solvers and process_dive stop when the flight database isn't set up."""
+    FlightModel.set_globals()
+    base_opts = typing.cast("BaseOpts.BaseOptions", None)
+    assert FlightModel.solve_ab_grid(base_opts, [1], 0) is None
+    assert FlightModel.solve_ab_DAC(base_opts, 1, np.zeros((1, 1)), 0, 0, 0.0) is False
+    assert FlightModel.process_dive(base_opts, 1, {1: 0.0}, []) == 1

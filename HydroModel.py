@@ -27,8 +27,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Contains the seaglider hydro-dynamic model
-"""
+"""Contains the seaglider hydro-dynamic model."""
 import math
 import warnings
 
@@ -45,16 +44,20 @@ m2cm = 100  # m to cm
 cm2m = 0.01  # cm to m
 
 
-def find_stalled(speed_v, vehicle_pitch_degrees_v, calib_consts):
-    """Determine where stalled
-    Inputs:
-    speed_v -- glider speeds
-    vehicle_pitch_degrees_v -- vehicle pitch
-    num_rows -- size of speed vector
-    calib_consts - calibration constants
+def find_stalled(
+    speed_v: np.ndarray,
+    vehicle_pitch_degrees_v: np.ndarray,
+    calib_consts: dict,
+) -> list[int]:
+    """Determine where stalled.
 
-    Outputs:
-    stalled_i_v - indices of any stall points
+    Args:
+        speed_v: glider speeds
+        vehicle_pitch_degrees_v: vehicle pitch
+        calib_consts: calibration constants (max_stall_speed, min_stall_angle, min_stall_speed)
+
+    Returns:
+        stalled_i_v - indices of any stall points
     """
     # what about speed_v[i].imag ## get the imaginary part...
     max_stall_speed = calib_consts["max_stall_speed"]
@@ -132,15 +135,20 @@ loop_count = (
 hydro_loop_count = 100
 
 
-def glide_slope(w_cm_s_v, vehicle_pitch_rad_v, calib_consts):
-    """
-    Compute the glide slope, base on observed vertical velocity (pressure change), vehicle pitch,
-    and hydrodynamic constants.  Assumes constant bouyancy throught the dive (rho0)
+def glide_slope(
+    w_cm_s_v: np.ndarray,
+    vehicle_pitch_rad_v: np.ndarray,
+    calib_consts: dict,
+) -> tuple[bool, np.ndarray, np.ndarray, list[int]]:
+    """Compute the glide slope.
 
-    Input:
-        w - (observed) vertical velocity cm/s
-        pitch - observed vehicle pitch (radians, positive nose up)
-        calib_consts - that contain
+    Based on observed vertical velocity (pressure change), vehicle pitch,
+    and hydrodynamic constants.  Assumes constant bouyancy throught the dive (rho0).
+
+    Args:
+        w_cm_s_v: (observed) vertical velocity cm/s
+        vehicle_pitch_rad_v: observed vehicle pitch (radians, positive nose up)
+        calib_consts: that contain
                         hd_a, hd_b, hd_c - hydrodynamic parameters for lift, drag, and induced drag
                         rho - density of deep water (maximum density encountered)
 
@@ -149,11 +157,7 @@ def glide_slope(w_cm_s_v, vehicle_pitch_rad_v, calib_consts):
         speed - total vehicle speed through the water (cm/s)
         glide angle - radians, positive nose up
         stalled_i_v - locations where stalled
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
     """
-
     num_rows = len(w_cm_s_v)
     hd_a = calib_consts["hd_a"]
     hd_b = calib_consts["hd_b"]
@@ -271,25 +275,29 @@ def glide_slope(w_cm_s_v, vehicle_pitch_rad_v, calib_consts):
 
 
 # CONSIDER rename hydro_model to buoyancy_pitch_model
-def hydro_model(buoyancy_v, vehicle_pitch_degrees_v, calib_consts):
-    """Compute vehicle speed and glide angle from buoyancy and observed pitch
+def hydro_model(
+    buoyancy_v: np.ndarray,
+    vehicle_pitch_degrees_v: np.ndarray,
+    calib_consts: dict,
+) -> tuple[bool, np.ndarray, np.ndarray, list[int] | np.ndarray]:
+    """Compute vehicle speed and glide angle from buoyancy and observed pitch.
 
     Usage: converged,umag,theta,stalled_i_v = hydro_model(buoyancy_v, vehicle_pitch_degrees_v, calib_consts)
 
-    Input:
-        buoyancy_v - n_pts vector (grams, positive is upward)
-        vehicle_pitch_degrees_v - observed vehicle pitch (degrees (! not radians), positive nose up)
-        calib_consts - that contain
-           hd_a, hd_b, hd_c - hydrodynamic parameters for lift, drag, and induced drag
-           hd_s - how drag scales by shape
-           rho - density of deep water (maximum density encountered)
-           glider_length - the length of the vehicle
+    Args:
+        buoyancy_v: n_pts vector (grams, positive is upward)
+        vehicle_pitch_degrees_v: observed vehicle pitch (degrees (! not radians), positive nose up)
+        calib_consts: that contain
+            hd_a, hd_b, hd_c - hydrodynamic parameters for lift, drag, and induced drag
+            hd_s - how drag scales by shape
+            rho - density of deep water (maximum density encountered)
+            glider_length - the length of the vehicle
 
     Returns:
         converged - whether the iterative solution converged
         theta - glide angle in radians, positive nose up
         umag - total vehicle speed through the water (cm/s)
-        stalled_i_v - locations where stalled
+        stalled_i_v - locations where stalled (every point if nowhere is flying)
 
     Reference:
        flightvec0.m (CCE)
@@ -297,7 +305,6 @@ def hydro_model(buoyancy_v, vehicle_pitch_degrees_v, calib_consts):
 
     hd_a is in 1/deg. units, hd_b has dimensions q^(1/4), hd_c is in 1/deg.^2 units
     """
-
     # Size of the vectors
     num_rows = len(buoyancy_v)
     hd_a = calib_consts["hd_a"]

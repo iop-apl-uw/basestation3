@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for creating mission profile from a Seaglider's dive profiles"""
+"""Routines for creating mission profile from a Seaglider's dive profiles."""
 
 import contextlib
 import cProfile
@@ -68,7 +68,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -85,20 +85,15 @@ def DEBUG_PDB_F() -> None:
 def make_mission_timeseries(
     dive_nc_profile_names: list[pathlib.Path], base_opts: BaseOpts.BaseOptions
 ) -> tuple[int, pathlib.Path | None]:
-    """Creates a single time series from a list of dive netCDF files
+    """Creates a single time series from a list of dive netCDF files.
 
-    Input:
-        dive_nc_profile_names - A list of fully qualified dive profile filenames.
-        base_opts - command-line options structure
+    Args:
+        dive_nc_profile_names: The dive netCDF files.
+        base_opts: Options object.
 
     Returns:
-        tuple(ret_val, mission_timeseries_name)
-        ret_val
-            0 - success
-            1 - failure
-        mission_timeseries_name - the name possibly changed from the input parameter
-    """
-
+        (0 for success or 1 for failure, the mission timeseries file - None if not yet named).
+    """  # noqa: DOC501,DOC503 - RuntimeError skips a dive; caught in the dive loop
     if base_opts.dump_whole_mission_config:
         Utils.dump_mission_cfg(sys.stdout, BaseNetCDF.nc_var_metadata)
         return (0, None)
@@ -192,7 +187,6 @@ def make_mission_timeseries(
 
     ret_val = 0
 
-    add_dive_number_coordinates = False
     master_nc_info_d = {}
     master_globals_d = {}
     master_instruments_d = {}
@@ -688,25 +682,14 @@ def make_mission_timeseries(
     for var in list(mission_nc_var_d.keys()):
         try:
             md = BaseNetCDF.nc_var_metadata[var]
-            _, _, meta_data_d, mdp_dim_info = md
+            _, _, _, mdp_dim_info = md
             dim_names = BaseNetCDF.nc_scalar  # assume scalar (should this ever be?)
-            mmt_var_aux = None
+            mmt_var_aux: dict = {}  # a scalar has nothing to add
             if mdp_dim_info:
                 for mdi in mdp_dim_info:
                     dim_name = master_nc_info_d[mdi]
                     dim_names = dim_names + (dim_name,)
                     mmt_var_aux = {}
-                    if add_dive_number_coordinates:  # DEAD
-                        mmt_varname = BaseNetCDF.nc_mdp_mmt_vars[mdi]
-                        if mmt_varname != var:  # avoid self reference
-                            try:
-                                mmt_var_aux = meta_data_d[BaseNetCDF.nc_coordinates]
-                                mmt_var_aux = "%s %s" % (mmt_var_aux, mmt_varname)
-                            except KeyError:
-                                mmt_var_aux = mmt_varname
-                            mmt_var_aux.update(
-                                {BaseNetCDF.nc_coordinates: mmt_var_aux}
-                            )  # This will override the default
                     if not rename_ctd_dim:
                         try:
                             instrument_var = master_instruments_d[var]
@@ -801,9 +784,9 @@ def make_mission_timeseries(
         if BaseGZip.compress(mission_timeseries_name, mission_timeseries_name_gz):
             log_warning("Failed to compress %s" % mission_timeseries_name)
     else:
-        if os.path.exists(mission_timeseries_name_gz):
+        if mission_timeseries_name_gz.exists():
             try:
-                os.remove(mission_timeseries_name_gz)
+                mission_timeseries_name_gz.unlink()
             except Exception:
                 log_error("Couldn't remove %s" % mission_timeseries_name_gz)
 
@@ -811,15 +794,13 @@ def make_mission_timeseries(
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Command line driver for creating mission timeseries from single dive netCDF files
+    """Command line driver for creating mission timeseries from single dive netCDF files.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
-        0 - success
-        1 - failure
-
-    Raises:
-        None - all exceptions are caught and logged
-
+        0 for success, 1 for failure.
     """
     base_opts = BaseOpts.BaseOptions(
         "Command line driver for creating mission timeseries from single dive netCDF files",
@@ -881,7 +862,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

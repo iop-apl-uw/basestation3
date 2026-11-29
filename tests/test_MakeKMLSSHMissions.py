@@ -41,7 +41,7 @@ from collections.abc import Iterator
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "ssh"))
-import MakeKMLSSHMissions  # noqa: E402  # ty: ignore[unresolved-import]
+import MakeKMLSSHMissions  # noqa: E402  # ty: ignore[import-not-found]
 
 import SiteConfig
 from BaseLog import BaseLogger
@@ -90,7 +90,7 @@ class FakeBaseOpts:
     def __init__(self, tmp_path: pathlib.Path, **overrides: object) -> None:
         self.data_dir = tmp_path / "data"
         self.mission_yml = tmp_path / "missions.yml"
-        self.sites_config = tmp_path / "sites.yml"
+        self.sites_config: pathlib.Path | None = tmp_path / "sites.yml"
         self.jobs = 1
         self.force = False
         self.fetch_ssh = False

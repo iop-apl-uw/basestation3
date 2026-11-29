@@ -28,7 +28,7 @@
 ## ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ## POSSIBILITY OF SUCH DAMAGE.
 
-"""Basestation implimentation of gzip and gunzip"""
+"""Basestation implimentation of gzip and gunzip."""
 
 import cProfile
 import gzip
@@ -50,8 +50,15 @@ from BaseLog import BaseLogger, log_critical, log_debug, log_error, log_info
 FTEXT, FHCRC, FEXTRA, FNAME, FCOMMENT = 1, 2, 4, 8, 16
 
 
-def read32(input_file):
-    """Read a 32 bit value as a char and convert to an int"""
+def read32(input_file: typing.BinaryIO) -> int:
+    """Reads a little-endian 32 bit value.
+
+    Args:
+        input_file: The open (binary) file.
+
+    Returns:
+        The value.
+    """
     v = ord(input_file.read(1))
     v += ord(input_file.read(1)) << 8
     v += ord(input_file.read(1)) << 16
@@ -101,32 +108,44 @@ def compress(
 #    return n & 4294967295
 
 
-def U32(i):
-    """Return i as an unsigned integer, assuming it fits in 32 bits.
+def U32(i: int) -> int:
+    """Returns i as an unsigned integer, assuming it fits in 32 bits.
 
-    If it's >= 2GB when viewed as a 32-bit unsigned int, return a long.
+    Args:
+        i: The value (possibly negative, as a signed 32-bit int).
+
+    Returns:
+        The unsigned value.
     """
     if i < 0:
         i += 1 << 32
     return i
 
 
-def decompress(input_file_name, output_file_or_file_name):
-    """Takes two open files as input
-    Return 0 for success, -1 for warning, 1 for failure
+def decompress(
+    input_file_name: str | pathlib.Path, output_file_or_file_name: str | pathlib.Path | io.IOBase
+) -> int:
+    """Decompresses a gzipped file (as the glider writes them), checking its CRC and length.
+
+    Args:
+        input_file_name: The gzipped file.
+        output_file_or_file_name: Where the data goes - a file name, or an open (binary) file.
+
+    Returns:
+        0 for success, -1 for a warning, 1 for failure (logged).
     """
     # set up logging
     retval = 0
 
     try:
-        input_file = open(input_file_name, "rb")
+        input_file = pathlib.Path(input_file_name).open("rb")
     except OSError as exception:
         log_error("Could not open %s (%s)" % (input_file_name, exception.args))
         return 1
 
     if isinstance(output_file_or_file_name, (str, pathlib.Path)):
         try:
-            output_file = open(output_file_or_file_name, "wb")
+            output_file = pathlib.Path(output_file_or_file_name).open("wb")
         except OSError as exception:
             log_error(
                 "Could not open %s (%s)" % (output_file_or_file_name, exception.args)
@@ -257,15 +276,15 @@ def decompress(input_file_name, output_file_or_file_name):
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Decompresses files from the glider to stdout
+    """Decompresses files from the glider to stdout.
+
+    Args:
+        cmdline_args: The command line arguments (default sys.argv[1:]).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     base_opts = BaseOpts.BaseOptions(
         "Decompresses files from the glider to stdout",
@@ -310,7 +329,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

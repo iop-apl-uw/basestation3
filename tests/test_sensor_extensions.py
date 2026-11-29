@@ -34,6 +34,7 @@ import array
 import pathlib
 import pdb
 import sys
+from collections.abc import Iterator
 
 import numpy as np
 import pytest
@@ -44,9 +45,9 @@ import BaseOpts
 import Sensors
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import legato_ext  # noqa: E402  # ty: ignore[unresolved-import]
-import pmar_ext  # noqa: E402  # ty: ignore[unresolved-import]
-import tridente_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import legato_ext  # noqa: E402  # ty: ignore[import-not-found]
+import pmar_ext  # noqa: E402  # ty: ignore[import-not-found]
+import tridente_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 
 def test_legato_fast_salinity_remaps_to_legato_salinity() -> None:
@@ -125,7 +126,7 @@ def test_cnf_columns_bad_line() -> None:
 
 
 @pytest.fixture(scope="module")
-def sensors_initialized(tmp_path_factory: pytest.TempPathFactory):
+def sensors_initialized(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Every installed sensor extension initialized, as at the start of a Base.py run."""
     Sensors.set_globals()
     BaseNetCDF.set_globals()

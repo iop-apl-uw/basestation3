@@ -30,9 +30,6 @@
 
 """Plots dive vertical velocty and estimates C_VBD"""
 
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
-
 import os
 import pathlib
 import typing

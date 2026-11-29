@@ -75,7 +75,7 @@ def test_parse_mag_cal_returns_callable_pqrc() -> None:
     assert abc is not None
     assert callable(pqrc)
     # compassTransform must not raise when given parseMagCal's own output.
-    heading = BaseMagCal.compassTransform(abc, pqrc, pitchAD=100.0, roll_deg=0.0, pitch_deg=10.0, mag=np.zeros(3))
+    heading = BaseMagCal.compassTransform(abc, pqrc, pitchAD=100.0, roll_deg=0.0, pitch_deg=10.0, mag=(0.0, 0.0, 0.0))
     assert heading is not None
 
 
@@ -83,16 +83,16 @@ def test_parse_mag_cal_returns_callable_pqrc() -> None:
     "magcal_filename,required_msgs,allowed_msgs",
     test_cases,
 )
-def test_simpleplotextensionbase(tmp_path, caplog, magcal_filename, required_msgs, allowed_msgs):
+def test_simpleplotextensionbase(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, magcal_filename: str, required_msgs: list[str], allowed_msgs: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
     mission_dir = tmp_path / "mission_dir"
-    magcal_filename = mission_dir / magcal_filename
+    magcal_path = mission_dir / magcal_filename
 
     testutils.run_mission(
         data_dir,
         mission_dir,
         Base.main,
-        f"--verbose  --local --no-notify_vis --skip_flight_model --plot_types none --ignore_flight_model --magcalfile {magcal_filename} --mission_dir {mission_dir}".split(),
+        f"--verbose  --local --no-notify_vis --skip_flight_model --plot_types none --ignore_flight_model --magcalfile {magcal_path} --mission_dir {mission_dir}".split(),
         caplog,
         allowed_msgs,
         required_msgs=required_msgs,
@@ -103,16 +103,16 @@ def test_simpleplotextensionbase(tmp_path, caplog, magcal_filename, required_msg
     "magcal_filename,required_msgs,allowed_msgs",
     test_cases,
 )
-def test_simpleplotextensionMDP(tmp_path, caplog, magcal_filename, required_msgs, allowed_msgs):
+def test_simpleplotextensionMDP(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, magcal_filename: str, required_msgs: list[str], allowed_msgs: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal_ncf")
     mission_dir = tmp_path / "mission_dir"
-    magcal_filename = mission_dir / magcal_filename
+    magcal_path = mission_dir / magcal_filename
 
     testutils.run_mission(
         data_dir,
         mission_dir,
         MakeDiveProfiles.main,
-        f"--verbose  --magcalfile {magcal_filename} --mission_dir {mission_dir} 2".split(),
+        f"--verbose  --magcalfile {magcal_path} --mission_dir {mission_dir} 2".split(),
         caplog,
         allowed_msgs,
         required_msgs=required_msgs,
@@ -174,7 +174,7 @@ def test_build_fit_line_text_negative_values_not_swallowed() -> None:
     assert fit_line == 'hard0="-1.5 -20.2 -100.0"'
 
 
-def test_magcal_handles_nan_magnetometer_sample(tmp_path, caplog: pytest.LogCaptureFixture) -> None:
+def test_magcal_handles_nan_magnetometer_sample(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A single NaN sample in eng_mag_x must not poison the whole hard-iron
     fit into an all-NaN result - regression test for a bug (sg196 dive 13)
     where a NaN anywhere in eng_mag_x/y/z propagated, via an unguarded
@@ -217,7 +217,7 @@ def test_magcal_handles_nan_magnetometer_sample(tmp_path, caplog: pytest.LogCapt
     assert np.isfinite(hard).all()
 
 
-def test_copy_button_copies_hard0_soft0(tmp_path, caplog: pytest.LogCaptureFixture) -> None:
+def test_copy_button_copies_hard0_soft0(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """The magcal plot's "Copy calibration" button copies the exact
     hard0=/soft0= text shown in the title to the clipboard, as plain
     (non-HTML) text.
@@ -260,7 +260,7 @@ def test_copy_button_copies_hard0_soft0(tmp_path, caplog: pytest.LogCaptureFixtu
         with playwright.sync_api.sync_playwright() as p:
             p.chromium.launch(headless=True).close()
     except Exception as exc:
-        pytest.skip(f"Chromium not available for Playwright ({exc})")
+        pytest.skip(f"Chromium not available for Playwright ({exc})")  # ty: ignore[too-many-positional-arguments]
 
     with playwright.sync_api.sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -378,7 +378,7 @@ def test_magcal_worker_phase_split_produces_different_fits(tmp_path: pathlib.Pat
     assert "(climb)" in fig_climb.layout.title.text
 
 
-def test_plot_mag_dive_climb_split(tmp_path, caplog: pytest.LogCaptureFixture) -> None:
+def test_plot_mag_dive_climb_split(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """--plot_magcal_dive_climb makes DiveMagCal emit dv####_magcal_dive/
     _climb instead of the combined dv####_magcal."""
     baseplot_options, data_dir_name, _nc_filename = _MAGCAL_DIVE

@@ -21,15 +21,19 @@
 ## ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
-"""
-AEM1-G-ZR (velo) basestation sensor extension
-"""
+"""AEM1-G-ZR (velo) basestation sensor extension."""
+
+import typing
 
 import numpy as np
 
 import BaseNetCDF
 from BaseLog import log_error, log_warning
 from MakeDiveProfiles import compute_dac, compute_displacements
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
 # from TraceArray import *  # REMOVE use only if we are tracing...
 
@@ -40,15 +44,17 @@ nc_dim_velo_results = "velo_result_data_point"
 nc_velo_time_var = "velo_results_time"
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
@@ -228,22 +234,26 @@ def init_sensor(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
     """
-
     if (
         l_dict is None
         or eng_f is None

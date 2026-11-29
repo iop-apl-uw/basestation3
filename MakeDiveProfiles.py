@@ -32,11 +32,12 @@
 ## - .cnf based sensors need to include descriptions, units and flag for inclusion in whole mission data fields for all columns
 ##
 
-"""Routines for creating dive profiles from a Seaglider's eng and log files"""
+"""Routines for creating dive profiles from a Seaglider's eng and log files."""
 
 import contextlib
 import copy
 import cProfile
+import dataclasses
 import io
 import math
 import os
@@ -47,6 +48,8 @@ import re
 import sys
 import time
 import traceback
+import typing
+from collections.abc import Callable, Mapping
 
 import gsw
 import netCDF4
@@ -91,7 +94,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -162,9 +165,6 @@ def calib_mass_ok(calib_consts: dict, what: object) -> bool:
 
     Returns:
         True if mass is a positive number, else False (after logging an error).
-
-    Raises:
-        Nothing.
     """
     mass = calib_consts.get("mass")
     if isinstance(mass, (int, float)) and not isinstance(mass, bool) and mass > 0:
@@ -177,17 +177,20 @@ def calib_mass_ok(calib_consts: dict, what: object) -> bool:
     return False
 
 
-def sg_config_constants(base_opts, calib_consts, log_deepglider=0, has_gpctd=False):
-    """Update, by side effect, critical calibration and control constants
-    with default values if not supplied
-    Input:
-    calib_consts - the initial constants from an actual sg_calib_constants.m file
-    has_gpctd - whether there is a gpctd onboard
+def sg_config_constants(
+    base_opts: BaseOpts.BaseOptions, calib_consts: dict[str, str | int | float], log_deepglider: int = 0, has_gpctd: bool = False
+) -> int:
+    """Fills in, by side effect, critical calibration and control constants with default values if not supplied.
+
+    Args:
+        base_opts: The options.
+        calib_consts: The constants from the sg_calib_constants.m file (updated in place).
+        log_deepglider: The log's $DEEPGLIDER (1 for a Deepglider).
+        has_gpctd: Whether there is a GPCTD onboard.
 
     Returns:
-    calib_consts - updated with additional parameters
+        The glider type (FlightModel's SEAGLIDER, DEEPGLIDER, OCULUS ...).
     """
-
     # the set of default configuration constants for different versions of
     # the Seaglider and Deepglider
 
@@ -205,10 +208,10 @@ def sg_config_constants(base_opts, calib_consts, log_deepglider=0, has_gpctd=Fal
     # missions are processed in the same process (e.g. the test suite), a later
     # mission can silently inherit an earlier mission's values. Left commented out
     # rather than deleted since this may need revisiting.
-    sg_ct_type = sg_vehicle_geometry = sg_sensor_geometry = sg_ct_geometry = None
+    # (2026-11-13: they are now read back from calib_consts, as integers, after the defaults
+    # are installed - calib_int below.)
 
-    def update_calib_consts(config, assert_in_globals=False):
-        nonlocal sg_ct_type, sg_vehicle_geometry, sg_sensor_geometry, sg_ct_geometry
+    def update_calib_consts(config: Mapping[str, str | int | float]) -> None:
         for var, default_value in list(config.items()):
             try:
                 previous_value = calib_consts[var]  # override?
@@ -222,23 +225,22 @@ def sg_config_constants(base_opts, calib_consts, log_deepglider=0, has_gpctd=Fal
                 default_value = previous_value  # in case we are asserting below
             except KeyError:
                 calib_consts[var] = default_value
-            if assert_in_globals:
-                # This use of exec is ok since the values are small integers and precision is irrelevant
-                # exec("%s = %g" % (var, default_value), locals(), globals())
-                if var == "sg_ct_type":
-                    sg_ct_type = default_value
-                elif var == "sg_vehicle_geometry":
-                    sg_vehicle_geometry = default_value
-                elif var == "sg_sensor_geometry":
-                    sg_sensor_geometry = default_value
-                elif var == "sg_ct_geometry":
-                    sg_ct_geometry = default_value
-                else:
-                    raise ValueError(
-                        f"Unexpected assert_in_globals variable {var!r} in sg_config_constants - "
-                        "add it to the sg_ct_type/sg_vehicle_geometry/sg_sensor_geometry/sg_ct_geometry "
-                        "handling above (see NOTE above update_calib_consts)"
-                    )
+
+    def calib_int(var: str) -> int | None:
+        # This use of exec is ok since the values are small integers and precision is irrelevant
+        # exec("%s = %g" % (var, default_value), locals(), globals())
+        value = calib_consts.get(var)
+        if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value):
+            return None
+        return int(value)
+
+    def calib_config_int(var: str) -> int:
+        value = calib_int(var)
+        if value is None:
+            raise ValueError(
+                f"{var} = {calib_consts.get(var)!r} in sg_calib_constants.m is not an integer"
+            )
+        return value
 
     sbect_r_n = 0.002  # radius of narrow portion of cell [m]
     # Note: SBE9 u_f is 1.75m/s (see Morison d'Asaro)
@@ -255,9 +257,14 @@ def sg_config_constants(base_opts, calib_consts, log_deepglider=0, has_gpctd=Fal
         log_error("No mass declared in sg_calib_constants.m; required!!")
 
     # Setting this variable should provide a set of defaults for all others
-    try:
-        sg_configuration = calib_consts["sg_configuration"]
-    except KeyError:
+    if "sg_configuration" in calib_consts:
+        sg_configuration = calib_int("sg_configuration")
+        if sg_configuration is None:
+            log_warning(
+                f"sg_configuration = {calib_consts['sg_configuration']!r} is not an integer"
+            )
+            sg_configuration = -1  # unknown, as below
+    else:
         # Assume your stock, old style, Seaglider
         sg_configuration = 0
         if 104 <= sg_id_num < 400:
@@ -317,7 +324,11 @@ def sg_config_constants(base_opts, calib_consts, log_deepglider=0, has_gpctd=Fal
         },
     }[sg_configuration]
     # install overall configuration parameters
-    update_calib_consts(config, assert_in_globals=True)
+    update_calib_consts(config)
+    sg_ct_type = calib_config_int("sg_ct_type")
+    sg_vehicle_geometry = calib_config_int("sg_vehicle_geometry")
+    sg_sensor_geometry = calib_config_int("sg_sensor_geometry")
+    sg_ct_geometry = calib_config_int("sg_ct_geometry")
 
     config = {
         0: {  # std Seabird unpumped CTD
@@ -619,37 +630,36 @@ allowable_cond_anomaly_distance = 50  # PARAMETER depth difference over which we
 
 
 def cond_anomaly(
-    cond_v,
-    cond_qc_v,
-    temp_v,
-    temp_qc_v,
-    elapsed_time_s_v,
-    ct_depth_m_v,
-    dflare,
-    dsurf,
-    start_of_climb_i,
-    test_tank_dive,
-):
-    """Detects and handles conductivity anomalies in the datastream
+    cond_v: npt.NDArray,
+    cond_qc_v: npt.NDArray,
+    temp_v: npt.NDArray,
+    temp_qc_v: npt.NDArray,
+    elapsed_time_s_v: npt.NDArray,
+    ct_depth_m_v: npt.NDArray,
+    dflare: float,
+    dsurf: float,
+    start_of_climb_i: int,
+    test_tank_dive: bool,
+) -> tuple[list[Anomaly], list[Anomaly]]:
+    """Detects and handles conductivity anomalies in the datastream.
 
-    Input:
-      cond_v - measured conductivity
-      cond_qc_v - associated conductivity qc
-      temp_v - measured temperature
-      temp_qc_v - associated temperature qc
-      elapsed_time_s_v - elapsed time of observations
-      ct_depth_m_v - recorded depth of observations at CT
-      dflare - depth (m) of flare maneuver
-      dsurf - depth (m) of surface maneuver
-      start_of_climb_i - start of climb (2nd apogee pump)
-      test_tank_dive - whether this happened in the tank
+    Any exception is a critical error, not expected.
+
+    Args:
+        cond_v: Measured conductivity.
+        cond_qc_v: Its QC.
+        temp_v: Measured temperature.
+        temp_qc_v: Its QC.
+        elapsed_time_s_v: Elapsed time of the observations.
+        ct_depth_m_v: Depth of the observations at the CT.
+        dflare: Depth (m) of the flare maneuver.
+        dsurf: Depth (m) of the surface maneuver.
+        start_of_climb_i: Start of the climb (2nd apogee pump).
+        test_tank_dive: Whether this happened in the tank.
 
     Returns:
-      good_anomalies_v - a list of anomaly instances that we should deal with
-      suspect_anomalies_v - a list of anomaly instances that the scientist should look at for directives
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
+        (good anomalies, suspect anomalies): Anomaly instances to correct, and ones the scientist should
+        look at for directives.
     """
     # BUBBLES and SNOT (flotsom)
     # Detecting bubbles and other conductivity anomalies:
@@ -1028,7 +1038,10 @@ def cond_anomaly(
 
 
 class Anomaly:
-    def __init__(self):
+    """A run of points where conductivity departs from the expected profile."""
+
+    def __init__(self) -> None:
+        """An empty anomaly."""
         self.anomaly_v = []
         # the current working anomaly points
         self.anomaly_negative_sum = 0
@@ -1044,7 +1057,12 @@ class Anomaly:
         self.description = "anomaly"
         self.qc_tag = QC.QC_NO_CHANGE
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """Its size and description.
+
+        Returns:
+            The size and description, or "<empty anomaly>".
+        """
         if self.collecting():
             # If you report indices, don't forget +1 for matlab compat
             return "<%d pt %s n:%.2f p:%.2f>" % (
@@ -1056,7 +1074,14 @@ class Anomaly:
         else:
             return "<empty anomaly>"
 
-    def finalize(self, descr, depth_v, qc_tag=None):
+    def finalize(self, descr: str, depth_v: npt.NDArray, qc_tag: int | None = None) -> None:
+        """Sets the anomaly's vertical extent, QC and description once it's complete.
+
+        Args:
+            descr: What it is.
+            depth_v: The depths (to measure its extent).
+            qc_tag: Its QC, or None for BAD past the allowable distance, else INTERPOLATED.
+        """
         self.extent_m = sum(np.abs(np.diff(depth_v[self.points()])))
         if qc_tag is None:
             qc_tag = (
@@ -1068,31 +1093,80 @@ class Anomaly:
         tag = "uncorrectable " if qc_tag == QC.QC_BAD else ""
         self.description = "%s%.1fm %s" % (tag, self.extent_m, descr)
 
-    def qc(self):
+    def qc(self) -> int:
+        """Its QC tag.
+
+        Returns:
+            The QC tag.
+        """
         return self.qc_tag
 
-    def descr(self):
+    def descr(self) -> str:
+        """Its description.
+
+        Returns:
+            The description.
+        """
         return self.description
 
-    def extent(self):
+    def extent(self) -> float:
+        """Its vertical extent (m).
+
+        Returns:
+            The vertical extent (m).
+        """
         return self.extent_m
 
-    def max_excursion(self):
+    def max_excursion(self) -> float:
+        """Its largest excursion, either way.
+
+        Returns:
+            The larger of the positive and negative sums.
+        """
         return max(self.anomaly_positive_sum, np.abs(self.anomaly_negative_sum))
 
-    def collecting(self):
+    def collecting(self) -> bool:
+        """Whether it has any points yet.
+
+        Returns:
+            True if it has points.
+        """
         return len(self.anomaly_v) > 0
 
-    def last_point(self):
+    def last_point(self) -> int:
+        """Its last point's index.
+
+        Returns:
+            The last point's index.
+        """
         return self.anomaly_v[-1]
 
-    def first_point(self):
+    def first_point(self) -> int:
+        """Its first point's index.
+
+        Returns:
+            The first point's index.
+        """
         return self.anomaly_v[0]
 
-    def points(self):
+    def points(self) -> list[int]:
+        """All the indices it covers.
+
+        Returns:
+            The indices.
+        """
         return self.points_i_v
 
-    def add_anomaly_point(self, i, anomaly):
+    def add_anomaly_point(self, i: int, anomaly: float) -> float:
+        """Adds a point.
+
+        Args:
+            i: The point's index (a valid index, not a reduced one).
+            anomaly: Its anomaly.
+
+        Returns:
+            The running total anomaly.
+        """
         # i should be valid indices only, not reduced
         a_v = self.anomaly_v
         a_v.append(i)
@@ -1110,19 +1184,18 @@ class Anomaly:
         return self.anomaly_sum
 
 
-def compressee_density(temperature, pressure, fit):
-    """Compute the density of compressee
+def compressee_density(temperature: npt.NDArray, pressure: npt.NDArray, fit: dict) -> npt.NDArray:
+    """Computes the density of compressee.
 
-    Input:
-    temperature - insitu temperature [degC]
-    pressure    - insitu pressure [dbar]
-    fit         - a dict of fluid equation of state fit parameters
+    Any exception is a critical error, not expected.
+
+    Args:
+        temperature: In situ temperature [degC].
+        pressure: In situ pressure [dbar].
+        fit: The fluid's equation of state fit - coefficient lists A and B, and the degrees T and P.
 
     Returns:
-    density     - density [g/cc]
-
-    Raises:
-      Any exceptions raised are considered critical errors and not expected
+        Density [g/cc].
     """
     A = fit["A"]
     B = fit["B"]
@@ -1155,23 +1228,25 @@ def compressee_density(temperature, pressure, fit):
 
 
 def compute_displacements(
-    tag, horizontal_speed_cm_s_v, delta_time_s_v, total_dive_time_s, head_polar_rad_v
-):
-    """Given an estimate of horizontal speeds, elapsed times, and headings compute northward and eastward displacements
-    Input:
-    tag - string indicating the source of horizontal speeds
-    horizontal_speed_cm_s_v - speed estimate
-    delta_time_s_v - time between estimates (could be zero if stationary)
-    total_dive_time_s - total flight time
-    head_polar_rad_v - headings in radians
+    tag: str,
+    horizontal_speed_cm_s_v: npt.NDArray,
+    delta_time_s_v: npt.NDArray,
+    total_dive_time_s: float,
+    head_polar_rad_v: npt.NDArray,
+) -> tuple[npt.NDArray, npt.NDArray, float, float, float, float]:
+    """Computes northward and eastward displacements from horizontal speeds, elapsed times and headings.
+
+    Args:
+        tag: The source of the horizontal speeds.
+        horizontal_speed_cm_s_v: The speed estimates.
+        delta_time_s_v: Time between estimates (could be zero if stationary).
+        total_dive_time_s: Total flight time.
+        head_polar_rad_v: Headings in radians.
 
     Returns:
-    east_displacement_m_v, north_displacement_m_v -- individual displacements
-    east_displacement_m, north_displacement_m -- integrated (total) displacements
-    east_average_speed_m_s, north_average_speed_m_s -- average flight model speeds
-
-    Raises:
-    None
+        (east_displacement_m_v, north_displacement_m_v, east_displacement_m, north_displacement_m,
+        east_average_speed_m_s, north_average_speed_m_s): the individual and integrated displacements, and the
+        average speeds.
     """
     z_horizontal_speed_cm_s_v = np.array(horizontal_speed_cm_s_v)  # make copy
     unkn_i_v = [
@@ -1236,14 +1311,28 @@ def compute_displacements(
 
 # pylint: disable=unused-argument
 def compute_dac(
-    north_displacement_m_v,
-    east_displacement_m_v,
-    north_displacement_m,
-    east_displacement_m,
-    dive_delta_GPS_lat_m,
-    dive_delta_GPS_lon_m,
-    total_flight_and_SM_time_s,
-):
+    north_displacement_m_v: npt.NDArray,
+    east_displacement_m_v: npt.NDArray,
+    north_displacement_m: float,
+    east_displacement_m: float,
+    dive_delta_GPS_lat_m: float,
+    dive_delta_GPS_lon_m: float,
+    total_flight_and_SM_time_s: float,
+) -> tuple[float, float]:
+    """Depth-averaged current: the GPS displacement not explained by the flight model's.
+
+    Args:
+        north_displacement_m_v: Per-point northward displacements.
+        east_displacement_m_v: Per-point eastward displacements.
+        north_displacement_m: Total northward displacement.
+        east_displacement_m: Total eastward displacement.
+        dive_delta_GPS_lat_m: GPS2 to the final fix, north (m).
+        dive_delta_GPS_lon_m: GPS2 to the final fix, east (m).
+        total_flight_and_SM_time_s: Flight plus surface maneuver time.
+
+    Returns:
+        (dac_east_speed_m_s, dac_north_speed_m_s).
+    """
     # We assume a local co-ordinate system with the origin GPS2
     # Then calculate the diff between GPS_last lat/lon (in m) and model east/north (in m)
     # depth-averaged current is this displacment divided by the dive time
@@ -1293,15 +1382,30 @@ def compute_dac(
 
 
 def compute_lat_lon(
-    dac_east_speed_m_s,
-    dac_north_speed_m_s,
-    GPS2_lat_dd,
-    GPS2_lon_dd,
-    east_displacement_m_v,
-    north_displacement_m_v,
-    delta_time_s_v,
-    dive_mean_lat_factor,
-):
+    dac_east_speed_m_s: float,
+    dac_north_speed_m_s: float,
+    GPS2_lat_dd: float,
+    GPS2_lon_dd: float,
+    east_displacement_m_v: npt.NDArray,
+    north_displacement_m_v: npt.NDArray,
+    delta_time_s_v: npt.NDArray,
+    dive_mean_lat_factor: float,
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """The glider's position along the dive, from GPS2 and the displacements plus the current.
+
+    Args:
+        dac_east_speed_m_s: Depth-averaged current, east.
+        dac_north_speed_m_s: Depth-averaged current, north.
+        GPS2_lat_dd: GPS2 latitude (decimal degrees).
+        GPS2_lon_dd: GPS2 longitude.
+        east_displacement_m_v: Per-point eastward displacements.
+        north_displacement_m_v: Per-point northward displacements.
+        delta_time_s_v: Time between points.
+        dive_mean_lat_factor: cos of the dive's mean latitude (scales longitude degrees to distance).
+
+    Returns:
+        (latitudes, longitudes), decimal degrees.
+    """
     # Calculate the lat/lon for each sample
 
     # Convert the DAC to polar co-ords to get the magntitude and direction
@@ -1337,9 +1441,24 @@ def compute_lat_lon(
     return (dive_pos_lat_dd_v, dive_pos_lon_dd_v)
 
 
-def compute_kistler_pressure(kistler_cnf, log_f, counts_v, temp_v):
-    """Compute pressure [psi] based on counts, the ADC details, and the prevailing temperature
-    using a quadratic Kistler calibration. Do not attempt to tare to sealevel; responsibility of caller
+def compute_kistler_pressure(
+    kistler_cnf: dict[str, float], log_f: LogFile.LogFile, counts_v: npt.NDArray, temp_v: npt.NDArray
+) -> npt.NDArray:
+    """Computes pressure [psi] from counts, the ADC details and the temperature (quadratic Kistler calibration).
+
+    Doesn't tare to sea level - that's the caller's responsibility.
+
+    Args:
+        kistler_cnf: The kistler.cnf values (overriding the truck ADC defaults).
+        log_f: The dive's log file (its ADC settings).
+        counts_v: Pressure counts.
+        temp_v: Temperature.
+
+    Returns:
+        Pressure [psi].
+
+    Raises:
+        RuntimeError: The cnf and log lack the conversion parameters.
     """
     # Set up default values for truck ADC, which the cnf might supply as an override
     default_values = {
@@ -1515,21 +1634,29 @@ def correct_heading(
     roll: npt.NDArray[np.float64],
     pitchAD: npt.NDArray[np.float64] | None,
 ) -> npt.NDArray[np.float64] | None:
-    """corrects compass heading based on mag data
+    """Corrects compass heading based on mag data.
 
-    Input:
-        magcal_filename
-        magcal_variable
-        Mx, My, Mz, pitch, roll
-        pitchAD
-    Output:
-        new_head - Updated headings, None if update could not be performed
-                   Note: None is not an error condition - the logfile should be consulted for any actual processing
-                   errors
-    SideEffects:
-        Modifies globals_d with new contents of the magacal_filename, if appropriate
+    Modifies globals_d with the new contents of the magcal file, if appropriate.
+
+    Args:
+        compass_name: The compass, for messages.
+        globals_d: The netCDF globals (the stored magcal contents; updated).
+        magcal_filename: The magcal file to use, or "search" for the most recent one.
+        magcal_variable: The globals_d entry holding the stored contents.
+        magcalfile_root_name: The magcal file's name root, for "search".
+        mission_dir: The mission directory, for "search".
+        Mx: Magnetometer x.
+        My: Magnetometer y.
+        Mz: Magnetometer z.
+        head: The headings as recorded (for the RMS change).
+        pitch: Pitch.
+        roll: Roll.
+        pitchAD: The pitch A/D (a Deepglider), or None.
+
+    Returns:
+        The updated headings, or None if they couldn't be updated - not an error in itself; the log has any
+        actual processing errors.
     """
-
     contents = new_contents = abc = pqrc = None
 
     # Since we have the original mag xyz data and head was derived using the previous cal coefficients
@@ -1567,14 +1694,14 @@ def correct_heading(
 
     # correction requested - override
     if magcal_filename:  # they want to supply or override any contents
-        if not os.path.exists(magcal_filename):
+        if not pathlib.Path(magcal_filename).exists():
             log_warning(
                 "MagCalFile %s does not exist" % magcal_filename, alert="MAGCAL"
             )
         else:
             new_abc = new_pqrc = new_contents = None
             try:
-                with open(magcal_filename, "r") as magcal_stream:
+                with pathlib.Path(magcal_filename).open("r") as magcal_stream:
                     (new_abc, new_pqrc, new_contents) = BaseMagCal.parseNewMagCalFile(
                         magcal_stream
                     )
@@ -1604,16 +1731,17 @@ def correct_heading(
                         abc = new_abc
                         pqrc = new_pqrc
 
+    # abc and pqrc come from the new file's contents, else the stored contents
+    if abc is None or pqrc is None:
+        log_warning("Not correcting %s heading" % compass_name)
+        return None
     if new_contents is not None:
         log_info("Using contents of %s to correct heading" % magcal_filename)
-    elif contents is not None:
+    else:
         log_info(
             "Correcting heading using previously-stored %s calibration data"
             % compass_name
         )
-    else:
-        log_warning("Not correcting %s heading" % compass_name)
-        return None
 
     np_pts = Mx.size
 
@@ -1651,42 +1779,47 @@ def correct_heading(
 # We don't have a mode where we simply update the files for that reason
 # but perhaps the future NODC.py system that ships data will handle that bit
 # In the meantime, --force is your friend
-def load_dive_profile_data(
-    base_opts,
-    ignore_existing_netcdf,
-    nc_dive_file_name,
-    eng_file_name=None,
-    log_file_name=None,
-    sg_calib_file_name=None,
-    logger_eng_files=None,
-    apply_sg_config_constants=True,
-):
-    """Load most-recent data from the appropriate sounrces, if possible
+class SourceFile(typing.NamedTuple):
+    """A source of dive data for load_dive_profile_data, as Sensors describes logger files."""
 
-    Input:
-    base_opts - the base options structure
-    ignore_existing_netcdf - if the netCDF file exists, its contents will be ignored
-    nc_dive_file_name - fully qualifed path to NetCDF file (required)
-    eng_file_name - fully qualifed path to eng file (optional)
-    log_file_name - fully qualifed path to log file (optional)
-    sg_calib_file_name - fully qualified path to sg_calib_file (optional)
-    logger_eng_files - a list of files to read for logger eng files, if any (WHY?)
-    apply_sg_config_constants - whether to add the defaults to calib_consts[]
+    file_names: list[dict[str, typing.Any]]  # entries with a "file_name" (None if not given)
+    exists: bool  # all the files exist
+    time: float  # newest modification time, 0 if none
+    eng_file_reader: Callable | None  # a logger's reader
+    required_for_reload: bool  # needed to rebuild without the netCDF file
+
+
+def load_dive_profile_data(
+    base_opts: BaseOpts.BaseOptions,
+    ignore_existing_netcdf: bool,
+    nc_dive_file_name: str | pathlib.Path,
+    eng_file_name: str | pathlib.Path | None = None,
+    log_file_name: str | pathlib.Path | None = None,
+    sg_calib_file_name: str | pathlib.Path | None = None,
+    logger_eng_files: list | None = None,
+    apply_sg_config_constants: bool = True,
+) -> tuple:
+    """Loads the most recent data from the appropriate sources, if possible.
+
+    Args:
+        base_opts: The options.
+        ignore_existing_netcdf: Ignore the netCDF file's contents if it exists.
+        nc_dive_file_name: The dive's netCDF file.
+        eng_file_name: The eng file, if any.
+        log_file_name: The log file, if any.
+        sg_calib_file_name: The sg_calib_constants.m file, if any.
+        logger_eng_files: The logger eng files to read, if any.
+        apply_sg_config_constants: Whether to add the defaults to calib_consts.
 
     Returns:
-    Status - 0 - needed raw data unavailable, 1 - all raw data and results up-to-date, 2 - some raw data updated; results need updating
-    globals_d - a dictionary of globals, always scalar
-    log_f - a log structure
-    eng_f - an eng structure
-    calib_consts - calibration constants dictionary
-    results_d - a dictionary of derived results, or None if needs recomputation
-    directives - an instance of ProfileDirectives appropriate for this dive
-    nc_info_d - information on dimension names and sizes
-    instruments_d - information on instruments used for each vector variable, if any
-
-    Raises:
-    None
-    """
+        (status, globals_d, log_f, eng_f, calib_consts, results_d, directives, nc_info_d, instruments_d):
+        status is 0 when the needed raw data is unavailable (the rest None), 1 when the raw data and results are
+        up to date, 2 when some raw data was updated and the results need recomputing; globals_d the scalar
+        globals; log_f and eng_f the dive's log and eng files; calib_consts the calibration constants;
+        results_d the derived results, or None if they need recomputing; directives the dive's
+        QC.ProfileDirectives; nc_info_d the dimension names and sizes; instruments_d the instrument behind each
+        vector variable, if any.
+    """  # noqa: DOC501,DOC503 - the RuntimeError bail-outs are caught below
     # set up logging
 
     log_debug(
@@ -1707,11 +1840,11 @@ def load_dive_profile_data(
     drv_file_name = base_opts.mission_dir / "sg_directives.txt"
     # make these file entries look like they came from Sensors
     file_table = {
-        "ncf": [[{"file_name": nc_dive_file_name}], True, 0, None, False],
-        "log": [[{"file_name": log_file_name}], True, 0, None, True],
-        "eng": [[{"file_name": eng_file_name}], True, 0, None, True],
-        "sgc": [[{"file_name": sg_calib_file_name}], True, 0, None, True],
-        "drv": [[{"file_name": drv_file_name}], True, 0, None, False],
+        "ncf": SourceFile([{"file_name": nc_dive_file_name}], True, 0, None, False),
+        "log": SourceFile([{"file_name": log_file_name}], True, 0, None, True),
+        "eng": SourceFile([{"file_name": eng_file_name}], True, 0, None, True),
+        "sgc": SourceFile([{"file_name": sg_calib_file_name}], True, 0, None, True),
+        "drv": SourceFile([{"file_name": drv_file_name}], True, 0, None, False),
     }
     # BUG: If for some reason you have scicon or tmicl or other sensor data (in the nc file)
     # but you don't have the original eng files locally we don't get those in the logger_eng_files
@@ -1726,13 +1859,13 @@ def load_dive_profile_data(
                 eng_file_reader = lf["eng_file_reader"]
                 for sensor in list(lf["eng_files"].keys()):
                     # file_table[sensor] = [lf['eng_files'][sensor], True, 0, eng_file_reader,True]
-                    file_table["%s_%s" % (lf["logger_prefix"], sensor)] = [
+                    file_table["%s_%s" % (lf["logger_prefix"], sensor)] = SourceFile(
                         lf["eng_files"][sensor],
                         True,
                         0,
                         eng_file_reader,
                         True,
-                    ]
+                    )
             except KeyError:
                 pass  # no files or no reader
 
@@ -1748,21 +1881,21 @@ def load_dive_profile_data(
         for file_entry in file_names:
             file_name = file_entry["file_name"]
             if file_name:
-                file_exists = file_exists and os.path.exists(file_name)
+                file_exists = file_exists and pathlib.Path(file_name).exists()
                 if file_exists:
-                    file_time = max(file_time, os.path.getmtime(file_name))
+                    file_time = max(file_time, pathlib.Path(file_name).stat().st_mtime)
                 else:
                     if required_for_reload:
                         missing_files.append(file_name)
             else:
                 file_exists = False
-        file_table[file_type] = [
+        file_table[file_type] = SourceFile(
             file_names,
             file_exists,
             file_time,
             eng_file_reader,
             required_for_reload,
-        ]
+        )
 
     _, drv_file_exists, drv_file_time, _, _ = file_table["drv"]
     _, eng_file_exists, eng_file_time, _, _ = file_table["eng"]
@@ -2002,6 +2135,12 @@ def load_dive_profile_data(
                             md = BaseNetCDF.form_nc_metadata(
                                 None, False, nc_typecode, attributes, nc_dim_infos
                             )
+                        if md is None:
+                            # Only a multi-dimensional mission-file variable; both forms above aren't
+                            log_error(
+                                f"Could not form metadata for {dive_nc_varname}{nc_dims} - not loaded"
+                            )
+                            continue
                         # if we make it here, intern the created md, which will silence on write
                         BaseNetCDF.nc_var_metadata[dive_nc_varname] = md
 
@@ -2198,13 +2337,13 @@ def load_dive_profile_data(
                                 this_mdi,
                                 dive_nc_file.dimensions[this_dim].size,
                             )
-                    elif l_nc_dims:  # expecting no array (BaseNetCDF.nc_scalar) but we have an array...
-                        if nc_data_type not in ["c", "Q"]:  # ignore strings
-                            log_error(
-                                "Expecting a scalar for %s but got %s -- skipping"
-                                % (dive_nc_varname, nc_dims)
-                            )
-                            continue  # drop it
+                    elif l_nc_dims and nc_data_type not in ["c", "Q"]:
+                        # expecting no array (BaseNetCDF.nc_scalar) but we have an array (strings are fine)
+                        log_error(
+                            "Expecting a scalar for %s but got %s -- skipping"
+                            % (dive_nc_varname, nc_dims)
+                        )
+                        continue  # drop it
 
                     if sgc_var.search(dive_nc_varname):
                         _, variable = sgc_var.split(dive_nc_varname)
@@ -2359,11 +2498,16 @@ def load_dive_profile_data(
                 # now see if we need to update the nc data from raw files
 
         # reload from original data or update nc data
-        if sgc_file_exists and sgc_file_time >= ncf_file_time:
+        # (a file that exists was given - the "is not None" only says so to ty)
+        if (
+            sgc_file_exists
+            and sg_calib_file_name is not None
+            and sgc_file_time >= ncf_file_time
+        ):
             if ncf_file_time:
                 log_debug("Updating variables from %s" % sg_calib_file_name)
             local_calib_consts = CalibConst.getSGCalibrationConstants(
-                sg_calib_file_name,
+                pathlib.Path(sg_calib_file_name),
                 suppress_required_error=True,
                 ignore_fm_tags=not base_opts.ignore_flight_model,
             )
@@ -2382,7 +2526,11 @@ def load_dive_profile_data(
                     calib_consts[key] = value
             status = 2  # raw data changed; results need updating
 
-        if log_file_exists and log_file_time >= ncf_file_time:
+        if (
+            log_file_exists
+            and log_file_name is not None
+            and log_file_time >= ncf_file_time
+        ):
             if ncf_file_time:
                 log_debug("Updating data from %s" % log_file_name)
             log_f = LogFile.parse_log_file(log_file_name)
@@ -2467,7 +2615,11 @@ def load_dive_profile_data(
                 ("gpctd_time" in results_d),
             )  # supply defaults, calib_consts updated by side effect
 
-        if eng_file_exists and eng_file_time >= ncf_file_time:
+        if (
+            eng_file_exists
+            and eng_file_name is not None
+            and eng_file_time >= ncf_file_time
+        ):
             if ncf_file_time:
                 log_debug("Updating data from %s" % eng_file_name)
             eng_f = DataFiles.process_data_file(eng_file_name, "eng", calib_consts)
@@ -2490,7 +2642,11 @@ def load_dive_profile_data(
         # regardless of source, remap these column names
         eng_f.remap_engfile_columns()
 
-        sg_np = len(eng_f.get_col(eng_f.columns[0]))
+        first_col = eng_f.get_col(eng_f.columns[0])
+        if first_col is None:
+            log_error(f"No {eng_f.columns[0]} data in the eng data - bailing out")
+            raise RuntimeError(True)
+        sg_np = len(first_col)
         BaseNetCDF.assign_dim_info_size(nc_info_d, BaseNetCDF.nc_sg_data_info, sg_np)
         for column in eng_f.columns:
             nc_var_name = BaseNetCDF.nc_sg_eng_prefix + column
@@ -2515,6 +2671,9 @@ def load_dive_profile_data(
             directives.parse_file(drv_file_name)
             status = 2  # directives changed; results need updating
 
+        if eng_f.start_ts is None:
+            log_error(f"No start time in the eng data for {nc_dive_file_name} - bailing out")
+            raise RuntimeError(True)
         eng_file_start_time = time.mktime(eng_f.start_ts)  # secs since the epoch
         for file_type, file_info in list(file_table.items()):
             (
@@ -2612,7 +2771,9 @@ def load_dive_profile_data(
         BaseDotFiles.process_extensions(
             ("postloadprofiledata",),
             base_opts,
-            sg_calib_file_name=sg_calib_file_name,
+            sg_calib_file_name=(
+                pathlib.Path(sg_calib_file_name) if sg_calib_file_name else None
+            ),
             nc_dive_file_name=nc_dive_file_name,
             stats=status,
             globals_d=globals_d,
@@ -2647,9 +2808,23 @@ def load_dive_profile_data(
 SBECT_mismatch_reported = {}  # if we are reprocessing several profiles don't complain on subsequent profiles
 
 
-def SBECT_coefficents(sbect_type, calib_consts, log_f, sgc_vars, log_vars):
-    """Fetch SBE CT coefficients, comparing log to sgc versions
-    Complain if different.  Return values and vars used.
+def SBECT_coefficents(
+    sbect_type: str, calib_consts: dict[str, str | int | float], log_f: LogFile.LogFile, sgc_vars: list[str], log_vars: list[str]
+) -> tuple:
+    """Fetches the SBE CT coefficients, comparing the log's with sg_calib_constants' (logged if they differ).
+
+    Args:
+        sbect_type: The CT's kind, for messages.
+        calib_consts: The calibration constants.
+        log_f: The dive's log file.
+        sgc_vars: The coefficients' names in sg_calib_constants.
+        log_vars: Their names in the log.
+
+    Returns:
+        The coefficients - sg_calib_constants' (compared with the log's), or the log's if any are missing there.
+
+    Raises:
+        RuntimeError: (True) Neither has all the coefficients - make_dive_profile's processing error.
     """
     sgc_vars_used = ""
     sgc_values = []
@@ -2733,8 +2908,16 @@ def SBECT_coefficents(sbect_type, calib_consts, log_f, sgc_vars, log_vars):
         return tuple(sgc_values)
 
 
-def avg_longitude(lon1, lon2):
-    """Assumes the fixes are close"""
+def avg_longitude(lon1: float, lon2: float) -> float:
+    """The average of two longitudes, across the dateline too (the fixes are assumed close).
+
+    Args:
+        lon1: A longitude (decimal degrees).
+        lon2: Another.
+
+    Returns:
+        Their average.
+    """
     if math.fabs(lon1) > 179.0 or math.fabs(lon2) > 179.0:
         avg_lon = ((lon1 % 360.0) + (lon2 % 360.0)) / 2.0
         return ((avg_lon + 180.0) % 360.0) - 180.0
@@ -2801,19 +2984,69 @@ def rafos_fix_stand_in(fix: GPS.GPSFix, rafos_fix: str) -> GPS.GPSFix | None:
     return stand_in
 
 
-def gps_surface_drift(GPS1, GPS2) -> dict[str, float]:
+@dataclasses.dataclass
+class DiveFix:
+    """A log file GPS fix ($GPS1, $GPS2 or $GPS) as the dive processing uses it."""
+
+    fix: GPS.GPSFix  # the parsed log line
+    ok: bool  # trusted: valid, error within GPS_position_error, not set bad by a directive
+    error: float  # position error (m): the fix's HPE, else GPS_position_error
+    time_s: float  # epoch seconds
+    lat_dd: float  # decimal degrees
+    lon_dd: float
+    hdop: float  # 99 for a RAFOS or Iridium fix or no fix
+
+    @property
+    def qc(self) -> int:
+        """The fix's QC value.
+
+        Returns:
+            QC_GOOD if the fix is ok, else QC_BAD.
+        """
+        return QC.QC_GOOD if self.ok else QC.QC_BAD
+
+
+def make_dive_fix(name: str, fix: GPS.GPSFix, ok: bool, std_gps_error: float) -> DiveFix:
+    """Builds a DiveFix from a log file GPS fix.
+
+    Args:
+        name: The fix's log parameter ($GPS1, $GPS2 or $GPS), for messages.
+        fix: The fix.
+        ok: False if the fix is already known to be bad (a bad_gpsN directive, a stand-in fix).
+        std_gps_error: GPS_position_error (m) - the error of a fix without an HPE, and the
+            largest error a trusted fix may have.
+
+    Returns:
+        The fix with its error, trust, time and decimal-degree position.
+
+    Raises:
+        ValueError: The fix has no time, position or hdop (a garbled log line) - make_dive_profile
+            checks gps_fix_usable first and builds a garbled fix from a stand-in.
+    """
+    if fix.datetime is None or fix.lat is None or fix.lon is None or fix.hdop is None:
+        raise ValueError(f"{name} has no time, position or hdop ({fix.raw_line})")
+    error = fix.HPE if fix.HPE > 0 else std_gps_error
+    return DiveFix(
+        fix=fix,
+        ok=ok and fix.isvalid and error <= std_gps_error,
+        error=error,
+        time_s=time.mktime(fix.datetime),
+        lat_dd=Utils.ddmm2dd(fix.lat),
+        lon_dd=Utils.ddmm2dd(fix.lon),
+        hdop=fix.hdop,
+    )
+
+
+def gps_surface_drift(GPS1: DiveFix, GPS2: DiveFix) -> dict[str, float]:
     """Surface current from the glider's drift between GPS1 and GPS2.
 
     Args:
-        GPS1: The fix before the drift (needs time_s, lat_dd, lon_dd, error).
+        GPS1: The fix before the drift.
         GPS2: The fix at the end of the drift, before the dive.
 
     Returns:
         surface_curr_east and surface_curr_north [cm/s] and surface_curr_error
         [m/s]; east and north are NaN (and no error) if GPS2 isn't after GPS1.
-
-    Raises:
-        None.
     """
     # Calculate the drift speed and direction between GPS1 and GPS2
     gps_drift_time_s = GPS2.time_s - GPS1.time_s
@@ -2885,21 +3118,21 @@ def gps_surface_drift(GPS1, GPS2) -> dict[str, float]:
 
 
 def compute_GSM_simple(
-    vehicle_heading_mag_degrees_v,
-    vehicle_pitch_rad_v,
-    sg_depth_m_v,
-    elapsed_time_s_v,
-    GPS1,
-    GPS2,
-    GPSE,
-    calib_consts,
-    nc_info_d,
-    results_d,
-    mag_var_deg,
-):
-    """In the event the CTD data fails to load/initial process, this routine calculates
-    the GSM displacements and estimated lat/lons, along with a number of additional
-    caclculations that are helpful for piloting.
+    vehicle_heading_mag_degrees_v: npt.NDArray,
+    vehicle_pitch_rad_v: npt.NDArray,
+    sg_depth_m_v: npt.NDArray,
+    elapsed_time_s_v: npt.NDArray,
+    GPS1: DiveFix,
+    GPS2: DiveFix,
+    GPSE: DiveFix,
+    calib_consts: dict[str, str | int | float],
+    nc_info_d: dict,
+    results_d: dict,
+    mag_var_deg: float,
+) -> None:
+    """Computes the GSM displacements and estimated lat/lons when the CTD data fails to load or process.
+
+    Along with a number of additional caclculations that are helpful for piloting.
 
     All variables here are assumed to be on truck's time grid.
 
@@ -2908,6 +3141,19 @@ def compute_GSM_simple(
     dependent parts up earlier as well as handling the possible non-CTD time base
 
     No QC is currently asserted.
+
+    Args:
+        vehicle_heading_mag_degrees_v: Magnetic heading.
+        vehicle_pitch_rad_v: Pitch.
+        sg_depth_m_v: Depth.
+        elapsed_time_s_v: Elapsed time.
+        GPS1: The fix before the dive's surface drift.
+        GPS2: The fix at the start of the dive.
+        GPSE: The fix at the end of the dive.
+        calib_consts: The calibration constants.
+        nc_info_d: The dimension names and sizes (updated).
+        results_d: The results (updated with the GSM variables).
+        mag_var_deg: The magnetic variation (degrees) to correct the headings by.
     """
     dive_mean_lat_factor = math.cos(math.radians((GPS2.lat_dd + GPSE.lat_dd) / 2.0))
 
@@ -3057,41 +3303,35 @@ def compute_GSM_simple(
 # TODO add None for eng_file_name, log_file_name, sg_calib_file_name
 # TODO config_file_name -- is this actually used by by anyone in this path?  it is passed around but not parsed..
 def make_dive_profile(
-    ignore_existing_netcdf,
-    dive_num,
-    eng_file_name,
-    log_file_name,
-    sg_calib_file_name,
-    base_opts,
-    nc_dive_file_name=None,
-    logger_eng_files=None,  # List of logger eng files for inclusion in netCDF output
-    f_reprocess=False,
-):
-    """Creates a dive profile from an eng and log file
+    ignore_existing_netcdf: bool,
+    dive_num: int,
+    eng_file_name: str | pathlib.Path | None,
+    log_file_name: str | pathlib.Path | None,
+    sg_calib_file_name: str | pathlib.Path | None,
+    base_opts: BaseOpts.BaseOptions,
+    nc_dive_file_name: pathlib.Path | None = None,
+    logger_eng_files: list | None = None,  # List of logger eng files for inclusion in netCDF output
+    f_reprocess: bool = False,
+) -> tuple[int, pathlib.Path | None]:
+    """Creates a dive profile from an eng and log file.
 
-    Input:
-        ignore_existing_netcdf - ignores the contents of an already existing netcdf file
-        dive_num = integer value for the current dive
-            NOTE: dive_num is used strictly for NetCDF metadata - no other assumptions should be built upon this value
-        eng_file_name - fully qualifed path to eng file (optional)
-        log_file_name - fully qualifed path to log file (optional)
-        sg_calib_file_name - fully qualified path to sg_calib_file (optional)
-        base_opts - command-line options structure
-        nc_dive_file_name - fully qualifed path to NetCDF output file (optional)
+    Any exception not explicitly raised is a critical error, not expected.
+
+    Args:
+        ignore_existing_netcdf: Ignore the contents of an already existing netCDF file.
+        dive_num: The dive - used strictly for netCDF metadata; nothing else should be built on it.
+        eng_file_name: The eng file, if any.
+        log_file_name: The log file, if any.
+        sg_calib_file_name: The sg_calib_constants.m file, if any.
+        base_opts: The options.
+        nc_dive_file_name: The netCDF file to write, if any.
+        logger_eng_files: The logger eng files to include in the netCDF output.
+        f_reprocess: Whether this is a reprocessing run.
 
     Returns:
-        tuple(ret_val, nc_dive_file_name)
-        ret_val
-            0 - success
-            1 - failure
-            2 - dive 0 skipped
-        nc_dive_file_name - None for no netcdf creation,
-                            Name of create netcdf file
-
-    Raises:
-      Any exceptions not explicitly raised are considered critical errors and not expected
-    """
-
+        (ret_val, nc_dive_file_name): ret_val 0 for success, 1 for failure, 2 for dive 0 skipped; the netCDF
+        file written, or None for none.
+    """  # noqa: DOC501,DOC503 - the RuntimeError bail-outs are caught below
     if dive_num == 0:
         log_info("Skipping dive 0 netcdf creation")
         return (2, None)
@@ -3113,8 +3353,14 @@ def make_dive_profile(
 
     processing_history = ""  # nothing yet
 
-    head, _ = os.path.splitext(log_file_name)  # fully qualified name
-    path, dive_tag = os.path.split(head)
+    if log_file_name is None or nc_dive_file_name is None:
+        log_error(
+            f"Need a log file ({log_file_name}) and a netCDF file ({nc_dive_file_name}) to profile dive {dive_num}"
+        )
+        return (1, None)
+
+    path = pathlib.Path(log_file_name).parent  # the dive's directory
+    dive_tag = pathlib.Path(log_file_name).stem  # p<glider><dive>
 
     (
         status,
@@ -3153,7 +3399,9 @@ def make_dive_profile(
                 "processing_error"
             ]  # flush old errors and see if they come back
 
-    BaseLogger.self.startStringCapture()
+    # Without a BaseLogger (MDP as a library) no processing history is captured
+    if BaseLogger.self is not None:
+        BaseLogger.self.startStringCapture()
 
     # Fix up the TC events start and end times
     if (
@@ -3437,9 +3685,7 @@ def make_dive_profile(
     TraceArray.trace_disable()
     # simple way of disabling all the trace world (comment out to trace)
     TraceArray.trace_results(
-        os.path.join(
-            path, "trace_%d%s_new.ptrc" % (dive_num, ("_nc" if status == 1 else ""))
-        ),
+        str(path / ("trace_%d%s_new.ptrc" % (dive_num, ("_nc" if status == 1 else "")))),  # trace_results takes a str
         "Tracing tsv run for dive %d" % (dive_num),
     )
 
@@ -3476,7 +3722,7 @@ def make_dive_profile(
     for default_directive in default_directives:
         directives.parse_string(default_directive)
 
-    def eval_directive(function, report=True):
+    def eval_directive(function: str, report: bool = True) -> object:
         state = directives.eval_function(function)
         if report:
             log_info("Directive: %s" % (function if state else "no_%s" % function))
@@ -3510,6 +3756,8 @@ def make_dive_profile(
     # Don't use True and False here -- written to nc file as integers
     processing_error = 0  # assume all is well
     skipped_profile = 0  # assume not skipped
+    # GPS1, GPS2, GPSE trusted - written to the netCDF file even if processing bails out first
+    gps_ok = (False, False, False)
     try:
         id_str = calib_consts["id_str"]
         mission_title = calib_consts.get("mission_title")  # left out of the file: None, as before
@@ -3618,15 +3866,13 @@ def make_dive_profile(
                     )
                     directives.suggest("skip_profile % Bad pitch desired")
 
-        GPS1 = log_f.data["$GPS1"]
-        GPS1.ok = True
-        GPS2 = log_f.data["$GPS2"]
-        GPS2.ok = True
+        GPS1_fix: GPS.GPSFix = log_f.data["$GPS1"]
+        GPS2_fix: GPS.GPSFix = log_f.data["$GPS2"]
+        GPSE_trusted = True  # GPS end
         try:
             # Do we have an old-style dataset?
             # We always assume we have $GPS1 and $GPS2 (and that their formats are 'modern')
-            GPSE = log_f.data["$GPS"]
-            GPSE.ok = True  # GPS end
+            GPSE_fix: GPS.GPSFix = log_f.data["$GPS"]
         except KeyError:
             log_warning(
                 f"Couldn't find $GPS in {log_file_name} - using $GPS2 as the end fix (no DAC)"
@@ -3634,12 +3880,12 @@ def make_dive_profile(
             # Set a default...no worse than GPS acquisition issues...
             # A $GPS line made from $GPS2's date,time,lat,lon,ttff,hdop,ttfinal,magvar fields -
             # it's stored in the netCDF (log_GPS) and the GPS table below with the other fixes
-            GPSE = GPS.GPSFix(
-                ",".join(["$GPS"] + GPS2.raw_line.split(",")[1:9]),
+            GPSE_fix = GPS.GPSFix(
+                ",".join(["$GPS"] + GPS2_fix.raw_line.split(",")[1:9]),
                 start_date_str=time.strftime("%m %d %y", log_f.start_ts),
             )
-            log_f.data["$GPS"] = GPSE
-            GPSE.ok = False
+            log_f.data["$GPS"] = GPSE_fix
+            GPSE_trusted = False
 
         # These are used to control DAC computations below
         GPS12_ok = True  # both GPS1 and GPS2 look valid
@@ -3660,45 +3906,54 @@ def make_dive_profile(
         # if GPS_bad is not None:
         #     GPSE.ok = False if GPS_bad else True
         # TODO GBS 2022/09/21 - verify that this simplificaiton works
-        GPS1.ok = not directives.eval_function("bad_gps1", absent_predicate_value=None)
-        GPS2.ok = not directives.eval_function("bad_gps2", absent_predicate_value=None)
-        # GPSE.ok is False for the $GPS2 stand-in - the directive can't make it good
-        GPSE.ok = GPSE.ok and not directives.eval_function(
-            "bad_gps3", absent_predicate_value=None
-        )
-
-        # A garbled fix is marked bad, and its time and position (used only where the fix is
-        # bad - no drift/DAC across it) come from the nearest usable fix, so the dive still
-        # processes from the others.  The raw line is still what goes in the netCDF file.
-        gps_fixes = {"GPS1": GPS1, "GPS2": GPS2, "GPSE": GPSE}
+        # Investigations of Aug 2014 showed that GPS fixes prior to this date
+        # were likely accurate to only 100m, regardless of hdop value (see Bennett & Stahr, 2014)
+        std_gps_error = calib_consts["GPS_position_error"]
+        gps_raw = {"GPS1": GPS1_fix, "GPS2": GPS2_fix, "GPSE": GPSE_fix}
+        gps_param = {"GPS1": "$GPS1", "GPS2": "$GPS2", "GPSE": "$GPS"}
+        gps_trusted = {
+            "GPS1": not directives.eval_function("bad_gps1", absent_predicate_value=None),
+            "GPS2": not directives.eval_function("bad_gps2", absent_predicate_value=None),
+            # Not trusted for the $GPS2 stand-in - the directive can't make it good
+            "GPSE": GPSE_trusted
+            and not directives.eval_function("bad_gps3", absent_predicate_value=None),
+        }
+        # A garbled fix (no time, position or hdop) is marked bad, and its time and position
+        # (used only where the fix is bad - no drift/DAC across it) come from the nearest usable
+        # fix, so the dive still processes from the others.  The raw line is still what goes in
+        # the netCDF file.
         gps_stand_in_order = {
             "GPS1": ("GPS2", "GPSE"),
             "GPS2": ("GPS1", "GPSE"),
             "GPSE": ("GPS2", "GPS1"),
         }
-        gps_garbled = [
-            name for name, fix in gps_fixes.items() if not gps_fix_usable(fix)
-        ]
-        for name in gps_garbled:
-            gps_fixes[name].ok = False
+        gps_garbled = [name for name, fix in gps_raw.items() if not gps_fix_usable(fix)]
+        dive_fixes: dict[str, DiveFix] = {}
         # A fix whose only problem is a malformed date/time (sg262's under-ice nav fixes) keeps its
-        # position and takes the time of this log's $RAFOS_FIX - not other dives' logs, fixing up
-        # under-ice fixes is post-processing
+        # position and takes the time of this log's $RAFOS_FIX, marked bad - not other dives' logs,
+        # fixing up under-ice fixes is post-processing
         rafos_fix = log_f.data.get("$RAFOS_FIX")
         for name in list(gps_garbled):
-            if not gps_fixes[name].timestamp_malformed or not isinstance(rafos_fix, str):
+            fix = gps_raw[name]
+            if not fix.timestamp_malformed or not isinstance(rafos_fix, str):
                 continue
-            stand_in = rafos_fix_stand_in(gps_fixes[name], rafos_fix)
+            stand_in = rafos_fix_stand_in(fix, rafos_fix)
             if stand_in is None:
                 continue
             log_warning(
-                f"Malformed date/time in {gps_fixes[name].raw_line.split(',')[0]} line in {log_file_name} "
-                f"({gps_fixes[name].raw_line}) - fix marked bad, using $RAFOS_FIX's time ({rafos_fix})"
+                f"Malformed date/time in {gps_param[name]} line in {log_file_name} ({fix.raw_line})"
+                f" - fix marked bad, using $RAFOS_FIX's time ({rafos_fix})"
             )
-            gps_fixes[name] = stand_in
-            gps_fixes[name].ok = False
+            dive_fixes[name] = make_dive_fix(gps_param[name], stand_in, False, std_gps_error)
             gps_garbled.remove(name)
-        for name in gps_garbled:
+        for name, fix in gps_raw.items():
+            if name in dive_fixes:
+                continue
+            if name not in gps_garbled:
+                dive_fixes[name] = make_dive_fix(
+                    gps_param[name], fix, gps_trusted[name], std_gps_error
+                )
+                continue
             stand_in_name = next(
                 (n for n in gps_stand_in_order[name] if n not in gps_garbled), None
             )
@@ -3708,69 +3963,57 @@ def make_dive_profile(
                 )
                 raise RuntimeError(True)
             log_warning(
-                f"Garbled {gps_fixes[name].raw_line.split(',')[0]} line in {log_file_name} "
-                f"({gps_fixes[name].raw_line}) - fix marked bad, using {stand_in_name}'s time and position"
+                f"Garbled {gps_param[name]} line in {log_file_name} ({fix.raw_line})"
+                f" - fix marked bad, using {stand_in_name}'s time and position"
             )
-            stand_in = copy.copy(gps_fixes[stand_in_name])
-            stand_in.ok = False
-            gps_fixes[name] = stand_in
-        GPS1, GPS2, GPSE = gps_fixes["GPS1"], gps_fixes["GPS2"], gps_fixes["GPSE"]
+            dive_fixes[name] = make_dive_fix(
+                gps_param[stand_in_name], gps_raw[stand_in_name], False, std_gps_error
+            )
+        GPS1, GPS2, GPSE = dive_fixes["GPS1"], dive_fixes["GPS2"], dive_fixes["GPSE"]
 
         # The headings in the eng file are magnetic.  A $GPS2 garbled in its final-fix-time or
         # magvar field keeps its position (so it's usable) but has no magvar: take another fix's
         # (same surfacing, then the end of the dive), else none - and then $GPS2 is marked bad, so
         # nothing that turns on the headings and GPS2 (DAC, the lat/lon track) uses the uncorrected
         # headings.  The fix itself keeps None (log_gps_magvar records the raw values).
-        mag_var_deg = GPS2.magvar
+        mag_var_deg = GPS2.fix.magvar
         if mag_var_deg is None:
-            other = next(
-                (n for n in ("GPS1", "GPSE") if gps_fixes[n].magvar is not None), None
-            )
-            if other is not None:
-                mag_var_deg = gps_fixes[other].magvar
+            other_magvars = [
+                (n, v) for n in ("GPS1", "GPSE") if (v := dive_fixes[n].fix.magvar) is not None
+            ]
+            if other_magvars:
+                other, mag_var_deg = other_magvars[0]
                 log_warning(
-                    f"$GPS2 has no magnetic variation ({GPS2.raw_line}) - using {other}'s ({mag_var_deg:.1f} degrees)"
+                    f"$GPS2 has no magnetic variation ({GPS2.fix.raw_line}) - using {other}'s ({mag_var_deg:.1f} degrees)"
                 )
             else:
                 mag_var_deg = 0.0
                 GPS2.ok = False
                 log_warning(
-                    f"$GPS2 has no magnetic variation ({GPS2.raw_line}) and no other fix has one"
+                    f"$GPS2 has no magnetic variation ({GPS2.fix.raw_line}) and no other fix has one"
                     " - headings uncorrected (0.0 degrees), $GPS2 marked bad"
                 )
 
-        # Investigations of Aug 2014 showed that GPS fixes prior to this date
-        # were likely accurate to only 100m, regardless of hdop value (see Bennett & Stahr, 2014)
-        std_gps_error = calib_consts["GPS_position_error"]
-        GPS1.error = GPS1.HPE if GPS1.HPE > 0 else std_gps_error
-        GPS2.error = GPS2.HPE if GPS2.HPE > 0 else std_gps_error
-        GPSE.error = GPSE.HPE if GPSE.HPE > 0 else std_gps_error
+        gps_ok = (GPS1.ok, GPS2.ok, GPSE.ok)
 
-        GPS1.ok = GPS1.ok and GPS1.isvalid and GPS1.error <= std_gps_error
-        GPS2.ok = GPS2.ok and GPS2.isvalid and GPS2.error <= std_gps_error
-        GPSE.ok = GPSE.ok and GPSE.isvalid and GPSE.error <= std_gps_error
-
-        if GPS1.isvalid and GPS1.HPE > std_gps_error:
+        if GPS1_fix.isvalid and GPS1_fix.HPE > std_gps_error:
             log_warning(
                 f"GPS1 HPE is larger then {std_gps_error} - surface drift will not be calculated",
                 alert="GPS_HORIZONTAL_ERROR",
             )
 
-        if GPS2.isvalid and GPS2.HPE > std_gps_error:
+        if GPS2_fix.isvalid and GPS2_fix.HPE > std_gps_error:
             log_warning(
                 f"GPS2 HPE is larger then {std_gps_error} - surface drift and DAC will not be calculated",
                 alert="GPS_HORIZONTAL_ERROR",
             )
 
-        if GPSE.isvalid and GPSE.HPE > std_gps_error:
+        if GPSE_fix.isvalid and GPSE_fix.HPE > std_gps_error:
             log_warning(
                 f"GPSE HPE is larger then {std_gps_error} - DAC will not be calculated",
                 alert="GPS_HORIZONTAL_ERROR",
             )
 
-        GPS1.time_s = time.mktime(GPS1.datetime)
-        GPS2.time_s = time.mktime(GPS2.datetime)
-        GPSE.time_s = time.mktime(GPSE.datetime)
         log_debug(
             "GPS1 time = %f, GPS2 time = %f, GPSE time = %f"
             % (GPS1.time_s, GPS2.time_s, GPSE.time_s)
@@ -3796,14 +4039,11 @@ def make_dive_profile(
         except KeyError:
             pass  # not a yoyo dive
         # CONSIDER: same test as N_NOSURFACE but for under-ice use $SURFACE_URGENCY nonzero or $RAFOS_DEVICE not -1 or both
-        # map individual GPS health to qc values
-        GPS1.qc = QC.QC_GOOD if GPS1.ok else QC.QC_BAD
-        GPS2.qc = QC.QC_GOOD if GPS2.ok else QC.QC_BAD
-        GPSE.qc = QC.QC_GOOD if GPSE.ok else QC.QC_BAD
+        # individual GPS health maps to qc values (DiveFix.qc)
 
         test_tank_dive = False
         # The extra-special, super-secret location in APL, on land, but really probably OSB
-        if GPS1.lat == 4739.36 and GPS1.lon == -12219.03:
+        if GPS1.fix.lat == 4739.36 and GPS1.fix.lon == -12219.03:
             test_tank_dive = True
             log_info("Assuming this is a tank dive!")
             # Dusable these checks -- these are propagated to the netcdf file!
@@ -3811,12 +4051,6 @@ def make_dive_profile(
             calib_consts["QC_cond_spike_depth"] = 0
             results_d.update({"test_tank_dive": test_tank_dive})
 
-        GPS1.lat_dd = Utils.ddmm2dd(GPS1.lat)
-        GPS2.lat_dd = Utils.ddmm2dd(GPS2.lat)
-        GPSE.lat_dd = Utils.ddmm2dd(GPSE.lat)
-        GPS1.lon_dd = Utils.ddmm2dd(GPS1.lon)
-        GPS2.lon_dd = Utils.ddmm2dd(GPS2.lon)
-        GPSE.lon_dd = Utils.ddmm2dd(GPSE.lon)
         log_debug("GPS1 lat = %f, lon = %f" % (GPS1.lat_dd, GPS1.lon_dd))
         log_debug("GPS2 lat = %f, lon = %f" % (GPS2.lat_dd, GPS2.lon_dd))
         log_debug("GPSE lat = %f, lon = %f" % (GPSE.lat_dd, GPSE.lon_dd))
@@ -4349,7 +4583,7 @@ def make_dive_profile(
                 gc_ad_v[en_i] = gc_vbd_ad[gc]  # ending AD
 
                 # What we don't always know is where we started...
-                if gc_start_vbd_ad_available:
+                if gc_start_vbd_ad_v is not None:  # gc_start_vbd_ad_available
                     gc_ad_v[st_i] = gc_start_vbd_ad_v[gc]
                 else:  # Old system.
                     if gc == 0:
@@ -5041,7 +5275,8 @@ def make_dive_profile(
                             "use_adcppressure specified in sg_calib_constants, but no adcp pressure found"
                         )
 
-                if use_auxpressure:
+                # use_auxpressure is cleared wherever auxCompass_pressure_v couldn't be made
+                if use_auxpressure and auxCompass_pressure_v is not None:
                     ctd_press_v = Utils.interp1d(
                         aux_epoch_time_s_v,
                         auxCompass_pressure_v,
@@ -5707,7 +5942,6 @@ def make_dive_profile(
         ]
         if len(ctd_underwater_i_v):
             dive_start_i = ctd_underwater_i_v[0]  # start here for everyone
-            ctd_underwater_i_v = None  # done w/ this var
         else:
             # ak/oct03/p0090005 applied/rimpac/p0190001 (probably initial ballasting and centering issues)
             # If USE_ICE could be stuck under ice (and raised above water level)
@@ -6657,8 +6891,8 @@ def make_dive_profile(
             calib_consts,
             directives,
             volume_v,
-            perform_thermal_inertia_correction,
-            interpolate_extreme_tmc_points,
+            bool(perform_thermal_inertia_correction),
+            bool(interpolate_extreme_tmc_points),
             use_averaged_speeds,
             ctd_gsm_speed_cm_s_v,
             ctd_gsm_glide_angle_deg_v,
@@ -6694,8 +6928,8 @@ def make_dive_profile(
                 calib_consts,
                 directives,
                 volume_v,
-                perform_thermal_inertia_correction,
-                interpolate_extreme_tmc_points,
+                bool(perform_thermal_inertia_correction),
+                bool(interpolate_extreme_tmc_points),
                 True,  # force averaging and hope
                 ctd_gsm_speed_cm_s_v,
                 ctd_gsm_glide_angle_deg_v,
@@ -6844,7 +7078,7 @@ def make_dive_profile(
             pitch_time_v = np.copy(ctd_elapsed_time_s_v)
             buoy_time_v = np.copy(ctd_elapsed_time_s_v)
 
-            def adjust_pitch_vbd_times(gc_i):
+            def adjust_pitch_vbd_times(gc_i: int) -> None:
                 pitch_secs = gc_pitch_secs[gc_i]
                 roll_secs = gc_roll_secs[gc_i]
                 vbd_secs = np.abs(gc_vbd_secs[gc_i])
@@ -6954,8 +7188,8 @@ def make_dive_profile(
                     log_warning("Unable to compute acceleration during climb pump")
 
             def fit_unsteady_flight(
-                interval_i_v, acceleration_type, buoyancy_threshold=0
-            ):
+                interval_i_v: list[int] | npt.NDArray, acceleration_type: str, buoyancy_threshold: float = 0
+            ) -> None:
                 interval_i_v = np.array(interval_i_v)
                 n_pts = len(interval_i_v)
                 if n_pts < 2:
@@ -7007,17 +7241,15 @@ def make_dive_profile(
                 )  # Convert bu from [g] to [N] for use in unsteady_flight()
 
                 # function to compute the derivates of U and W that solve_ivp integrates
-                def unsteady_flight(t, u):
+                def unsteady_flight(t: float, u: npt.NDArray) -> list[float]:
                     st_i = np.where(et <= t)[0][-1]  # always succeeds
                     ed_i = np.where(et >= t)[0]
                     ed_i = st_i if len(ed_i) == 0 else ed_i[0]
                     if st_i != ed_i:
-                        B = Utils.interp1d(
-                            [et[st_i], et[ed_i]], [bu[st_i], bu[ed_i]], [t]
-                        )[0]
-                        phdi = Utils.interp1d(
-                            [et[st_i], et[ed_i]], [phd[st_i], phd[ed_i]], [t]
-                        )[0]
+                        et_v = np.array([et[st_i], et[ed_i]])
+                        t_v = np.array([t])
+                        B = Utils.interp1d(et_v, np.array([bu[st_i], bu[ed_i]]), t_v)[0]
+                        phdi = Utils.interp1d(et_v, np.array([phd[st_i], phd[ed_i]]), t_v)[0]
                     else:
                         B = bu[st_i]
                         phdi = phd[st_i]
@@ -7854,7 +8086,9 @@ def make_dive_profile(
             "reviewed": reviewed,
         }
     )
-    processing_log = BaseLogger.self.stopStringCapture()
+    processing_log = (
+        BaseLogger.self.stopStringCapture() if BaseLogger.self is not None else ""
+    )
     # processing history contains timestamps
     processing_history = "%sProcessing start:\n%s" % (
         processing_history,
@@ -8129,7 +8363,7 @@ def make_dive_profile(
             gps_n_satellites.append(getattr(gps_fix, "n_satellites", -1))
             gps_hpe.append(getattr(gps_fix, "HPE", -1))
 
-        log_gps_qc_v = np.array((GPS1.ok, GPS2.ok, GPSE.ok), int)
+        log_gps_qc_v = np.array(gps_ok, int)
 
         BaseNetCDF.create_nc_var(
             nc_dive_file,
@@ -8357,7 +8591,9 @@ def make_dive_profile(
         BaseDotFiles.process_extensions(
             ("postnetcdf",),
             base_opts,
-            sg_calib_file_name=sg_calib_file_name,
+            sg_calib_file_name=(
+                pathlib.Path(sg_calib_file_name) if sg_calib_file_name else None
+            ),
             nc_files_created=[nc_dive_file_name],
         )
 
@@ -8369,21 +8605,23 @@ def make_dive_profile(
             if BaseGZip.compress(nc_dive_file_name, nc_dive_file_name_gz):
                 log_warning("Failed to compress %s" % nc_dive_file_name)
         else:
-            if os.path.exists(nc_dive_file_name_gz):
+            if pathlib.Path(nc_dive_file_name_gz).exists():
                 try:
-                    os.remove(nc_dive_file_name_gz)
+                    pathlib.Path(nc_dive_file_name_gz).unlink()
                 except Exception:
                     log_error("Couldn't remove %s" % nc_dive_file_name_gz)
 
     return (processing_error, nc_dive_file_name)
 
 
-def collect_nc_perdive_files(base_opts):
-    """Builds a list of all per-dive netCDF files in the mission dir
-    If there are two files for the same dive (one gzipped, one not), then the file
-    with the newer timestamp is selected
+def collect_nc_perdive_files(base_opts: BaseOpts.BaseOptions) -> list[pathlib.Path]:
+    """Lists the mission directory's per-dive netCDF files (p<glider><dive>.nc), sorted.
 
-    Returns: list of fully qualified files
+    Args:
+        base_opts: The options (mission_dir).
+
+    Returns:
+        The files.
     """
     dive_nc_file_names = []
 
@@ -8397,15 +8635,15 @@ def collect_nc_perdive_files(base_opts):
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Command line driver for creating per-dive netCDF files
+    """Command line driver for creating per-dive netCDF files.
+
+    Any exception raised is a critical error, not expected.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
-        0 - success
-        1 - failure
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
-
+        0 for success, 1 for failure.
     """
     base_opts = BaseOpts.BaseOptions(
         "Command line driver for creating per-dive netCDF files",
@@ -8561,7 +8799,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

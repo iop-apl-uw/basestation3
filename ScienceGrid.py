@@ -1,6 +1,8 @@
 #! /usr/bin/env python
 # -*- python-fmt -*-
 
+"""The science sampling grids - the truck science file and scicon schemes in effect for each dive."""
+
 import asyncio
 import collections
 import contextlib
@@ -13,6 +15,7 @@ import tempfile
 import traceback
 from typing import Literal
 
+import BaseOpts
 import scicon
 import Sensors
 import Utils
@@ -24,7 +27,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -32,7 +35,15 @@ def DEBUG_PDB_F() -> None:
 
 
 def dive_counter(ff: pathlib.Path) -> tuple[int, int]:
-    """Returns the dive and counter for a command file"""
+    """Gets the dive and counter from an archived command file's name.
+
+    Args:
+        ff: The file, named cmd_root.dive[.counter].
+
+    Returns:
+        (dive, counter); counter is 0 when the name has none, and (-1, -1) for a name with no numbers
+        (a capture).
+    """
     dive = None
     counter = None
 
@@ -56,7 +67,15 @@ def dive_counter(ff: pathlib.Path) -> tuple[int, int]:
 
 
 def cmp_function(a: pathlib.Path, b: pathlib.Path) -> Literal[-1, 0, 1]:
-    """Compares two archived files, sorting in chronilogical order (most recent one first)"""
+    """Compares two archived files by dive, then counter.
+
+    Args:
+        a: The first file.
+        b: The second file.
+
+    Returns:
+        -1, 0 or 1 as a sorts before, with or after b (oldest first).
+    """
     a_dive, a_counter = dive_counter(a)
     b_dive, b_counter = dive_counter(b)
 
@@ -74,6 +93,15 @@ def cmp_function(a: pathlib.Path, b: pathlib.Path) -> Literal[-1, 0, 1]:
 
 
 def find_command_files(mission_dir: pathlib.Path, cmd_root: str) -> list[pathlib.Path]:
+    """Finds the archived copies of a command file (cmd_root.dive[.counter]).
+
+    Args:
+        mission_dir: The mission directory.
+        cmd_root: The command file's name, e.g. "scicon.sch".
+
+    Returns:
+        The archived files, oldest first.
+    """
     command_files: list[pathlib.Path] = []
     for glob_expr in (
         f"{cmd_root}.[0-9]*",
@@ -92,10 +120,23 @@ def extract_section(
     file_path: pathlib.Path,
     start_string: str,
     end_string: str,
-    include_start_line=False,
-    include_end_line=False,
-    case_insensitive=False,
+    include_start_line: bool = False,
+    include_end_line: bool = False,
+    case_insensitive: bool = False,
 ) -> str:
+    """Extracts the lines between a start and an end marker.
+
+    Args:
+        file_path: The file to read.
+        start_string: The section starts after the first line containing this.
+        end_string: The section ends before the next line containing this.
+        include_start_line: Include the start line.
+        include_end_line: Include the end line.
+        case_insensitive: Match the markers ignoring case.
+
+    Returns:
+        The section's text ("" if not found), or an error message if the file can't be read.
+    """
     extracted_lines = []
     reading_section = False
 
@@ -104,7 +145,7 @@ def extract_section(
         end_string = end_string.lower()
 
     try:
-        with open(file_path, "rb") as file:
+        with file_path.open("rb") as file:
             for s in file:
                 try:
                     line = s.decode("utf-8")
@@ -140,18 +181,50 @@ def extract_section(
 
 
 def find_scicon_sch(filepath: pathlib.Path) -> str:
+    """Extracts the scicon scheme (>scheme to >sysclk) section of a capture.
+
+    Args:
+        filepath: The capture file.
+
+    Returns:
+        The section's text (see extract_section).
+    """
     return extract_section(filepath, ">scheme", ">sysclk")
 
 
 def find_scicon_att(filepath: pathlib.Path) -> str:
+    """Extracts the scicon attach (>attach to >scheme) section of a capture.
+
+    Args:
+        filepath: The capture file.
+
+    Returns:
+        The section's text (see extract_section).
+    """
     return extract_section(filepath, ">attach", ">scheme")
 
 
 def find_scicon_ins(filepath: pathlib.Path) -> str:
+    """Extracts the scicon instrument properties (>prop to >attach) section of a capture.
+
+    Args:
+        filepath: The capture file.
+
+    Returns:
+        The section's text (see extract_section).
+    """
     return extract_section(filepath, ">prop", ">attach")
 
 
 def find_science(filepath: pathlib.Path) -> str:
+    """Extracts the science specifications reported in a capture.
+
+    Args:
+        filepath: The capture file.
+
+    Returns:
+        The section's text (see extract_section).
+    """
     section_str = extract_section(
         filepath,
         "---- Reporting science specifications ----",
@@ -170,6 +243,15 @@ def find_science(filepath: pathlib.Path) -> str:
 def find_active(
     dive_num: int, scicon_cfg: dict[pathlib.Path, dict]
 ) -> dict[str, dict[str, str]]:
+    """Finds the configuration in effect for a dive.
+
+    Args:
+        dive_num: The dive.
+        scicon_cfg: Configurations keyed by their archived command file, oldest first.
+
+    Returns:
+        The last configuration archived before the dive ({} if none).
+    """
     last_dict: dict[str, dict] = {}
     for k, v in scicon_cfg.items():
         if dive_counter(k)[0] + 1 > dive_num:
@@ -178,17 +260,16 @@ def find_active(
     return last_dict
 
 
-def convert_dict_to_float(data_dict):
-    """
-    Attempts to convert all keys and values in a dictionary to float.
+def convert_dict_to_float(data_dict: dict) -> dict:
+    """Attempts to convert all keys and values in a dictionary to float.
 
     Non-convertible values are kept in their original format.
 
     Args:
-        data_dict (dict): The input dictionary.
+        data_dict: The input dictionary.
 
     Returns:
-        dict: A new dictionary with values converted to float where possible.
+        A new dictionary with values converted to float where possible.
     """
     converted_dict = {}
     for key, value in data_dict.items():
@@ -208,13 +289,18 @@ def convert_dict_to_float(data_dict):
     return converted_dict
 
 
-def setup_science_grid(base_opts) -> None:
+def setup_science_grid(base_opts: BaseOpts.BaseOptions) -> None:
+    """Builds the mission's science grids into base_opts.science_grid (once).
+
+    Args:
+        base_opts: Options object - its science_grid is set.
+    """
     if hasattr(base_opts, "science_grid") and base_opts.science_grid is not None:
         return
 
     try:
         schemes: dict[pathlib.Path, dict] = {}
-        science: dict[pathlib.Path, dict] = {}
+        science: dict[pathlib.Path, list[dict]] = {}
         attach: dict[pathlib.Path, dict] = {}
         # ins: dict[pathlib.Path, dict] = {}
 
@@ -244,9 +330,7 @@ def setup_science_grid(base_opts) -> None:
 
                 temp_file.seek(0)
 
-                science[captures[-1]] = asyncio.run(
-                    Utils.readScienceFile(temp_file.name)
-                )
+                science[captures[-1]] = asyncio.run(Utils.readScienceFile(temp_file.name))
 
             scicon_sch_body = find_scicon_sch(captures[-1])
             schemes[captures[-1]] = scicon.parseBody(
@@ -497,7 +581,20 @@ instra_grid_tuple = collections.namedtuple(
 )
 
 
-def find_current_grid(base_opts, dive_num, profile, instrument_name):
+def find_current_grid(
+    base_opts: BaseOpts.BaseOptions, dive_num: int, profile: str, instrument_name: str
+) -> instra_grid_tuple:
+    """Finds the sampling grid in effect for an instrument on a dive.
+
+    Args:
+        base_opts: Options object, with the science grids (setup_science_grid).
+        dive_num: The dive.
+        profile: The profile ("a" dive, "b" climb).
+        instrument_name: The instrument.
+
+    Returns:
+        The grid's dive, file name and scheme, or (-1, "", {}) if there is none.
+    """
     if not hasattr(base_opts, "science_grid") or base_opts.science_grid is None:
         return instra_grid_tuple(-1, "", {})
 
@@ -530,7 +627,12 @@ def find_current_grid(base_opts, dive_num, profile, instrument_name):
     return instra_grid_tuple(-1, "", {})
 
 
-def dump_grid(base_opts):
+def dump_grid(base_opts: BaseOpts.BaseOptions) -> None:
+    """Logs the mission's science grids.
+
+    Args:
+        base_opts: Options object, with the science grids (setup_science_grid).
+    """
     if not hasattr(base_opts, "science_grid") or base_opts.science_grid is None:
         return
 

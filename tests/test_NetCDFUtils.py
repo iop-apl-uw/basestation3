@@ -30,6 +30,7 @@
 """NetCDFUtils.interp1_extend: equivalence with the original on normal input, and partial dives."""
 
 import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -38,7 +39,9 @@ import scipy.interpolate
 import NetCDFUtils
 
 
-def _interp1_extend_v0(t1, data, t2, fill_value=np.nan):
+def _interp1_extend_v0(
+    t1: np.ndarray, data: np.ndarray, t2: np.ndarray, fill_value: float | str = np.nan
+) -> np.ndarray:
     """The implementation before 2026-10-07, frozen as the reference for equivalence tests."""
     if (t1[0] <= t1[-1] and t2[0] < t1[0]) or (t1[0] > t1[-1] and t2[0] > t1[0]):
         data = np.append(np.array([data[0]]), data)
@@ -49,7 +52,7 @@ def _interp1_extend_v0(t1, data, t2, fill_value=np.nan):
     return scipy.interpolate.interp1d(t1, data, fill_value=fill_value)(t2)
 
 
-def _call(func, *args, **kwargs):
+def _call(func: Callable[..., np.ndarray], *args: object, **kwargs: object) -> np.ndarray | None:
     try:
         return func(*args, **kwargs)
     except ValueError:
@@ -59,7 +62,7 @@ def _call(func, *args, **kwargs):
 # --- A. identical to the original for any finite input ------------------------
 
 
-def _random_case(rng: np.random.Generator):
+def _random_case(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Anything a caller could pass with finite t1: either direction, non-monotonic
     (e.g. a climb that turns back down at the surface), ties, single points."""
     n = int(rng.integers(1, 40))
@@ -91,7 +94,7 @@ def _random_case(rng: np.random.Generator):
 
 
 @pytest.mark.parametrize("fill_value", [np.nan, "extrapolate"])
-def test_identical_to_original_for_finite_t1(fill_value) -> None:
+def test_identical_to_original_for_finite_t1(fill_value: float | str) -> None:
     """Same result - or the same failure - as the original on every case."""
     rng = np.random.default_rng(20261007)
     for _ in range(2000):
@@ -112,7 +115,7 @@ def test_masked_arrays_with_nothing_masked_match_original_on_plain_arrays() -> N
     for _ in range(300):
         t1, data, t2 = _random_case(rng)
         old = _call(_interp1_extend_v0, t1, data, t2)
-        masked = [np.ma.masked_array(x, mask=np.zeros(x.shape, bool)) for x in (t1, data, t2)]
+        masked = [np.ma.MaskedArray(x, mask=np.zeros(x.shape, bool)) for x in (t1, data, t2)]
         new = _call(NetCDFUtils.interp1_extend, *masked)
         if old is None:
             assert new is None
@@ -161,9 +164,9 @@ def test_nan_data_passes_through() -> None:
 
 def test_masked_arrays_are_accepted_and_masked_points_are_missing() -> None:
     """interp1d rejects masked arrays, so the original always raised on them."""
-    t1 = np.ma.masked_array([0.0, 1.0, 2.0, 9e36], mask=[False, False, False, True])
-    data = np.ma.masked_array([1.0, 2.0, 3.0, 4.0], mask=[False, True, False, False])
-    t2 = np.ma.masked_array([0.5, 3.0, 2.5], mask=[False, True, False])
+    t1 = np.ma.MaskedArray([0.0, 1.0, 2.0, 9e36], mask=[False, False, False, True])
+    data = np.ma.MaskedArray([1.0, 2.0, 3.0, 4.0], mask=[False, True, False, False])
+    t2 = np.ma.MaskedArray([0.5, 3.0, 2.5], mask=[False, True, False])
     with pytest.raises(ValueError, match="masked arrays are not supported"):
         _interp1_extend_v0(t1, data, t2)
     t = NetCDFUtils.interp1_extend(t1, data, t2)
@@ -177,7 +180,9 @@ def test_masked_arrays_are_accepted_and_masked_points_are_missing() -> None:
 from scipy.stats import binned_statistic  # noqa: E402 - used by the frozen copy below
 
 
-def _bindata_v0(x, y, bins, sigma=False):
+def _bindata_v0(
+    x: np.ndarray, y: np.ndarray, bins: np.ndarray, sigma: bool = False
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Bins y(x) onto bins by averaging, when bins define the right hand side of the bin
     NaNs are ignored.  Values less then bin[0] LHS are included in bin[0],

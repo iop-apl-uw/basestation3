@@ -34,6 +34,7 @@ lat and lon in the exported GliderDAC netCDF.
 import pathlib
 
 import numpy as np
+import pytest
 import testutils
 import xarray as xr
 
@@ -68,7 +69,7 @@ DEPLOYMENT_CONFIG_UNDEFINED_VAR = (
 )
 
 
-def _build_mission(caplog, tmp_path: pathlib.Path) -> pathlib.Path:
+def _build_mission(caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path) -> pathlib.Path:
     """Runs the real raw-to-netCDF pipeline for the sg160_sbe43_scicon
     fixture and returns the resulting mission_dir.
 
@@ -137,7 +138,7 @@ def _run_gliderdac(mission_dir: pathlib.Path, gliderdac_dir: pathlib.Path, bin_w
     return xr.open_dataset(out_files[0])
 
 
-def test_gliderdac_qc_interpolated(tmp_path, caplog):
+def test_gliderdac_qc_interpolated(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Checks that the timeseries (interpolated) GliderDAC output marks
     depth/lat/lon points that were interpolated onto sbe43's own sample
     time as QC_INTERPOLATED, while CTD-timebase points stay QC_NO_CHANGE.
@@ -169,7 +170,7 @@ def test_gliderdac_qc_interpolated(tmp_path, caplog):
         ds.close()
 
 
-def test_gliderdac_binned_excludes_interpolated_depth_qc(tmp_path, caplog):
+def test_gliderdac_binned_excludes_interpolated_depth_qc(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Checks that the binned GliderDAC output never marks depth_qc
     QC_INTERPOLATED - bin centers are a fixed regular grid, not
     interpolated estimates, per GliderDAC.py's binned code path.
@@ -184,7 +185,7 @@ def test_gliderdac_binned_excludes_interpolated_depth_qc(tmp_path, caplog):
         ds.close()
 
 
-def test_gliderdac_plot_dives(tmp_path, caplog):
+def test_gliderdac_plot_dives(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Checks that --gliderdac_plot_dives generates the expected quick-check
     plots (temperature+salinity combined, plus every other science
     timeseries variable in this fixture's deployment config - here just
@@ -229,7 +230,7 @@ def test_gliderdac_plot_dives(tmp_path, caplog):
         assert not (plot_dir / f"dv0001_gliderdac_{excluded}.div").exists()
 
 
-def test_gliderdac_undefined_template_var_skips_gracefully(tmp_path, caplog):
+def test_gliderdac_undefined_template_var_skips_gracefully(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Checks that a timeseries_vars mapping naming a target variable not
     defined in any loaded template (e.g. a deployment config typo/mismatch)
     logs a clear error and is skipped, rather than crashing GliderDAC.main

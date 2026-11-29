@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots comparision of compass output"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots comparision of compass output."""
 
 import argparse
 import pathlib
@@ -57,19 +54,36 @@ from Plotting import add_arguments, plotdivesingle
 
 
 def plot_compass_compare(
-    dive_nc_file,
-    second_compass_tag,
-    second_compass_time,
-    second_compass_heading,
-    second_compass_pitch,
-    second_compass_roll,
-    second_compass_press,
-    base_opts,
-    flip_roll=False,
-    flip_pitch=False,
-    flip_heading=False,
+    dive_nc_file: scipy.io._netcdf.netcdf_file,
+    second_compass_tag: str,
+    second_compass_time: str,
+    second_compass_heading: str,
+    second_compass_pitch: str,
+    second_compass_roll: str,
+    second_compass_press: str,
+    base_opts: BaseOpts.BaseOptions,
+    flip_roll: bool = False,
+    flip_pitch: bool = False,
+    flip_heading: bool = False,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Compares roll/pitch/heading of the truck compass with a secondary compass"""
+    """Compares roll/pitch/heading of the truck compass with a secondary compass.
+
+    Args:
+        dive_nc_file: The dive's netCDF file, open.
+        second_compass_tag: The second compass's name, for the plot.
+        second_compass_time: The netCDF variable with its times.
+        second_compass_heading: The netCDF variable with its headings.
+        second_compass_pitch: The netCDF variable with its pitches.
+        second_compass_roll: The netCDF variable with its rolls.
+        second_compass_press: The netCDF variable with its pressures (skipped if missing).
+        base_opts: Options object.
+        flip_roll: Negate the second compass's roll.
+        flip_pitch: Negate the second compass's pitch.
+        flip_heading: Turn the second compass's heading by 180 degrees.
+
+    Returns:
+        (figures, output files written).
+    """
     log_debug(f"{flip_roll},{flip_pitch},{flip_heading}")
 
     # Preliminaries
@@ -186,7 +200,7 @@ def plot_compass_compare(
         log_error("No valid compass points found to plot - skipping")
         return ([], [])
 
-    log_debug(min(filter_i_v), max(filter_i_v))
+    log_debug(f"compass points {min(filter_i_v)} to {max(filter_i_v)}")
 
     num_pts = len(second_compass_time[filter_i_v])
 
@@ -492,8 +506,17 @@ def plot_compare_aux(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots comparision of truc with with aux compass"""
+    """Plots comparision of truc with with aux compass.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "auxCompass_time" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
     return plot_compass_compare(
@@ -515,7 +538,17 @@ def plot_compare_auxb(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots comparision of truc with with auxb compass"""
+    """Plots comparision of truc with with auxb compass.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "auxB_time" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
     return plot_compass_compare(
@@ -537,7 +570,17 @@ def plot_compare_cp(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots comparision of truck compass with with logdev adcp compass"""
+    """Plots comparision of truck compass with with logdev adcp compass.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "cp_time" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
     return plot_compass_compare(
@@ -556,7 +599,7 @@ def plot_compare_cp(
     additional_arguments={
         "flip_ad2cp": BaseOptsType.options_t(
             True,
-            ("Base", "BasePlot", "Reprocess"),
+            {"Base", "BasePlot", "Reprocess"},
             ("--flip_ad2cp",),
             bool,
             {
@@ -568,7 +611,7 @@ def plot_compare_cp(
         ),
         "flip_ad2cp_pitch": BaseOptsType.options_t(
             True,
-            ("Base", "BasePlot", "Reprocess"),
+            {"Base", "BasePlot", "Reprocess"},
             ("--flip_ad2cp_pitch",),
             bool,
             {
@@ -580,7 +623,7 @@ def plot_compare_cp(
         ),
         "flip_ad2cp_roll": BaseOptsType.options_t(
             True,
-            ("Base", "BasePlot", "Reprocess"),
+            {"Base", "BasePlot", "Reprocess"},
             ("--flip_ad2cp_roll",),
             bool,
             {
@@ -592,7 +635,7 @@ def plot_compare_cp(
         ),
         "flip_ad2cp_heading": BaseOptsType.options_t(
             True,
-            ("Base", "BasePlot", "Reprocess"),
+            {"Base", "BasePlot", "Reprocess"},
             ("--flip_ad2cp_heading",),
             bool,
             {
@@ -611,7 +654,17 @@ def plot_compare_ad2cp(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots comparision of truck compass with with logdev adcp compass"""
+    """Plots comparision of truck compass with with logdev adcp compass.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "ad2cp_time" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
 

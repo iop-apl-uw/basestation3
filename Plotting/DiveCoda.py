@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots optode data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots optode data."""
 
 import pathlib
 import typing
@@ -59,8 +56,17 @@ def plot_coda(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots coda data and sat O2"""
+    """Plots coda data and sat O2.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
     is_scicon = False
@@ -84,7 +90,6 @@ def plot_coda(
     ) = codatodo_correctedO2 = codatodo_instrument_temp = None
     try:
         sg_time = dive_nc_file.variables["time"][:]
-        sg_depth = None
         try:
             sg_depth = dive_nc_file.variables["depth"][:]
         except KeyError:
@@ -148,7 +153,8 @@ def plot_coda(
                 ][:]
             codatodo_instrument_O2_depth = sg_depth
     except Exception:
-        log_warning("Could not load oxygen data", "exc")
+        log_warning("Could not load oxygen data - skipping plot", "exc")
+        return ([], [])
 
     if codatodo_correctedO2 is not None:
         if "codaTODO_dissolved_oxygen_qc" in dive_nc_file.variables:
@@ -473,7 +479,7 @@ def plot_coda(
     )
     output_name = "dv%04d_codatodo" % dive_nc_file.dive_number
 
-    update_dict = {
+    update_dict: dict[str, dict] = {
         "xaxis": {
             "title": r"Dissolved Oxygen (umol/kg)",
             "showgrid": True,

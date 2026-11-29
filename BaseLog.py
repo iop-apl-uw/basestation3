@@ -28,21 +28,18 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Basestation wide logging infrastructure"""
-
-from __future__ import annotations
+"""Basestation wide logging infrastructure."""
 
 import collections
 import inspect
 import logging
 import os
+import pathlib
 import sys
 import traceback
 from io import StringIO
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from BaseOpts import BaseOptions
+from BaseOpts import BaseOptions
 
 # CONSIDER make adding code location an option for debugging
 # e.g., BaseLogger.opts.log_code_location
@@ -56,7 +53,14 @@ _stack_options = ["caller", "caller", "caller", "caller", "exc"]  # default
 
 
 class TracebackFilter(logging.Filter):
+    """Passes only the records that carry a traceback or a stack trace (for the traceback stream)."""
+
     def __init__(self, name: str = "") -> None:
+        """A filter.
+
+        Args:
+            name: Passed to logging.Filter.
+        """
         super().__init__(name)
         self.allowed_messages = (
             "Traceback (most recent call last)",
@@ -64,13 +68,19 @@ class TracebackFilter(logging.Filter):
         )
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Whether the record carries a traceback or a stack trace.
+
+        Args:
+            record: The record.
+
+        Returns:
+            True to keep it.
+        """
         return any(msg in record.getMessage() for msg in self.allowed_messages)
 
 
 class BaseLogger:
-    """
-    BaseLog: for use by all basestation code and utilities
-    """
+    """BaseLog: for use by all basestation code and utilities."""
 
     self = None  # the global instance
     is_initialized = False
@@ -105,17 +115,17 @@ class BaseLogger:
     _handlers: list[logging.Handler] = []
 
     def __init__(self, opts: BaseOptions, include_time: bool = False) -> None:
-        """
-        Initializes a logging.Logger object, according to options (opts).
-        """
+        """Initializes a logging.Logger object, according to options (opts).
 
+        Args:
+            opts: The options (log file, verbosity) - None for console logging only.
+            include_time: Put timestamps on the console lines.
+        """
         if not BaseLogger.is_initialized:
             BaseLogger.self = self
             BaseLogger.opts = opts
 
-            calling_module = os.path.splitext(
-                os.path.split(inspect.stack()[1].filename)[1]
-            )[0]
+            calling_module = pathlib.Path(inspect.stack()[1].filename).stem
 
             # create logger
             BaseLogger.log = logging.getLogger(calling_module)
@@ -170,8 +180,17 @@ class BaseLogger:
         log_filter: logging.Filter | None = None,
         log_llevel: int | None = None,
     ) -> None:
-        """
-        Set a logging handle.
+        """Sets up a logging handler and attaches it.
+
+        Args:
+            handle: The handler.
+            opts: The options (verbosity sets the level) - None for the default level.
+            include_time: Put timestamps on the lines.
+            log_filter: A filter to add to the handler.
+            log_llevel: The handler's level, overriding the options.
+
+        Raises:
+            RuntimeError: BaseLogger.log is not set (no BaseLogger was created).
         """
         if include_time:
             formatter = logging.Formatter(
@@ -206,7 +225,10 @@ class BaseLogger:
         if log_filter is not None:
             handle.addFilter(log_filter)
 
-        assert BaseLogger.log is not None
+        if BaseLogger.log is None:
+            raise RuntimeError(
+                "BaseLogger.log is not set - BaseLogger() was not created"
+            )
         BaseLogger.log.addHandler(handle)
 
         logging.captureWarnings(True)
@@ -232,9 +254,6 @@ class BaseLogger:
 
         Returns:
             None.
-
-        Raises:
-            Nothing.
         """
         warnings_logger = logging.getLogger("py.warnings")
         for handle in cls._handlers:
@@ -265,16 +284,28 @@ class BaseLogger:
             counts.clear()
 
     def getLogger(self) -> logging.Logger:
-        """getLogger: access function to log (static member)"""
+        """Access function to log (static member).
+
+        Returns:
+            The logger.
+
+        Raises:
+            RuntimeError: BaseLogger.log is not set (no BaseLogger was created).
+        """
         if not BaseLogger.is_initialized:
             # error condition
             pass
-        assert BaseLogger.log is not None
+        if BaseLogger.log is None:
+            raise RuntimeError(
+                "BaseLogger.log is not set - BaseLogger() was not created"
+            )
         return BaseLogger.log
 
     def startStringCapture(self, include_time: bool = False) -> None:
-        """
-        Start capturing all logging traffic to a string
+        """Starts capturing all logging traffic to a string.
+
+        Args:
+            include_time: Put timestamps on the captured lines.
         """
         if self.stringHandler:
             # already capturing...probably not closed properly from previous call due to bailing out or exception handling
@@ -285,13 +316,21 @@ class BaseLogger:
         self.setHandler(self.stringHandler, self.opts, include_time)
 
     def stopStringCapture(self) -> str:
-        """
-        Stop capturing logging traffic to a string and return results
+        """Stops capturing logging traffic to a string.
+
+        Returns:
+            The captured text ("" if no capture was running).
+
+        Raises:
+            RuntimeError: a capture is running but BaseLogger.log is not set.
         """
         if self.stringHandler is None:
             return ""  # not capturing, return an empty string
         else:
-            assert self.log is not None
+            if self.log is None:
+                raise RuntimeError(
+                    "BaseLogger.log is not set - BaseLogger() was not created"
+                )
             self.log.removeHandler(self.stringHandler)
             # setHandler() also attached it to py.warnings - detach it there too
             logging.getLogger("py.warnings").removeHandler(self.stringHandler)
@@ -312,12 +351,15 @@ class BaseLogger:
 
 
 def __log_caller_info(s: object, loc: str | None) -> str:
-    """Add stack or module: line number info for log caller to given string
-    Input:
-    s - object to be logged
+    """Adds where-from detail to a message.
 
-    Return:
-    string with possible location information added
+    Args:
+        s: The message (str() of it).
+        loc: "caller" or "parent" (module(line) of the log_* caller, or of its caller), "exc" (the current
+            traceback, if any), "stack" (the call stack), or None for none.
+
+    Returns:
+        The message with the detail added.
     """
     s = str(s)
     if loc == "exc" and sys.exc_info()[1] is None:
@@ -334,7 +376,7 @@ def __log_caller_info(s: object, loc: str | None) -> str:
                     offset = offset + 1
                 frame = traceback.extract_stack(None, offset)[0]
                 module, lineno, function, _ = frame
-                module = os.path.basename(module)  # lose extension
+                module = pathlib.Path(module).name  # lose the directory
                 s = "%s(%d): %s" % (module, lineno, s)
             elif loc == "exc":
                 exc = traceback.format_exc()
@@ -350,7 +392,7 @@ def __log_caller_info(s: object, loc: str | None) -> str:
                 s = f"{s}\nStacktrace (most recent call last)"
                 for frame in frames[offset - 1 : -1]:  # drop our callers
                     module, lineno, function, _ = frame  # avoid the source code text
-                    module = os.path.basename(module)  # lose extension
+                    module = pathlib.Path(module).name  # lose the directory
                     stack = "%s\n%s %s(%d) %s()" % (
                         stack,
                         prefix,
@@ -368,27 +410,49 @@ def __log_caller_info(s: object, loc: str | None) -> str:
 
 
 def log_warn_errors() -> StringIO:
-    """Fetch the stream capturing WARN/ERROR/CRITICAL"""
+    """Fetches the stream capturing WARN/ERROR/CRITICAL.
+
+    Returns:
+        The stream.
+    """
     return BaseLogger.warn_error_stream
 
 
 def log_tracebacks() -> StringIO:
-    """Fetch the stream capturing of all tracebacks"""
+    """Fetches the stream capturing all tracebacks.
+
+    Returns:
+        The stream.
+    """
     return BaseLogger.traceback_stream
 
 
 def log_alerts() -> dict[str, list[str]]:
-    """Fetches the alerts dictionary"""
+    """Fetches the alerts dictionary.
+
+    Returns:
+        Alert tag -> messages.
+    """
     return BaseLogger.alerts_d
 
 
 def log_conversion_alerts() -> dict[str, list[tuple[str, str]]]:
-    """Fetches the conversion alerts dictionary"""
+    """Fetches the conversion alerts dictionary.
+
+    Returns:
+        Key -> (message, resend) pairs.
+    """
     return BaseLogger.conversion_alerts_d
 
 
 def log_conversion_alert(key: str, msg: str, resend: str) -> None:
-    """Log a conversion alert"""
+    """Logs a conversion alert.
+
+    Args:
+        key: The alert's key (e.g. the file that failed to convert).
+        msg: The alert message.
+        resend: The resend request for the glider.
+    """
     conversion_alerts_d = BaseLogger.conversion_alerts_d
     if key not in conversion_alerts_d:
         conversion_alerts_d[key] = []
@@ -396,7 +460,7 @@ def log_conversion_alert(key: str, msg: str, resend: str) -> None:
 
 
 def _log_alert(key: str, s: str) -> None:
-    """Log a genreral alert"""
+    """Log a genreral alert."""
     if not isinstance(key, str):
         log_warning(f"{type(key)} in alerts", "exc")
         return
@@ -414,9 +478,12 @@ def _log_alert(key: str, s: str) -> None:
 def log_critical(
     s: object, loc: str = BaseLogger.critical_loc, alert: str | None = None
 ) -> None:
-    """Report string to baselog as a CRITICAL error
+    """Logs a CRITICAL message.
+
     Args:
-        s: msg to be logged
+        s: What to log (str() of it).
+        loc: Where-from detail to add (see log_error).
+        alert: An alert class to also record the message under (see log_alerts), or None.
     """
     if alert:
         _log_alert(alert, "CRITICAL: %s" % s)
@@ -437,9 +504,14 @@ def log_error(
     alert: str | None = None,
     max_count: int | None = None,
 ) -> None:
-    """Report string to baselog as an ERROR
+    """Logs an ERROR message.
+
     Args:
-        s: msg to be logged
+        s: What to log (str() of it).
+        loc: Where-from detail to add - "caller" or "parent" (module(line) of the caller, or of its caller),
+            "exc" (the current traceback), "stack" (the call stack), or None for none.
+        alert: An alert class to also record the message under (see log_alerts), or None.
+        max_count: Log at most this many messages from the same module(line); the last one says so.
     """
     # if BaseLogger.log_level > logging.ERROR:
     #    return
@@ -476,13 +548,15 @@ def log_warning(
     alert: str | None = None,
     max_count: int | None = None,
 ) -> None:
-    """Report string to baselog as a WARNING
-    Input:
-    s - string to be logged
-    alert - string indicating the class of alert this warning should be assigned to
-    max_count - maximum number of times this warning should be issued.
-                if a positive value, the count is indexed by the module name and line number
-                if a negative value, the count is indexed by the module name, line number andwarning string
+    """Logs a WARNING message.
+
+    Args:
+        s: What to log (str() of it).
+        loc: Where-from detail to add - "caller" or "parent" (module(line) of the caller, or of its caller),
+            "exc" (the current traceback), "stack" (the call stack), or None for none.
+        alert: An alert class to also record the message under (see log_alerts), or None.
+        max_count: Log at most this many messages from the same module(line); the last one says so.
+            A negative max_count counts each distinct message from a module(line) separately.
     """
     # if BaseLogger.log_level > logging.WARNING:
     #    return
@@ -521,9 +595,14 @@ def log_info(
     alert: str | None = None,
     max_count: int | None = None,
 ) -> None:
-    """Report string to baselog as an ERROR
+    """Logs an INFO message (if the log level lets INFO through).
+
     Args:
-        s: msg to be logged
+        s: What to log (str() of it).
+        loc: Where-from detail to add - "caller" or "parent" (module(line) of the caller, or of its caller),
+            "exc" (the current traceback), "stack" (the call stack), or None for none.
+        alert: An alert class to also record the message under (see log_alerts), or None.
+        max_count: Log at most this many messages from the same module(line); the last one says so.
     """
     if BaseLogger.log_level > logging.INFO:
         return
@@ -560,9 +639,14 @@ def log_debug(
     alert: str | None = None,
     max_count: int | None = None,
 ) -> None:
-    """Report string to baselog as DEBUG info
+    """Logs a DEBUG message (if the log level lets DEBUG through).
+
     Args:
-        s: msg to be logged
+        s: What to log (str() of it).
+        loc: Where-from detail to add - "caller" or "parent" (module(line) of the caller, or of its caller),
+            "exc" (the current traceback), "stack" (the call stack), or None for none.
+        alert: An alert class to also record the message under (see log_alerts), or None.
+        max_count: Log at most this many messages from the same module(line); the last one says so.
     """
     if BaseLogger.log_level > logging.DEBUG:
         return

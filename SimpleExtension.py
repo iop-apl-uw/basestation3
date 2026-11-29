@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Simple basestation extension - starting point for new extensions"""
+"""Simple basestation extension - starting point for new extensions."""
 
 import io
 import pathlib
@@ -36,16 +36,24 @@ import pdb
 import sys
 import time
 import traceback
+import typing
 
 import BaseOpts
 from BaseLog import BaseLogger, log_info
+
+if typing.TYPE_CHECKING:
+    import CommLog
 
 DEBUG_PDB = False
 
 
 def load_additional_arguments() -> tuple[list[str], dict, dict]:
     """Defines and extends arguments related to this extension.
-    Called by BaseOpts when the extension is set to be loaded
+
+    Called by BaseOpts when the extension is set to be loaded.
+
+    Returns:
+        (the BaseOpts options to add this module to, option groups, additional arguments).
     """
     return (
         # Add this module to these options defined in BaseOpts
@@ -70,17 +78,27 @@ def main(
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-    session=None,
-):
-    """Basestation sample extension
+    session: CommLog.ConnectSession | None = None,
+) -> int:
+    """Basestation sample extension.
+
+    Args:
+        cmdline_args: Command line arguments, when run stand-alone.
+        instrument_id: The glider's id (unused).
+        base_opts: Options object - None when run stand-alone (built from cmdline_args).
+        sg_calib_file_name: The mission's sg_calib_constants.m.
+        dive_nc_file_names: The dive netCDF files processed in this run.
+        nc_files_created: The netCDF files created or updated in this run.
+        processed_other_files: Output list - files this extension creates are appended here.
+        known_mailer_tags: The tags .mailer accepts.
+        known_ftp_tags: The tags .ftp accepts.
+        processed_file_names: All the files processed in this run.
+        session: The comm.log session ([commloggps] only).
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     # pylint: disable=unused-argument
     if base_opts is None:

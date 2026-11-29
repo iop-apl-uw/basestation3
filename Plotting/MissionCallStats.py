@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots file transfer stats from comm.log"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots file transfer stats from comm.log."""
 
 import collections
 import os
@@ -81,7 +78,7 @@ def file_type_tag(file_name: str) -> str | None:
     Returns:
         The tag, e.g. "sgd", or None for a name that isn't <prefix><dive><type><packing>.
     """
-    head, _ = os.path.splitext(file_name)
+    head, _ = os.path.splitext(file_name)  # noqa: PTH122 - a glider file name (see FileMgr)
     if len(head) != 8:
         return None
     file_type = "d" if head[6:7] in ("a", "b") else head[6:7]
@@ -151,12 +148,23 @@ def mission_callstats(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots file transfer stats from comm.log"""
+    """Plots file transfer stats from comm.log.
+
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
     (comm_log, _, _, _, _) = CommLog.process_comm_log(
-        os.path.join(base_opts.mission_dir, "comm.log"), base_opts
+        base_opts.mission_dir / "comm.log", base_opts
     )
     if comm_log is None:
         log_error("Could not process comm.log -- bailing out")
@@ -194,11 +202,7 @@ def mission_callstats(
             crc_errors_present = True
         dive_number.append(session.dive_num)
         session_time = 0.0
-        if (
-            session.connect_ts
-            and session.disconnect_ts
-            and session.dive_num is not None
-        ):
+        if session.disconnect_ts and session.dive_num is not None:
             session_time = time.mktime(session.disconnect_ts) - time.mktime(
                 session.connect_ts
             )

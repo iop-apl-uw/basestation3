@@ -28,9 +28,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Common set of options for all basestation processing
-Default values supplemented by option processing, both config file and command line
+"""Common set of options for all basestation processing.
+
+Default values supplemented by option processing, both config file and command line.
 """
 
 # TODO Review help strings - mark all extensions as extensions not command line
@@ -52,10 +52,12 @@ import pdb
 import sys
 import time
 import traceback
+import types
+import typing
 import uuid
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-import Plotting
 from BaseOptsType import (
     DeprecateAction,
     check_options_dict,
@@ -66,21 +68,40 @@ from BaseOptsType import (
 )
 from Globals import WhichHalf, extensions_to_skip  # basestation_version
 
-# Populate default plots with every plot registered in Plotting
-dive_plot_list = list(Plotting.dive_plot_funcs.keys())
-mission_plot_list = list(Plotting.mission_plot_funcs.keys())
 
-# Deprecated options to warn and issue alerts on
-# deprecated_options = {}
+def generate_range_action(arg: str, min_val: float, max_val: float) -> type[argparse.Action]:
+    """Creates a range checking action for argparse.
 
+    Args:
+        arg: The option's name, for the error message.
+        min_val: The smallest value allowed.
+        max_val: The largest value allowed.
 
-def generate_range_action(arg, min_val, max_val):
-    """Creates an range checking action for argparse"""
+    Returns:
+        The action class.
+    """
 
     class RangeAction(argparse.Action):
-        """Range checking action"""
+        """Range checking action."""
 
-        def __call__(self, parser, namespace, values, option_string=None):
+        def __call__(
+            self,
+            parser: argparse.ArgumentParser,
+            namespace: argparse.Namespace,
+            values: Any,  # noqa: ANN401 - whatever the option's type converted it to
+            option_string: str | None = None,
+        ) -> None:
+            """Sets the value if it's within [min_val, max_val].
+
+            Args:
+                parser: The parser (unused).
+                namespace: The namespace being filled in.
+                values: The option's value, after its type conversion.
+                option_string: The option as given on the command line (unused).
+
+            Raises:
+                argparse.ArgumentError: The value is None or out of range.
+            """
             if values is None:
                 raise argparse.ArgumentError(
                     self, f"None is not valid for argument [{arg}]"
@@ -141,8 +162,15 @@ def generate_range_action(arg, min_val, max_val):
 
 
 # Pathlib based
-def FullPathlib(x):
-    """Expand user- and relative-paths"""
+def FullPathlib(x: str | pathlib.Path | list[str | pathlib.Path]) -> pathlib.Path | list[pathlib.Path] | None:
+    """Expands user- and relative-paths.
+
+    Args:
+        x: A path, or a list of them.
+
+    Returns:
+        The absolute path(s); None for "".
+    """
     # This catches the case for a nargs=? argument that is FullPath type and the argument
     # is not specified on the command line.  In this case, the default value is returned,
     # but since our default is None, it gets run through this helper and converted
@@ -168,9 +196,6 @@ def mission_dir_problem(mission_dir: pathlib.Path) -> str | None:
 
     Returns:
         A message for the parser's error, or None if it's usable.
-
-    Raises:
-        Nothing.
     """
     if not mission_dir.exists():
         return f"--mission_dir {mission_dir} does not exist"
@@ -182,23 +207,37 @@ def mission_dir_problem(mission_dir: pathlib.Path) -> str | None:
 
 
 class FullPathlibAction(argparse.Action):
-    """Expand user- and relative-paths"""
+    """Expand user- and relative-paths."""
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        """Sets the option to the expanded path(s).
+
+        Args:
+            parser: The parser (unused).
+            namespace: The namespace being filled in.
+            values: The option's value(s).
+            option_string: The option as given on the command line (unused).
+        """
         if values is not None:
-            setattr(namespace, self.dest, FullPathlib(values))
+            # A str or Path - or, with nargs, a list of them
+            setattr(namespace, self.dest, FullPathlib(typing.cast("str | pathlib.Path | list[str | pathlib.Path]", values)))
         else:
             setattr(namespace, self.dest, values)
 
 
-# class DeprecateAction(argparse.Action):
-#    def __call__(self, parser, namespace, values, option_string=None):
-#        deprecated_options[self.option_strings[0]] = self.help
-#        delattr(namespace, self.dest)
+def mark_deprecated_help_strings(parser: argparse.ArgumentParser, prefix: str = "DEPRECATED") -> None:
+    """Prefixes the help of every deprecated option.
 
-
-def mark_deprecated_help_strings(parser, prefix="DEPRECATED"):
-    """ """
+    Args:
+        parser: The parser.
+        prefix: The prefix.
+    """
     for action in parser._actions:
         if isinstance(action, DeprecateAction):
             h = action.help
@@ -208,8 +247,13 @@ def mark_deprecated_help_strings(parser, prefix="DEPRECATED"):
                 action.help = prefix + ": " + h
 
 
-def generate_sample_conf_file(options_dict, calling_module):
-    """Generates a sample .conf file (to stdout)"""
+def generate_sample_conf_file(options_dict: dict[str, options_t], calling_module: str) -> None:
+    """Generates a sample .conf file (to stdout).
+
+    Args:
+        options_dict: The options.
+        calling_module: The program the file is for (only its options are listed).
+    """
     sort_options_dict = dict(
         sorted(
             options_dict.items(),
@@ -251,26 +295,28 @@ def generate_sample_conf_file(options_dict, calling_module):
                 print(f"{opt_v.default_val}")
 
 
-def loadmodule(pathname):
-    """Loads a module and returns a module handle
+def loadmodule(pathname: str | pathlib.Path) -> types.ModuleType | None:
+    """Loads a module from a file (once - a second call returns the loaded module).
 
-    pathname - fully qualified path to the module to be loaded
+    Errors go to stderr: logging isn't set up yet when options are processed.
 
-    Return:
-       None - error
-       Module object - success
+    Args:
+        pathname: Full path to the module.
 
+    Returns:
+        The module, or None on error.
     """
     # Fast path: see if the module has already been imported.
-    directory, name = os.path.split(pathname)
-    name, _ = os.path.splitext(name)
+    pathname = pathlib.Path(pathname)
+    directory = str(pathname.parent)  # sys.path holds strs
+    name = pathname.stem
 
     try:
         return sys.modules[name]
     except Exception:
         pass
 
-    if not os.path.exists(pathname):
+    if not pathname.exists():
         # log_error(f"Module {pathname} does not exists - skipping")
         return None
 
@@ -281,7 +327,7 @@ def loadmodule(pathname):
     # there's a problem we can't handle -- let the caller handle it.
     try:
         spec = importlib.util.spec_from_file_location(name, pathname)
-        if spec is None:
+        if spec is None or spec.loader is None:
             sys.stderr.write(f"Failed generating spec from file location {pathname}")
             return None
         mod = importlib.util.module_from_spec(spec)
@@ -289,7 +335,7 @@ def loadmodule(pathname):
             sys.stderr.write(f"Failed generating mod from spec {pathname}")
             return None
         sys.modules[name] = mod  # so the fast path above finds it next time (and Utils.loadmodule reuses it)
-        spec.loader.exec_module(mod)  # ty: ignore[possibly-missing-attribute]
+        spec.loader.exec_module(mod)
         return mod
     except Exception:
         # Don't leave a half-imported module for the fast path to return next time
@@ -316,9 +362,6 @@ def add_extension_options(
 
     Returns:
         Nothing.
-
-    Raises:
-        Nothing.
     """
     for name, opt in ext_options.items():
         try:
@@ -335,11 +378,20 @@ def add_extension_options(
 
 def find_additional_options(
     basestation_directory: pathlib.Path, cmdline_args: list[str]
-):
-    """Processes the .extensions and .sensors files to add any additional options.
+) -> tuple[dict[str, list[str]], dict[str, str], dict[str, options_t]]:
+    """Collects the extensions' additional options, from the .extensions files.
+
     This code partially duplicates functions in Sensor.py and BaseDotFiles.py, but
     is re-written here to be free of any calls to the logginer infrastructure, which
     have not yet been initialized when this routine is called.
+
+    Args:
+        basestation_directory: The basestation's install directory (its etc/ is searched).
+        cmdline_args: The command line (for --mission_dir and --group_etc, also searched).
+
+    Returns:
+        (add_to_arguments, option_groups, options): per extension, the existing options it uses;
+        the extensions' new option groups; and their new options.
     """
     new_arguments = {}
     new_option_groups = {}
@@ -361,9 +413,9 @@ def find_additional_options(
         (args.group_etc, args.group_etc),
         (args.mission_dir, args.mission_dir),
     ):
-        if extension_directory and os.path.exists(extension_directory):
-            extensions_file_name = os.path.join(extension_directory, ".extensions")
-            if os.path.exists(extensions_file_name):
+        if extension_directory and extension_directory.exists():
+            extensions_file_name = extension_directory / ".extensions"
+            if extensions_file_name.exists():
                 # log_info(f"Starting processing on {extension_file_name} section(s):{sections}")
                 cp = configparser.ConfigParser(
                     allow_no_value=True, inline_comment_prefixes="#"
@@ -372,10 +424,10 @@ def find_additional_options(
                 cp.optionxform = str  # ty: ignore[invalid-assignment]
                 try:
                     # Anything not inside a section tag is in [global] section
-                    with open(extensions_file_name) as fi:
+                    with extensions_file_name.open() as fi:
                         cp.read_file(
                             itertools.chain(["[global]"], fi),
-                            source=extensions_file_name,
+                            source=str(extensions_file_name),
                         )
                 except OSError, PermissionError:
                     sys.stderr.write(
@@ -402,9 +454,7 @@ def find_additional_options(
                             ):
                                 if search_path is None:
                                     continue
-                                extension_module_name = os.path.join(
-                                    search_path, extension_elts[0]
-                                )
+                                extension_module_name = search_path / extension_elts[0]
                                 extension_module = loadmodule(extension_module_name)
                                 if extension_module is None or not hasattr(
                                     extension_module, "load_additional_arguments"
@@ -426,18 +476,14 @@ def find_additional_options(
                                         and len(extension_ret_val) == 3
                                     ):
                                         if isinstance(extension_ret_val[0], list):
-                                            _, name = os.path.split(
-                                                extension_module_name
-                                            )
-                                            name, _ = os.path.splitext(name)
-                                            add_arguments[name] = extension_ret_val[0]
+                                            add_arguments[extension_module_name.stem] = extension_ret_val[0]
                                         if isinstance(extension_ret_val[1], dict):
                                             new_option_groups |= extension_ret_val[1]
                                         if isinstance(extension_ret_val[2], dict):
                                             add_extension_options(
                                                 new_arguments,
                                                 extension_ret_val[2],
-                                                extension_module_name,
+                                                str(extension_module_name),
                                             )
     return (add_arguments, new_option_groups, new_arguments)
 
@@ -1468,8 +1514,10 @@ global_options_dict: dict[str, options_t] = {
         },
     ),
     # Core plotting routines
+    # The default and the choices are every registered plot - filled in by BaseOptions, so that
+    # importing BaseOpts doesn't import Plotting (and with it every plot module)
     "dive_plots": options_t(
-        dive_plot_list,
+        [],
         {
             "Base",
             "BaseDB",
@@ -1482,12 +1530,11 @@ global_options_dict: dict[str, options_t] = {
             "help": "Which dive plots to produce",
             "nargs": "*",
             "section": "plotting",
-            "choices": list(Plotting.dive_plot_funcs.keys()),
             "option_group": "plotting",
         },
     ),
     "mission_plots": options_t(
-        mission_plot_list,
+        [],
         {"Base", "BaseDB", "BasePlot", "Reprocess"},
         ("--mission_plots",),
         str,
@@ -1495,7 +1542,6 @@ global_options_dict: dict[str, options_t] = {
             "help": "Which mission plots to produce",
             "nargs": "*",
             "section": "plotting",
-            "choices": list(Plotting.mission_plot_funcs.keys()),
             "option_group": "plotting",
         },
     ),
@@ -1972,7 +2018,7 @@ option_group_description = {
 class CustomFormatter(
     argparse.ArgumentDefaultsHelpFormatter, argparse.RawDescriptionHelpFormatter
 ):
-    """Allow for multiple formatters for help"""
+    """Allow for multiple formatters for help."""
 
 
 def _own(options_dict: dict[str, options_t], name: str, owned: set[str]) -> options_t:
@@ -1990,9 +2036,6 @@ def _own(options_dict: dict[str, options_t], name: str, owned: set[str]) -> opti
 
     Returns:
         The call's copy of the option.
-
-    Raises:
-        Nothing.
     """
     if name not in owned:
         opt = options_dict[name]
@@ -2007,38 +2050,45 @@ def _own(options_dict: dict[str, options_t], name: str, owned: set[str]) -> opti
 
 
 class BaseOptions:
-    """
-    BaseOptions: for use by all basestation code and utilities.
-       Defaults are trumped by options listed in configuration file;
-       config file options are trumped by command-line arguments.
+    """BaseOptions: for use by all basestation code and utilities.
+
+    Defaults are trumped by options listed in configuration file;
+    config file options are trumped by command-line arguments.
     """
 
     if TYPE_CHECKING:
         # Avoids  errors surrounding dynamically added attributes
-        def __getattr__(self, name: str) -> Any: ...
+        def __getattr__(self, name: str) -> Any: ...  # noqa: ANN401, D105 - every option is an attribute
 
-        def __setattr__(self, name: str, value: Any) -> None: ...
+        def __setattr__(self, name: str, value: Any) -> None: ...  # noqa: ANN401, D105
 
     def __init__(
         self,
-        description,
+        description: str,
         additional_arguments: dict[str, options_t] | None = None,
         cmdline_args: list[str] | None = None,
         add_to_arguments: list[str] | None = None,
         add_option_groups: dict[str, str] | None = None,
         calling_module: str | None = None,
         add_to_required: list[str] | None = None,
-    ):
-        """
-        Input:
-            additional_arguments - dictionay of additional arguments - sepcific
-                                   to a single module
-            cmdline_args - alternate command line - list of strings -
-                          equivilent to sys.argv[1:]
-            add_to_arguments - adds the calling_module to the list of .group set of that option
-            add_option_groups - dict of new option_groups and descriptions
-            calling_module - name if calling module if supplied
-            add_to_required - adds the calling_module as requiring the named arguments (arguments must also be in add_to_argument list)
+    ) -> None:
+        """Parses the options: defaults, then the config file, then the command line.
+
+        Args:
+            description: The program's description, for --help.
+            additional_arguments: Options specific to the calling module.
+            cmdline_args: The command line (default sys.argv[1:]).
+            add_to_arguments: Existing options the calling module uses (added to their .group).
+            add_option_groups: New option groups and their descriptions.
+            calling_module: The calling module's name (default: from the caller's file name).
+            add_to_required: Options the calling module requires (they must also be in
+                add_to_arguments).
+
+        Raises:
+            ValueError: add_to_arguments names an unknown option, or a config file value doesn't convert
+                (to a boolean, a path or the option's type).
+            RuntimeError: The config file can't be parsed.
+            IndexError: A config file value is outside the option's range.
         """
         # This call's own copy - added groups mustn't outlive the call
         option_group_description = dict(globals()["option_group_description"])
@@ -2053,9 +2103,7 @@ class BaseOptions:
         self._subparser = None
 
         if calling_module is None:
-            calling_module = os.path.splitext(
-                os.path.split(inspect.stack()[1].filename)[1]
-            )[0]
+            calling_module = pathlib.Path(inspect.stack()[1].filename).stem
 
         options_dict = dict(global_options_dict)
         owned: set[str] = set()  # options this call has its own copy of (see _own)
@@ -2069,8 +2117,10 @@ class BaseOptions:
                     raise ValueError(
                         f"{calling_module}: add_to_arguments names unknown option {add_arg}"
                     )
-                if options_dict[add_arg].group is not None:
-                    _own(options_dict, add_arg, owned).group.add(calling_module)
+                if options_dict[add_arg].group is not None and (
+                    group := _own(options_dict, add_arg, owned).group
+                ) is not None:
+                    group.add(calling_module)
 
         if add_to_required is not None:
             for add_arg in add_to_required:
@@ -2098,6 +2148,21 @@ class BaseOptions:
             },
         )
 
+        # The plot registry is imported here, not at module level: importing it loads every plot
+        # module, which import most of basestation - and much of that imports BaseOpts
+        import Plotting
+
+        # Every registered plot is a choice for, and the default of, --dive_plots/--mission_plots
+        for plots_option, plot_funcs in (
+            ("dive_plots", Plotting.dive_plot_funcs),
+            ("mission_plots", Plotting.mission_plot_funcs),
+        ):
+            options_dict[plots_option] = dataclasses.replace(
+                options_dict[plots_option],
+                default_val=list(plot_funcs),
+                kwargs={**options_dict[plots_option].kwargs, "choices": list(plot_funcs)},
+            )
+
         # Anything added from the plot functions - before the extensions, so a conflict
         # between the two drops the extension's option, not the plot's
         merge_options(
@@ -2117,8 +2182,10 @@ class BaseOptions:
                         f"Extension {module}: add_to_arguments names unknown option {add_arg!r} - skipped\n"
                     )
                     continue
-                if options_dict[add_arg].group is not None:
-                    _own(options_dict, add_arg, owned).group.add(module)
+                if options_dict[add_arg].group is not None and (
+                    group := _own(options_dict, add_arg, owned).group
+                ) is not None:
+                    group.add(module)
 
         if "--generate_sample_conf" in cmdline_args:
             # Generate a sample conf file and exit
@@ -2141,7 +2208,7 @@ class BaseOptions:
             # cp_default[k] = v.default_val
             cp_default[k] = None
 
-        cp = configparser.RawConfigParser(cp_default)
+        cp = configparser.RawConfigParser(cp_default)  # ty: ignore[invalid-argument-type] - None defaults work; typeshed says str
 
         ap = argparse.ArgumentParser(
             description=description, formatter_class=CustomFormatter

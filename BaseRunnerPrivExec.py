@@ -47,8 +47,7 @@ drop all capabilities -> execve, in that exact order. See that method's
 docstring for why.
 """
 
-from __future__ import annotations
-
+import collections.abc
 import ctypes
 import dataclasses
 import os
@@ -227,11 +226,8 @@ class PrivilegeDropper:
             argv: Full argv, including argv[0] as the executable path.
             env: Environment to exec with.
 
-        Returns:
-            Never returns on success (the process image is replaced).
-
-        Raises:
-            OSError: If any of initgroups/setgid/setuid/capset/execve fails.
+        A failure in any of initgroups/setgid/setuid/capset/execve raises OSError (the forked caller
+        exits 127).
         """
         os.initgroups(user, gid)
         os.setgid(gid)
@@ -299,16 +295,11 @@ class CgroupJoiner:
                 - it only ever holds sub-cgroups (this unit's own, plus
                 every site-<name>), never a raw process of its own.
 
-        Returns:
-            None.
-
-        Raises:
-            No exceptions are raised - all failures are logged and
-            treated as non-fatal (fail-open: throttling must never be
-            able to block a job from running at all), matching this
-            codebase's existing philosophy for other non-critical
-            per-site setup (see BaseRunnerMulti.py's _try_activate_site
-            for the same pattern applied to a bad site's watch_dir).
+        All failures are logged and treated as non-fatal (fail-open:
+        throttling must never be able to block a job from running at all),
+        matching this codebase's existing philosophy for other non-critical
+        per-site setup (see BaseRunnerMulti.py's _try_activate_site for the
+        same pattern applied to a bad site's watch_dir).
         """
         site_cgroup = SiteConfig.site_cgroup_path(cgroup_root, site.name)
         job_cgroup = SiteConfig.job_cgroup_path(cgroup_root, site.name, job_id)
@@ -371,7 +362,9 @@ class ChildTable:
     """Tracks pids this server has forked and reaps them as they exit."""
 
     def __init__(
-        self, waitpid_fn=os.waitpid, cgroup_root: pathlib.Path | None = None
+        self,
+        waitpid_fn: collections.abc.Callable[[int, int], tuple[int, int]] = os.waitpid,
+        cgroup_root: pathlib.Path | None = None,
     ) -> None:
         """Initializes an empty table.
 
@@ -413,14 +406,7 @@ class ChildTable:
             self._job_locations[pid] = (site_name, job_id)
 
     def reap_available(self) -> None:
-        """Non-blocking reap of any tracked children that have already exited.
-
-        Returns:
-            None.
-
-        Raises:
-            No exceptions are raised.
-        """
+        """Non-blocking reap of any tracked children that have already exited."""
         while True:
             try:
                 pid, status = self._waitpid(-1, os.WNOHANG)
@@ -543,7 +529,7 @@ class PrivExecServer:
         self,
         sites: dict[str, SiteConfig.SiteConfig],
         dropper: PrivilegeDropper,
-        fork_fn=os.fork,
+        fork_fn: collections.abc.Callable[[], int] = os.fork,
         joiner: CgroupJoiner | None = None,
         cgroup_root: pathlib.Path | None = None,
     ) -> None:
@@ -760,9 +746,6 @@ def main() -> int:
 
     Returns:
         0 on clean shutdown, 1 if sites.yaml failed to load.
-
-    Raises:
-        No exceptions are expected to propagate out of this function.
     """
     base_opts = BaseOpts.BaseOptions(
         "Privileged exec helper for BaseRunnerMulti",

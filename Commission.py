@@ -29,8 +29,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Commission.py: Sets up a new glider account on a basestation.
+"""Commission.py: Sets up a new glider account on a basestation.
 
 **NOTES**
 - You must run as root
@@ -51,8 +50,12 @@ import BaseOptsType
 from BaseLog import BaseLogger, log_critical, log_error, log_info
 
 
-def syscall(command):
-    """Exectute a command in a sub-process"""
+def syscall(command: str) -> None:
+    """Executes a command in a sub-process (a shell), reporting a failure on stderr.
+
+    Args:
+        command: The command.
+    """
     print("Executing %s" % command)
     try:
         retcode = subprocess.call(command, shell=True)
@@ -67,8 +70,15 @@ def syscall(command):
         print("Execution failed:", e, file=sys.stderr)
 
 
-def generate_password(glider_id):
-    """Generate the standard glider password"""
+def generate_password(glider_id: int) -> str:
+    """Generates the standard glider password.
+
+    Args:
+        glider_id: The glider.
+
+    Returns:
+        The password.
+    """
     if glider_id % 2:
         pwd_template = "135791"
     else:
@@ -78,21 +88,16 @@ def generate_password(glider_id):
     return password
 
 
-def main():
-    """Creates the user accounts and populates home directories for new gliders
+def main() -> int:
+    """Creates the user accounts and populates home directories for new gliders.
 
-    notes:
+    Notes:
         You must be root to run this script
 
-    returns:
+    Returns:
         0 for success
         1 for failure
-
-    raises:
-        Any exceptions raised are considered critical errors and not expected
-
     """
-
     # Get options
     base_opts = BaseOpts.BaseOptions(
         "Creates the user accounts and populates home directories for new gliders (Run as root)",
@@ -190,8 +195,8 @@ def main():
 
     glider = "sg%03d" % glider_id
 
-    glider_path = "%s/%s" % (base_opts.home_dir, glider)
-    sg000_path = os.path.join(base_opts.basestation_directory, sg000)
+    glider_path = pathlib.Path(base_opts.home_dir) / glider
+    sg000_path = pathlib.Path(base_opts.basestation_directory) / sg000
     initial_files = (
         ".login",
         ".logout",
@@ -244,15 +249,15 @@ def main():
     syscall("chgrp %s %s" % (base_opts.home_dir_group, glider_path))
 
     for file_name in initial_files:
-        full_file_name = os.path.join(sg000_path, file_name)
-        full_dst_file_name = os.path.join(glider_path, file_name)
+        full_file_name = sg000_path / file_name
+        full_dst_file_name = glider_path / file_name
         shutil.copyfile(full_file_name, full_dst_file_name)
         syscall("chown %s %s" % (glider, full_dst_file_name))
 
     base_opts.instrument_id = glider_id
-    base_opts.mission_dir = pathlib.Path(glider_path).expanduser().resolve()
+    base_opts.mission_dir = glider_path.expanduser().resolve()
     BaseDB.createDB(base_opts)
-    db_file_name = os.path.join(glider_path, "%s.db" % glider)
+    db_file_name = glider_path / ("%s.db" % glider)
     syscall("chown %s:%s %s" % (glider, base_opts.home_dir_group, db_file_name))
 
     # syscall("chown pilot %s/cmdfile" % glider_path)
@@ -261,7 +266,7 @@ def main():
     syscall("chsh -s /usr/bin/tcsh %s" % glider)
     if base_opts.glider_jail:
         # More the home directory
-        syscall(f"mv {glider_path} {str(base_opts.glider_jail / glider_path[1:])}")
+        syscall(f"mv {glider_path} {base_opts.glider_jail / glider_path.relative_to(glider_path.anchor)}")
 
         # Deal with the jailed passwd file
         pd = pwd.getpwnam(glider)
@@ -269,13 +274,13 @@ def main():
         jail_pwd = base_opts.glider_jail / "etc/passwd"
         log_info(f"Jail password file {jail_pwd}")
         try:
-            fi = open(jail_pwd, "r")
-            for ll in fi.readlines():
-                if ll.split(":")[0].startswith(glider):
-                    log_error(
-                        f"Entry already exists in {jail_pwd} for {glider} - bailing out"
-                    )
-                    return 1
+            with jail_pwd.open("r") as fi:
+                for ll in fi.readlines():
+                    if ll.split(":")[0].startswith(glider):
+                        log_error(
+                            f"Entry already exists in {jail_pwd} for {glider} - bailing out"
+                        )
+                        return 1
         except FileNotFoundError:
             pass
         except Exception:
@@ -283,7 +288,7 @@ def main():
             return 1
         leading_newline = ""
         try:
-            with open(jail_pwd, "r") as fi:
+            with jail_pwd.open("r") as fi:
                 buffer = fi.read()
                 if isinstance(buffer, str) and not buffer.endswith("\n"):
                     leading_newline = "\n"
@@ -293,7 +298,7 @@ def main():
             log_error(f"Could not read {jail_pwd}", "exc")
             return 1
         try:
-            with open(jail_pwd, "a") as fo:
+            with jail_pwd.open("a") as fo:
                 log_info(f"Writing {pwd_str} to {jail_pwd}")
                 fo.write(f"{leading_newline}{pwd_str}\n")
         except Exception:
@@ -311,11 +316,11 @@ def main():
 
         # Deal with the jailed group file
         try:
-            with open(jail_grp, "r") as fi:
+            with jail_grp.open("r") as fi:
                 grp_lines = fi.readlines()
         except FileNotFoundError:
             try:
-                with open(jail_grp, "w") as fo:
+                with jail_grp.open("w") as fo:
                     fo.write(f"{grp_str}\n")
             except Exception:
                 log_error(f"Failed to create {jail_grp} - jail will not work", "exc")
@@ -347,7 +352,7 @@ def main():
                 f_update = True
             if f_update:
                 try:
-                    with open(jail_grp, "w") as fo:
+                    with jail_grp.open("w") as fo:
                         for ll in grp_lines:
                             fo.write(ll)
                 except Exception:

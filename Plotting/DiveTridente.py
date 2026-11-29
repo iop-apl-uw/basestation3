@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots tridente data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots tridente data."""
 
 import collections
 import pathlib
@@ -61,8 +58,17 @@ def plot_tridente(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots calibrated output for RBR Tridente"""
+    """Plots calibrated output for RBR Tridente.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
@@ -100,7 +106,6 @@ def plot_tridente(
 
     for tridente_type, is_scicon in tridente_types:
         try:
-            sg_depth = None
             try:
                 sg_depth = dive_nc_file.variables["depth"][:]
             except KeyError:
@@ -172,18 +177,18 @@ def plot_tridente(
         # Make this one plot for each channel
 
         # Find the fluoresence channels
-        fc = collections.namedtuple("fluor_chan", ["name", "units"])
+        fluor_chan = collections.namedtuple("fluor_chan", ["name", "units"])
         fluor_chans = collections.OrderedDict(
             (
-                ("chla470", fc("Chlorophyll fluorescence", "ug/l")),
-                ("chla435", fc("Chlorophyll fluorescence", "ug/l")),
-                ("fdom365", fc("fDOM fluorescence", "1e-9")),
-                ("pc590", fc("Phycocyanin", "ug/l")),
-                ("pc525", fc("Phycoerythrin", "ug/l")),
-                ("pc550", fc("Rhodamine", "ug/l")),
-                ("fitc470", fc("Rhodamine", "ug/l")),
-                ("tu650", fc("Turbidity", "FTU")),
-                ("tu700", fc("Turbidity", "FTU")),
+                ("chla470", fluor_chan("Chlorophyll fluorescence", "ug/l")),
+                ("chla435", fluor_chan("Chlorophyll fluorescence", "ug/l")),
+                ("fdom365", fluor_chan("fDOM fluorescence", "1e-9")),
+                ("pc590", fluor_chan("Phycocyanin", "ug/l")),
+                ("pc525", fluor_chan("Phycoerythrin", "ug/l")),
+                ("pc550", fluor_chan("Rhodamine", "ug/l")),
+                ("fitc470", fluor_chan("Rhodamine", "ug/l")),
+                ("tu650", fluor_chan("Turbidity", "FTU")),
+                ("tu700", fluor_chan("Turbidity", "FTU")),
             )
         )
 
@@ -373,16 +378,16 @@ def plot_tridente(
 
         # Plot backscatter vs depth
         # Find the backscatter channels
-        bs = collections.namedtuple("bs_chan", ["name", "dive_color", "climb_color"])
+        bs_chan = collections.namedtuple("bs_chan", ["name", "dive_color", "climb_color"])
         bs_chans = collections.OrderedDict(
             (
-                ("bb470", bs("470nm scattering coefficient", "Blue", "DarkBlue")),
+                ("bb470", bs_chan("470nm scattering coefficient", "Blue", "DarkBlue")),
                 (
                     "bb525",
-                    bs("525nm scattering coefficient", "GreenYellow", "DarkGreen"),
+                    bs_chan("525nm scattering coefficient", "GreenYellow", "DarkGreen"),
                 ),
-                ("bb650", bs("650nm scattering coefficient", "Red", "DarkRed")),
-                ("bb700", bs("700nm scattering coefficient", "Red", "DarkRed")),
+                ("bb650", bs_chan("650nm scattering coefficient", "Red", "DarkRed")),
+                ("bb700", bs_chan("700nm scattering coefficient", "Red", "DarkRed")),
             )
         )
 
@@ -457,8 +462,8 @@ def plot_tridente(
                     )
                     break
 
-        # If we didn't find backscatter, we're done.
-        if not fig:
+        # If we didn't find backscatter, we're done (the colors are set with the first trace)
+        if fig is None or last_dive_color is None or last_climb_color is None:
             return (ret_figs, ret_plots)
 
         # Only for time series plots

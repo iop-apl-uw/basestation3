@@ -27,14 +27,15 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Logs how many days each section in a mission's sections.yml took."""
+
 import datetime
-import os
 import pathlib
 import pdb
 import sys
 import traceback
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import BaseOpts
 import CommLog
@@ -53,7 +54,12 @@ from BaseLog import (
 DEBUG_PDB = False
 
 
-def main():
+def main() -> int:
+    """Logs each section's start and stop dives and the days between them.
+
+    Returns:
+        0 for success, 1 for an error.
+    """
     base_opts = BaseOpts.BaseOptions(
         "Calculate times for each section",
         add_to_arguments= ["mission_dir", "instrument_id"],        
@@ -65,7 +71,7 @@ def main():
     DEBUG_PDB = base_opts.debug_pdb
 
     (comm_log, _, _, _, _) = CommLog.process_comm_log(
-        os.path.join(base_opts.mission_dir, "comm.log"),
+        base_opts.mission_dir / "comm.log",
         base_opts,
         #known_commlog_files=known_files,
     )
@@ -75,12 +81,12 @@ def main():
     
     base_opts.instrument_id = comm_log.get_instrument_id()
 
-    section_file_name = os.path.join(base_opts.mission_dir, "sections.yml")
-    if not os.path.exists(section_file_name):
+    section_file_name = base_opts.mission_dir / "sections.yml"
+    if not section_file_name.exists():
         return 1
 
     # Checked as the section plots check it (SectionsModel)
-    x, warnings, problems = SectionsModel.check_file(pathlib.Path(section_file_name))
+    x, warnings, problems = SectionsModel.check_file(section_file_name)
     for warning in warnings:
         log_warning(warning)
     for problem in problems:
@@ -96,10 +102,10 @@ def main():
                 start_id = int(sk_dict["start"])
                 stop_id = int(sk_dict["stop"])
                 if stop_id < 0:
-                    stop_id = int(os.path.split(dive_nc_file_names[-1])[1][4:8])
+                    stop_id = int(pathlib.Path(dive_nc_file_names[-1]).name[4:8])
                     
-                start_ncf_filename = os.path.join(base_opts.mission_dir, f"p{base_opts.instrument_id:03d}{start_id:04d}.nc")
-                stop_ncf_filename = os.path.join(base_opts.mission_dir, f"p{base_opts.instrument_id:03d}{stop_id:04d}.nc")
+                start_ncf_filename = base_opts.mission_dir / f"p{base_opts.instrument_id:03d}{start_id:04d}.nc"
+                stop_ncf_filename = base_opts.mission_dir / f"p{base_opts.instrument_id:03d}{stop_id:04d}.nc"
                 dsi_start = Utils.open_netcdf_file(start_ncf_filename)
                 dsi_stop = Utils.open_netcdf_file(stop_ncf_filename)
                 start_t = datetime.datetime.fromtimestamp(dsi_start.variables["log_gps_time"][1])

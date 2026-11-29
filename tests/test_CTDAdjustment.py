@@ -30,6 +30,7 @@
 import pathlib
 
 import numpy as np
+import pytest
 import testutils
 import xarray as xr
 
@@ -37,7 +38,7 @@ import Base
 import CTDAdjustment
 
 
-def test_base(tmp_path, caplog):
+def test_base(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg236_NANOOS_May23")
     mission_dir = tmp_path / "mission_dir"
     allowed_msgs = [""]
@@ -80,7 +81,9 @@ def test_base(tmp_path, caplog):
         assert dsi.variables[v].dtype == t
 
 
-def test_ctdadjustment(tmp_path, caplog):
+def test_ctdadjustment(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     data_dir = pathlib.Path("testdata/sg236_NANOOS_May23_netcdfs")
     mission_dir = tmp_path / "mission_dir"
     allowed_msgs = [""]

@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots disk stats"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots disk stats."""
 
 import time
 import typing
@@ -49,6 +46,7 @@ if typing.TYPE_CHECKING:
 
 
 import numpy as np
+import numpy.typing as npt
 
 import PlotUtilsPlotly
 import Utils
@@ -56,7 +54,18 @@ from BaseLog import log_error, log_info
 from Plotting import plotmissionsingle
 
 
-def est_remaining(df, y_val, tag_val: str) -> str:
+def est_remaining(df: pd.DataFrame, y_val: npt.NDArray, tag_val: str) -> str:
+    """Estimates when a decreasing quantity (e.g. free space) runs out, from the last 20 dives.
+
+    Args:
+        df: The mission's per-dive data (dive, total_flight_time_s, log_gps_time).
+        y_val: The quantity, per dive.
+        tag_val: What the quantity is, for the text.
+
+    Returns:
+        A line of text for the plot (dives, days and end date), or "" if the
+        quantity isn't decreasing.
+    """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=np.exceptions.RankWarning)
         if df["dive"].to_numpy().size > 20:
@@ -99,8 +108,18 @@ def mission_disk(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots disk stats"""
+    """Plots disk stats.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
@@ -301,8 +320,18 @@ def mission_pmar_disk(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots disk stats"""
+    """Plots disk stats.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 

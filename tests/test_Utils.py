@@ -33,7 +33,9 @@ import os
 import subprocess
 import time
 import types
+import typing
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -41,10 +43,11 @@ import pytest
 import testutils
 
 import BaseLog
+import BaseOpts
 import Utils
 
 
-def test_estimate_endurance_handles_all_nan_gauge_column(caplog):
+def test_estimate_endurance_handles_all_nan_gauge_column(caplog: pytest.LogCaptureFixture) -> None:
     """A gauge/dive-time column that's entirely NaN over the requested dive
     window (e.g. battery capacity and time_seconds_on_surface both stopped
     being logged partway through a long mission - sg244_AMOS_Jul25 dive 835
@@ -53,9 +56,12 @@ def test_estimate_endurance_handles_all_nan_gauge_column(caplog):
     (catching datetime.strptime failures) never got a chance to run
     because estimate_endurance() itself raised first.
     """
-    base_opts = types.SimpleNamespace(
-        mission_energy_dives_back=20,
-        mission_energy_reserve_percent=0.2,
+    base_opts = typing.cast(
+        "BaseOpts.BaseOptions",
+        types.SimpleNamespace(
+            mission_energy_dives_back=20,
+            mission_energy_reserve_percent=0.2,
+        ),
     )
     dive_col = np.arange(1, 21, dtype=float)
     gauge_col = np.full(20, np.nan)
@@ -77,8 +83,8 @@ def test_estimate_endurance_handles_all_nan_gauge_column(caplog):
     assert end_date == "unknown"
 
 
-@pytest.mark.parametrize("test_timeout", (10, None))
-def test_run_cmd_shell(caplog, test_timeout):
+@pytest.mark.parametrize("test_timeout", (10, 0))
+def test_run_cmd_shell(caplog: pytest.LogCaptureFixture, test_timeout: int) -> None:
     ret_code, fo = Utils.run_cmd_shell("tests/echo_err.sh", timeout=test_timeout)
     # Check for known WARNING, ERROR or CRITICAL msgs
     bad_errors = ""
@@ -86,7 +92,7 @@ def test_run_cmd_shell(caplog, test_timeout):
         if record.levelname in ["CRITICAL", "ERROR", "WARNING"]:
             bad_errors += f"{record.levelname}:{record.getMessage()}\n"
     if bad_errors:
-        pytest.fail(bad_errors)
+        pytest.fail(bad_errors)  # ty: ignore[invalid-argument-type]
 
     assert ret_code is not None
     assert fo is not None
@@ -99,7 +105,7 @@ def test_run_cmd_shell(caplog, test_timeout):
     #    assert l_line == f"{ii} {tag}\n".encode()
 
 
-def test_run_cmd_shell_timeout(caplog):
+def test_run_cmd_shell_timeout(caplog: pytest.LogCaptureFixture) -> None:
     assert testutils.is_logging_configured()
 
     ret_code, fo = Utils.run_cmd_shell("tests/loop_infinite.sh", timeout=2)
@@ -117,11 +123,11 @@ def test_run_cmd_shell_timeout(caplog):
             if record.levelname in ["CRITICAL", "ERROR", "WARNING"]:
                 bad_errors += f"{record.levelname}:{record.getMessage()}\n"
     if bad_errors:
-        pytest.fail(bad_errors)
+        pytest.fail(bad_errors)  # ty: ignore[invalid-argument-type]
 
     for msg, found in required_msgs.items():
         if not found:
-            pytest.fail(f"Failed to find required msg {msg}")
+            pytest.fail(f"Failed to find required msg {msg}")  # ty: ignore[invalid-argument-type]
 
     assert ret_code is None
     assert fo is None
@@ -228,7 +234,7 @@ def test_get_commit_id_no_git(tmp_path: Path) -> None:
         (lambda g: (g / "HEAD").unlink(), "HEAD: No such file or directory"),
     ],
 )
-def test_get_commit_id_failures(tmp_path: Path, setup, expected: str) -> None:
+def test_get_commit_id_failures(tmp_path: Path, setup: Callable[[Path], object], expected: str) -> None:
     setup(_make_git(tmp_path))
     commit, reason = Utils.get_commit_id(tmp_path)
     assert commit is None
@@ -343,6 +349,14 @@ def test_unique_is_sorted() -> None:
     assert Utils.unique([]) == []
 
 
+def test_require() -> None:
+    """A set value comes back, including falsy ones; None raises, naming the value."""
+    assert Utils.require(0, "x") == 0
+    assert Utils.require([], "x") == []
+    with pytest.raises(RuntimeError, match="flight_directory not set"):
+        Utils.require(None, "flight_directory")
+
+
 HAVERSINE_R = 6378137.0  # Utils.haversine's sphere
 
 
@@ -356,7 +370,9 @@ HAVERSINE_R = 6378137.0  # Utils.haversine's sphere
         (10.0, 20.0, -10.0, -160.0, HAVERSINE_R * math.pi),  # antipodal, off the equator
     ],
 )
-def test_haversine(lat0, lon0, lat1, lon1, expected):
+def test_haversine(
+    lat0: float, lon0: float, lat1: float, lon1: float, expected: float
+) -> None:
     """haversine gives the great-circle distance, including half the circumference for antipodal points."""
     distance = Utils.haversine(lat0, lon0, lat1, lon1)
     assert isinstance(distance, float)
@@ -364,14 +380,14 @@ def test_haversine(lat0, lon0, lat1, lon1, expected):
     assert distance == pytest.approx(expected, abs=1.0)
 
 
-def test_haversine_clamps_rounding_past_one(monkeypatch):
+def test_haversine_clamps_rounding_past_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """An a a hair over 1 (rounding) clamps to half the circumference rather than raising from asin."""
     real_sin = math.sin
     monkeypatch.setattr(Utils.math, "sin", lambda x: real_sin(x) * (1 + 1e-12))
     assert Utils.haversine(0.0, 0.0, 0.0, 180.0) == pytest.approx(HAVERSINE_R * math.pi)
 
 
-def test_fix_gps_rollover_moves_1024_weeks(caplog):
+def test_fix_gps_rollover_moves_1024_weeks(caplog: pytest.LogCaptureFixture) -> None:
     """A 1999-2001 date moves forward 1024 weeks with a warning (the warning was a TypeError until 2026-11)."""
     with caplog.at_level(logging.WARNING):
         fixed = Utils.fix_gps_rollover(time.strptime("2000-11-21 00:16:00", "%Y-%m-%d %H:%M:%S"))
@@ -379,7 +395,7 @@ def test_fix_gps_rollover_moves_1024_weeks(caplog):
     assert "GPS Rollover found (2000-11-21 00:16:00)" in caplog.text
 
 
-def test_fix_gps_rollover_leaves_other_years():
+def test_fix_gps_rollover_leaves_other_years() -> None:
     """Dates outside 1999-2001 are returned as they are."""
     stamp = time.strptime("2026-11-21 00:16:00", "%Y-%m-%d %H:%M:%S")
     assert Utils.fix_gps_rollover(stamp) == stamp

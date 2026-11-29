@@ -29,9 +29,12 @@
 
 import pathlib
 import types
+import typing
 
+import plotly.graph_objects
 import pytest
 
+import BaseOpts
 import PlotUtilsPlotly
 
 
@@ -45,24 +48,30 @@ class _FakeFigure:
         self.failing_formats = failing_formats
         self.written_images: list[str] = []
 
-    def write_html(self, file, **kwargs) -> None:
-        if hasattr(file, "write"):
-            file.write("<div>fake</div>")
-        else:
+    def write_html(self, file: str | pathlib.Path | typing.TextIO, **kwargs: object) -> None:
+        if isinstance(file, (str, pathlib.Path)):
             pathlib.Path(file).write_text("<div>fake</div>")
+        else:
+            file.write("<div>fake</div>")
 
-    def write_image(self, output_stream, *, format, **kwargs) -> None:
+    def write_image(
+        self,
+        output_stream: str | pathlib.Path | typing.BinaryIO,
+        *,
+        format: str,
+        **kwargs: object,
+    ) -> None:
         if format in self.failing_formats:
             raise RuntimeError(f"simulated render failure for {format}")
         self.written_images.append(format)
-        if hasattr(output_stream, "write"):
-            output_stream.write(b"fake-image-bytes")
-        else:
+        if isinstance(output_stream, (str, pathlib.Path)):
             pathlib.Path(output_stream).write_bytes(b"fake-image-bytes")
+        else:
+            output_stream.write(b"fake-image-bytes")
 
 
 def test_write_output_files_one_format_failure_does_not_block_others(
-    tmp_path, monkeypatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A format whose render raises is logged and skipped; sibling formats in
     the same call still complete."""
@@ -73,7 +82,7 @@ def test_write_output_files_one_format_failure_does_not_block_others(
         lambda msg, **kwargs: logged.append(msg),
     )
 
-    fig = _FakeFigure(failing_formats={"png"})
+    fig = _FakeFigure(failing_formats=frozenset({"png"}))
     base_opts = types.SimpleNamespace(
         plot_directory=tmp_path,
         full_html=False,
@@ -85,7 +94,11 @@ def test_write_output_files_one_format_failure_does_not_block_others(
         thumbnail_webp=False,
     )
 
-    output_files = PlotUtilsPlotly.write_output_files(base_opts, "test_plot", fig)
+    output_files = PlotUtilsPlotly.write_output_files(
+        typing.cast("BaseOpts.BaseOptions", base_opts),
+        "test_plot",
+        typing.cast("plotly.graph_objects.Figure", fig),
+    )
 
     # webp succeeded despite png (rendered first) failing.
     assert "webp" in fig.written_images

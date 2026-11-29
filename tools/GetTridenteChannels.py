@@ -27,14 +27,16 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Prints the Tridente channels and their calibration from a selftest capture, for sg_calib_constants.m."""
+
 import collections
-import os
+import pathlib
 import pdb
 import sys
 import time
 import traceback
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import BaseOpts
 import Utils2
@@ -61,8 +63,16 @@ known_typs = ("turb15", "turb21", "turb23", "fluo49", "fluo46")
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
+    """Prints a capture's Tridente channel lines for sg_calib_constants.m.
+
+    Args:
+        cmdline_args: The command line arguments.
+
+    Returns:
+        0 for success, 1 for an error.
+    """
     base_opts = BaseOpts.BaseOptions(
-        "Get legato pressure correction constants from a Seaglider selftest capture file",
+        "Get Tridente channels and calibration from a Seaglider selftest capture file",
         cmdline_args=cmdline_args,
         additional_arguments={
             "capture": BaseOpts.options_t(
@@ -91,7 +101,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     model = serial_num = None
     f_in_tridente = False
     try:
-        with open(base_opts.capture, "rb") as fi:
+        with base_opts.capture.open("rb") as fi:
             for raw_line in fi:
                 line_count += 1
                 try:

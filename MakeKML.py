@@ -28,9 +28,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for creating KML files from netCDF data, comm.log and target files"""
+"""Routines for creating KML files from netCDF data, comm.log and target files."""
 
 import collections
+import collections.abc
 import cProfile
 import functools
 import io
@@ -43,6 +44,7 @@ import re
 import sys
 import time
 import traceback
+import typing
 import zipfile
 
 # import importlib.util
@@ -72,7 +74,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -162,7 +164,15 @@ expected_schema = pa.schema(
 
 
 def cmp_function(a: pathlib.Path, b: pathlib.Path) -> int:
-    """Compares two archived targets files, sorting in reverse chronilogical order (most recent one first)"""
+    """Compares two archived targets files, sorting in reverse chronological order (most recent one first).
+
+    Args:
+        a: A targets file (targets.<dive>[.<counter>]).
+        b: Another.
+
+    Returns:
+        -1 if a is the more recent, 1 if b is, 0 if they're the same (for functools.cmp_to_key).
+    """
     a_dive = None
     b_dive = None
     a_counter = None
@@ -195,8 +205,17 @@ def cmp_function(a: pathlib.Path, b: pathlib.Path) -> int:
             return 0
 
 
-def printHeader(name, description, glider_color, fo):
-    """Prints out the KML header format and global styles"""
+def printHeader(
+    name: str, description: str, glider_color: str, fo: typing.TextIO
+) -> None:
+    """Prints out the KML header format and global styles.
+
+    Args:
+        name: The document name.
+        description: The document description.
+        glider_color: The track color, as KML's bbggrr hex (the alpha is added here).
+        fo: Where the KML goes.
+    """
     fo.write('<?xml version="1.0" encoding="UTF-8"?>\n')
     fo.write('<kml xmlns="http://earth.google.com/kml/2.1">\n')
     fo.write("<Document>\n")
@@ -355,6 +374,9 @@ def complete_track_points(
     Raises:
         KeyError: If a column in dive_vars isn't in dive_track.
     """
+    missing = [v for v in dive_vars if v not in dive_track.columns]
+    if missing:
+        raise KeyError(f"{missing} not in the dive track")
     complete = dive_track[dive_vars].dropna()
     if complete.empty:
         return None
@@ -362,9 +384,30 @@ def complete_track_points(
 
 
 def printDivePlacemark(
-    name, description, lon, lat, depth, fo, hide_label, pairs=None, style=None
-):
-    """Places a seaglider marker on the map"""
+    name: str,
+    description: str,
+    lon: float,
+    lat: float,
+    depth: float,
+    fo: typing.TextIO,
+    hide_label: bool,
+    pairs: collections.abc.Sequence[tuple[str | None, typing.Any]] | None = None,
+    style: str | None = None,
+) -> None:
+    """Places a seaglider marker on the map.
+
+    Args:
+        name: The placemark name.
+        description: The placemark description.
+        lon: Longitude (decimal degrees).
+        lat: Latitude (decimal degrees).
+        depth: The altitude coordinate.
+        fo: Where the KML goes.
+        hide_label: True for the plain position style, False for the highlighted one (ignored
+            if style is given).
+        pairs: (label, value) rows for the balloon; a None label starts a new table.
+        style: A styleUrl to use instead.
+    """
     # Start dive place mark
     fo.write("    <Placemark>\n")
     fo.write(f"        <name>{name}</name>\n")
@@ -398,20 +441,33 @@ def printDivePlacemark(
 
 
 def printTarget(
-    active_target,
-    name,
-    lat,
-    lon,
-    radius,
-    finish_line,
-    depth_target,
-    instrument_id,
-    print_radius,
-    fo,
-    visible=True,
-):
-    """Prints out a target"""
+    active_target: bool,
+    name: str,
+    lat: float | None,
+    lon: float | None,
+    radius: float | None,
+    finish_line: float | None,
+    depth_target: float | None,
+    instrument_id: int,
+    print_radius: bool,
+    fo: typing.TextIO,
+    visible: bool = True,
+) -> None:
+    """Prints out a target.
 
+    Args:
+        active_target: True for the glider's current target.
+        name: The target name.
+        lat: Latitude (decimal degrees); None skips the target (logged).
+        lon: Longitude (decimal degrees); None skips the target (logged).
+        radius: The target radius (m), if any.
+        finish_line: The finish line heading (degrees), if any.
+        depth_target: The depth target (m), if any.
+        instrument_id: The glider's id.
+        print_radius: True to draw the radius circle.
+        fo: Where the KML goes.
+        visible: False to start the target hidden.
+    """
     if lat is None or lon is None:
         log_warning(f"Bad target: {name} {lat} {lon}")
         return
@@ -486,9 +542,29 @@ def printTarget(
 
 
 def printTargetLine(
-    from_name, from_lat, from_lon, to_name, to_lat, to_lon, escape, fo, visible=True
-):
-    """Draws the line between to two targets"""
+    from_name: str,
+    from_lat: float | None,
+    from_lon: float | None,
+    to_name: str,
+    to_lat: float | None,
+    to_lon: float | None,
+    escape: bool,
+    fo: typing.TextIO,
+    visible: bool = True,
+) -> None:
+    """Draws the line between two targets.
+
+    Args:
+        from_name: The target the line starts at.
+        from_lat: Its latitude (decimal degrees).
+        from_lon: Its longitude (decimal degrees).
+        to_name: The target the line goes to.
+        to_lat: Its latitude (decimal degrees).
+        to_lon: Its longitude (decimal degrees).
+        escape: True for an escape route, False for a course (goto).
+        fo: Where the KML goes.
+        visible: False to start the line hidden.
+    """
     fo.write("    <Placemark>\n")
     fo.write(f"        <name>{from_name} to {to_name}</name>\n")
     if not visible:
@@ -521,7 +597,7 @@ def printTargetLine(
 
 
 target_tuple = collections.namedtuple(
-    "target",
+    "target_tuple",
     [
         "lat",
         "lon",
@@ -535,20 +611,33 @@ target_tuple = collections.namedtuple(
 
 
 def printTargets(
-    active_target,
-    only_active_target,
-    target_file_name,
-    instrument_id,
-    print_radius,
-    fo,
-    tgt_lon=None,
-    tgt_lat=None,
-    tgt_radius=None,
-    hide_non_active_targets=False,
-):
-    """Proceses a target file"""
+    active_target: str | None,
+    only_active_target: bool,
+    target_file_name: pathlib.Path,
+    instrument_id: int,
+    print_radius: bool,
+    fo: typing.TextIO,
+    tgt_lon: float | None = None,
+    tgt_lat: float | None = None,
+    tgt_radius: float | None = None,
+    hide_non_active_targets: bool = False,
+) -> None:
+    """Processes a targets file: the targets, and the courses between them.
+
+    Args:
+        active_target: The glider's current target name ($TGT_NAME), if known.
+        only_active_target: True to draw only the current target.
+        target_file_name: The targets file.
+        instrument_id: The glider's id.
+        print_radius: True to draw the target radius circles.
+        fo: Where the KML goes.
+        tgt_lon: The current target's longitude as the glider has it ($TGT_LATLONG), if known.
+        tgt_lat: The current target's latitude as the glider has it, if known.
+        tgt_radius: The current target's radius as the glider has it, if known.
+        hide_non_active_targets: True to start every target but the current one hidden.
+    """
     try:
-        target_file = open(target_file_name, "r")
+        target_file = target_file_name.open("r")
     except Exception:
         log_error(
             f"Could not open {target_file_name} - skipping target processing", "exc"
@@ -720,20 +809,27 @@ def printTargets(
 
 
 def printDive(
-    base_opts,
-    nc_file_name_or_pq_df_c,
-    instrument_id,
-    dive_num,
-    last_dive,
-    fo,
-    call_time=None,
-):
-    """Processes a dive
-    Returns:
+    base_opts: BaseOpts.BaseOptions,
+    nc_file_name_or_pq_df_c: str | pathlib.Path | Utils.PandasCollection,
+    instrument_id: int,
+    dive_num: int,
+    last_dive: bool,
+    fo: typing.TextIO,
+    call_time: float | None = None,
+) -> dive_gps_position:
+    """Processes a dive: its track, surface positions, currents and placemarks.
 
-    Tuple
-    (gps_lat_start, gps_lon_start, gps_time_start, gps_lat_end, gps_lon_end, gps_time_end, dive_num)
-    If any measurements are not available, return None for that position
+    Args:
+        base_opts: Options object.
+        nc_file_name_or_pq_df_c: The dive netCDF file, or the mission's parquet data.
+        instrument_id: The glider's id.
+        dive_num: The dive number.
+        last_dive: True for the most recent dive (its labels are shown).
+        fo: Where the KML goes.
+        call_time: Time spent on the phone at the end of the dive (s), if known.
+
+    Returns:
+        The dive's GPS positions, a dive_gps_position. Any that aren't available are None.
     """
     pq_df = None
     # collect_nc_perdive_files gives Paths
@@ -1180,7 +1276,7 @@ def printDive(
                 (f"DAC mag{' (GSM)' if f_dac_gsm else ''}", f"{DAC_mag:.3f} m/s")
             )
 
-        if surf_east is not None:
+        if surf_east is not None and surf_north is not None:
             surf_mag = (
                 np.sqrt((surf_east * surf_east) + (surf_north * surf_north)) / 100.0
             )
@@ -1218,14 +1314,24 @@ def printDive(
     return curr_dive_position
 
 
-def printFooter(fo):
-    """Prints out the KML footer data"""
+def printFooter(fo: typing.TextIO) -> None:
+    """Prints out the KML footer data.
+
+    Args:
+        fo: Where the KML goes.
+    """
     fo.write("</Document>\n")
     fo.write("</kml>\n")
 
 
-def writeNetworkKML(fo, name, url):
-    """Wries out the net work kml file (pointer to the main file)"""
+def writeNetworkKML(fo: typing.TextIO, name: str, url: str) -> None:
+    """Writes out the network kml file (pointer to the main file).
+
+    Args:
+        fo: Where the KML goes.
+        name: The link name.
+        url: The main KML file's URL.
+    """
     fo.write('<?xml version="1.0" encoding="UTF-8"?>\n')
     fo.write('<kml xmlns="http://earth.google.com/kml/2.2">\n')
     fo.write("    <NetworkLink>\n")
@@ -1239,10 +1345,21 @@ def writeNetworkKML(fo, name, url):
     fo.write("</kml>\n")
 
 
-def extractGPSPositions(dive_nc_file_name, dive_num):
-    """A hack - printDive does this and reads many more variables.  This needs to be expanded and
+def extractGPSPositions(
+    dive_nc_file_name: pathlib.Path, dive_num: int
+) -> dive_gps_position | None:
+    """Reads a dive's three GPS positions from its netCDF file.
+
+    A hack - printDive does this and reads many more variables.  This needs to be expanded and
     printDive needs to work off the data structure this feeds OR it needs to be determined that we can have
     many (1000) netCDF files opened at once.
+
+    Args:
+        dive_nc_file_name: The dive netCDF file.
+        dive_num: The dive number.
+
+    Returns:
+        The positions, a dive_gps_position, or None if the file can't be read or lacks them.
     """
     try:
         nc = Utils.open_netcdf_file(dive_nc_file_name, "r")
@@ -1284,10 +1401,23 @@ def extractGPSPositions(dive_nc_file_name, dive_num):
     )
 
 
-def extractGPSPositions_df(pq_df, dive_num=None):
-    """This is parallel to the above 'hack', but from the dataframe"""
+def extractGPSPositions_df(
+    pq_df: pd.DataFrame | None, dive_num: int | None = None
+) -> dict[int, dive_gps_position]:
+    """Reads dives' three GPS positions from the parquet data - parallel to extractGPSPositions.
 
+    Args:
+        pq_df: The parquet dimension frame holding the log_gps_* columns (None if no frame has them).
+        dive_num: The dive to read, or None for every dive in pq_df.
+
+    Returns:
+        A dive_gps_position per dive, keyed by dive number - empty (or partial) if the data
+        can't be read (logged).
+    """
     gps_pos = {}
+    if pq_df is None:
+        log_error("No log_gps_time in the parquet data")
+        return gps_pos
     try:
         for dive_n in np.unique(
             pq_df["trajectory"] if dive_num is None else (dive_num,)
@@ -1297,27 +1427,59 @@ def extractGPSPositions_df(pq_df, dive_num=None):
             ]
             # log_gps = log_gps[log_gps.notna().all(axis=1)]
             # log_gps = log_gps[log_gps.notna().all(axis=1)]
-            gps_pos[dive_n] = dive_gps_position(
-                *(
-                    log_gps[log_val].iloc[ii]
-                    for ii in range(3)
-                    for log_val in ("log_gps_lat", "log_gps_lon", "log_gps_time")
-                ),
-                dive_n,
+            gps_pos[dive_n] = dive_gps_position._make(
+                [
+                    *(
+                        log_gps[log_val].iloc[ii]
+                        for ii in range(3)
+                        for log_val in ("log_gps_lat", "log_gps_lon", "log_gps_time")
+                    ),
+                    dive_n,
+                ]
             )
     except Exception:
         log_error("Failed to fetch data from parquet df", "exc")
     return gps_pos
 
 
-def get_df_single(pq_df, dive_num, var_n):
+def get_df_single(pq_df: pd.DataFrame | None, dive_num: int, var_n: str) -> typing.Any:  # noqa: ANN401 - a numpy scalar of the column's dtype
+    """Returns a dive's single value of a variable from the parquet data.
+
+    Args:
+        pq_df: The parquet dimension frame holding var_n (None if no frame has it).
+        dive_num: The dive number.
+        var_n: The variable (column) name.
+
+    Returns:
+        The dive's one non-NaN value.
+
+    Raises:
+        KeyError: If there's no frame, var_n isn't a column, or the dive hasn't exactly one value.
+    """
+    if pq_df is None:
+        raise KeyError(f"Failed to fetch {var_n}")
     value = pq_df.loc[pq_df["trajectory"] == dive_num][var_n]
     if value[value.notna()].size != 1:
         raise KeyError(f"Failed to fetch {var_n}")
     return value[value.notna()].to_numpy()[0]
 
 
-def get_df_var(pq_df, dive_num, var_n):
+def get_df_var(pq_df: pd.DataFrame | None, dive_num: int, var_n: str) -> np.ndarray:
+    """Returns a dive's values of a variable from the parquet data.
+
+    Args:
+        pq_df: The parquet dimension frame holding var_n (None if no frame has it).
+        dive_num: The dive number.
+        var_n: The variable (column) name.
+
+    Returns:
+        The dive's non-NaN values.
+
+    Raises:
+        KeyError: If there's no frame, var_n isn't a column, or the dive has no values.
+    """
+    if pq_df is None:
+        raise KeyError(f"Failed to fetch {var_n}")
     value = pq_df.loc[pq_df["trajectory"] == dive_num][var_n]
     if value[value.notna()].size == 0:
         raise KeyError(f"Failed to fetch {var_n}")
@@ -1327,20 +1489,21 @@ def get_df_var(pq_df, dive_num, var_n):
 # pylint: disable=unused-argument
 def main(
     base_opts: BaseOpts.BaseOptions | None,
-    calib_consts: pathlib.Path | None,
+    calib_consts: dict[str, str | int | float] | None,
     processed_other_files: list[pathlib.Path],
 ) -> int:
-    """Command line app for creating kml/kmz files
+    """Command line app for creating kml/kmz files.
+
+    Args:
+        base_opts: Options object, or None to build one from the command line.
+        calib_consts: The sg_calib_constants values, or None to read them here.
+        processed_other_files: Output list - the KML/KMZ files written are appended here.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-
     if not base_opts:
         base_opts = BaseOpts.BaseOptions("Command line app for creating kml/kmz files")
     BaseLogger(base_opts, include_time=True)  # initializes BaseLog
@@ -1441,7 +1604,7 @@ def main(
         if base_opts.use_inmemory:
             fo = io.StringIO()
         else:
-            fo = open(mission_kml_name, "w")
+            fo = mission_kml_name.open("w")
     except Exception:
         log_error(f"Could not open {mission_kml_name}", "exc")
         log_info("Bailing out...")
@@ -1457,25 +1620,22 @@ def main(
     # Attempt to collect surfacing positions from comm.log
     # Do this here to get any dive0 entries
     surface_positions = []
-    call_time = collections.defaultdict(int)
+    call_time: collections.defaultdict[int, float] = collections.defaultdict(float)
     if comm_log is not None:
         for session in comm_log.sessions:
-            if session.gps_fix is not None and session.gps_fix.isvalid:
+            fix = session.gps_fix.position() if session.gps_fix is not None else None
+            if fix is not None:
                 surface_positions.append(
                     surface_pos(
-                        Utils.ddmm2dd(session.gps_fix.lon),
-                        Utils.ddmm2dd(session.gps_fix.lat),
-                        time.mktime(session.gps_fix.datetime),
+                        Utils.ddmm2dd(fix.lon),
+                        Utils.ddmm2dd(fix.lat),
+                        time.mktime(fix.datetime),
                         session.dive_num,
                         session.call_cycle,
                         None,
                     )
                 )
-            if (
-                session.connect_ts
-                and session.disconnect_ts
-                and session.dive_num is not None
-            ):
+            if session.disconnect_ts and session.dive_num is not None:
                 call_time[session.dive_num] += time.mktime(
                     session.disconnect_ts
                 ) - time.mktime(session.connect_ts)
@@ -1487,8 +1647,10 @@ def main(
             with sms_log_filename.open("r") as fi:
                 for ll in fi.readlines():
                     try:
+                        connect_match = re.search(r"^.*?UTC", ll)
+                        # No UTC timestamp: strptime raises ValueError, handled below
                         connect_ts = time.strptime(
-                            re.search(r"^.*?UTC", ll).group(0),
+                            connect_match.group(0) if connect_match else "",
                             "%H:%M:%S %d %b %Y UTC",
                         )
                     except Exception:
@@ -1572,11 +1734,17 @@ def main(
                                     log_error("Could not process iridium fix", "exc")
                             else:
                                 # if session.gps_div
+                                fix = session.gps_fix.position()
+                                if fix is None:
+                                    log_warning(
+                                        f"{sms_log_filename} line {ll}: GPS fix has no position or time - skipping"
+                                    )
+                                    continue
                                 surface_positions.append(
                                     surface_pos(
-                                        Utils.ddmm2dd(session.gps_fix.lon),
-                                        Utils.ddmm2dd(session.gps_fix.lat),
-                                        time.mktime(session.gps_fix.datetime),
+                                        Utils.ddmm2dd(fix.lon),
+                                        Utils.ddmm2dd(fix.lat),
+                                        time.mktime(fix.datetime),
                                         session.dive_num,
                                         session.call_cycle,
                                         "FixType:GPS",
@@ -1660,10 +1828,7 @@ def main(
                     pass
 
                 dive_nc_file_name = dive_nc_file_names[dive_index]
-                head, tail = os.path.split(
-                    os.path.abspath(os.path.expanduser(dive_nc_file_name))
-                )
-                dive_num = int(tail[4:8])
+                dive_num = int(dive_nc_file_name.name[4:8])
                 gps_pos = extractGPSPositions(dive_nc_file_name, dive_num)
                 if gps_pos is not None:
                     dive_gps_positions[dive_num] = gps_pos
@@ -1783,16 +1948,10 @@ def main(
                     pass
 
                 dive_nc_file_name = dive_nc_file_names[dive_index]
-                head, tail = os.path.split(
-                    os.path.abspath(os.path.expanduser(dive_nc_file_name))
-                )
-                dive_nums.append(int(tail[4:8]))
+                dive_nums.append(int(dive_nc_file_name.name[4:8]))
         else:
-            if pq_df_c:
-                pq_df = pq_df_c.find_first_col("log_gps_time")
-                dive_nums = np.unique(pq_df["trajectory"])
-            else:
-                dive_nums = []
+            pq_df = pq_df_c.find_first_col("log_gps_time") if pq_df_c else None
+            dive_nums = np.unique(pq_df["trajectory"]) if pq_df is not None else []
 
         for ii, dive_num in enumerate(dive_nums):
             if dive_num not in dive_gps_positions:
@@ -1814,9 +1973,18 @@ def main(
 
             # To get the old behaviour, replace True with last_dive
             # dive_gps_positions[dive_num]
+            if pq_df_c is None:
+                assert (
+                    dive_nc_file_names is not None
+                )  # no parquet - the dive netCDF files
+                dive_data: pathlib.Path | Utils.PandasCollection = dive_nc_file_names[
+                    ii
+                ]
+            else:
+                dive_data = pq_df_c
             printDive(
                 base_opts,
-                dive_nc_file_names[ii] if pq_df_c is None else pq_df_c,
+                dive_data,
                 base_opts.instrument_id,
                 dive_num,
                 False,
@@ -2050,7 +2218,7 @@ def main(
     fo.write("</Folder>\n")
 
     # Print the last known position outside the tree structure
-    if last_surface_position and last_surface_position:
+    if last_surface_position is not None:
         try:
             ballon_pairs = []
             ballon_pairs.append(("Seaglider", "SG%03d" % base_opts.instrument_id))
@@ -2118,15 +2286,17 @@ def main(
             logfiles = Utils.unique(logfiles)
             logfiles = sorted(logfiles)
             log_file = LogFile.parse_log_file(logfiles[-1])
+            # An unparsable log has no $TGT_ values: KeyError, handled below
+            log_data = log_file.data if log_file is not None else {}
             try:
-                tgt_name = log_file.data["$TGT_NAME"]
+                tgt_name = log_data["$TGT_NAME"]
 
                 if base_opts.use_glider_target:
-                    latlong = log_file.data["$TGT_LATLONG"]
+                    latlong = log_data["$TGT_LATLONG"]
                     tgt_lat, tgt_lon = latlong.split(",")
                     tgt_lat = Utils.ddmm2dd(float(tgt_lat))
                     tgt_lon = Utils.ddmm2dd(float(tgt_lon))
-                    tgt_radius = float(log_file.data["$TGT_RADIUS"])
+                    tgt_radius = float(log_data["$TGT_RADIUS"])
             except Exception:
                 tgt_name = tgt_lat = tgt_lon = tgt_radius = None
 
@@ -2296,7 +2466,7 @@ def main(
                 mission_kml_zip_file.write(v, k)
             mission_kml_zip_file.close()
             if not base_opts.use_inmemory:
-                os.remove(mission_kml_name)
+                mission_kml_name.unlink()
         except Exception:
             if DEBUG_PDB:
                 _, _, traceb = sys.exc_info()
@@ -2309,7 +2479,7 @@ def main(
             processed_other_files.append(mission_kml_zip_name)
     else:
         if base_opts.use_inmemory:
-            with open(mission_kml_name, "w") as mission_kml_file:
+            with mission_kml_name.open("w") as mission_kml_file:
                 mission_kml_file.write(fo.read())
         if processed_other_files is not None:
             processed_other_files.append(mission_kml_name)
@@ -2333,7 +2503,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

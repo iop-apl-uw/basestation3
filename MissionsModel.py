@@ -56,12 +56,9 @@ Usage:
     MissionsModel.py dump FILE      the file as loaded (anchors resolved)
 """
 
-from __future__ import annotations
-
 import argparse
 import pathlib
 import sys
-from typing import Any
 
 import plotly.graph_objects
 import yaml
@@ -154,14 +151,11 @@ def apply_path_map(path: str, path_map: dict[str, str] | None) -> pathlib.Path:
 
     Returns:
         The (possibly) mapped path.
-
-    Raises:
-        Nothing.
     """
-    for prefix in sorted(path_map or {}, key=len, reverse=True):
+    for prefix, local in sorted((path_map or {}).items(), key=lambda item: len(item[0]), reverse=True):
         bare = prefix.rstrip("/")  # "/home/jails" and "/home/jails/" mean the same prefix
         if path == bare or path.startswith(bare + "/"):
-            return pathlib.Path(path_map[prefix].rstrip("/") + path[len(bare) :])  # ty: ignore[non-subscriptable]
+            return pathlib.Path(local.rstrip("/") + path[len(bare) :])
     return pathlib.Path(path)
 
 
@@ -212,7 +206,7 @@ def _anchor_holders(text: str) -> set[str]:
     return holders
 
 
-def _is_color(value: Any) -> bool:
+def _is_color(value: YamlValidation.YamlValue) -> bool:
     """Whether value is a color a browser knows (a CSS name, #rrggbb, rgb(...), ...)."""
     try:
         plotly.graph_objects.scatter.Marker(color=value)
@@ -221,7 +215,7 @@ def _is_color(value: Any) -> bool:
     return True
 
 
-def _unknown_key_hint(key: Any, value: Any, known: dict[str, str]) -> str:
+def _unknown_key_hint(key: YamlValidation.YamlValue, value: YamlValidation.YamlValue, known: dict[str, str]) -> str:
     """A hint for an unknown key that looks like a typo of the yaml kind."""
     if isinstance(key, str) and ":" in key and key.split(":", 1)[0] in known:
         name, rest = key.split(":", 1)
@@ -235,6 +229,11 @@ class _Checker:
     """Collects warnings while walking one file."""
 
     def __init__(self, loaded: YamlValidation.LoadedYaml) -> None:
+        """Starts with no warnings.
+
+        Args:
+            loaded: The file being checked, for source line numbers.
+        """
         self.loaded = loaded
         self.warnings: list[str] = []
 
@@ -247,7 +246,7 @@ class _Checker:
             if key not in known:
                 self.warn((*loc, key), f"not a {what} key - ignored{_unknown_key_hint(key, value, known)}")
 
-    def missions(self, missions: Any) -> None:
+    def missions(self, missions: YamlValidation.YamlValue) -> None:
         if not isinstance(missions, list):
             self.warn(("missions",), f"should be a list of missions, not {type(missions).__name__}")
             return
@@ -262,9 +261,12 @@ class _Checker:
             if "glider" not in mission:
                 self.warn(loc, "no glider - skipped by vis")
                 continue
+            raw_glider = mission["glider"]
             try:
-                glider = int(mission["glider"])
-            except (TypeError, ValueError):
+                glider = int(raw_glider) if isinstance(raw_glider, int | float | str) else None
+            except ValueError:
+                glider = None
+            if glider is None:
                 self.warn((*loc, "glider"), f"{mission['glider']!r} isn't a glider number - skipped by vis")
                 continue
             for key in ("path", "mission"):
@@ -289,7 +291,7 @@ class _Checker:
             else:
                 ids[ident] = i
 
-    def mapping_of_entries(self, top: str, value: Any, known: dict[str, str] | None, what: str) -> dict:
+    def mapping_of_entries(self, top: str, value: YamlValidation.YamlValue, known: dict[str, str] | None, what: str) -> dict:
         if not isinstance(value, dict):
             self.warn((top,), f"should be a mapping, not {type(value).__name__}")
             return {}
@@ -303,7 +305,7 @@ class _Checker:
                     self.warn((top, name), f"should be a mapping, not {type(entry).__name__}")
         return value
 
-    def assets(self, assets: Any) -> None:
+    def assets(self, assets: YamlValidation.YamlValue) -> None:
         for name, asset in self.mapping_of_entries("assets", assets, None, "asset").items():
             if isinstance(asset, dict) and "color" in asset and not _is_color(asset["color"]):
                 self.warn(("assets", name, "color"), f"{asset['color']!r} isn't a color (a name, or #rrggbb)")
@@ -327,9 +329,6 @@ def check_file(
         (data, warnings, problems): data is the file as loaded (None if it can't be
         used - then problems says why; problems also lists included files that
         can't be used). Each message is "file:line: where: message".
-
-    Raises:
-        Nothing.
     """
     visited = _visited if _visited is not None else set()
     visited.add(path.resolve())
@@ -397,9 +396,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 if there are no warnings or problems, 1 otherwise.
-
-    Raises:
-        Nothing expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Check a missions.yml (vis.py's mission registry) - reports only, changes nothing",

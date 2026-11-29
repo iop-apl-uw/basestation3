@@ -28,6 +28,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import pathlib
+from collections.abc import Callable
 
 import pytest
 import testutils
@@ -78,7 +79,7 @@ test_cases = (
     "entry_point,selftest,required_msgs,allowed_msgs",
     test_cases,
 )
-def test_selftest(tmp_path, caplog, capsys, entry_point, selftest, required_msgs, allowed_msgs):
+def test_selftest(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], entry_point: Callable[[list[str]], int], selftest: str, required_msgs: list[str], allowed_msgs: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_tools")
     mission_dir = tmp_path / "mission_dir"
     st = mission_dir / selftest
@@ -95,7 +96,7 @@ def test_selftest(tmp_path, caplog, capsys, entry_point, selftest, required_msgs
     )
 
 
-def test_plot_bathymap(tmp_path, caplog):
+def test_plot_bathymap(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_tools")
     mission_dir = tmp_path / "mission_dir"
 

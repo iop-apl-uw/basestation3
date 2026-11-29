@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots gliders course through the water"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots gliders course through the water."""
 
 import pathlib
 import typing
@@ -40,6 +37,8 @@ import numpy as np
 import plotly.graph_objects
 
 if typing.TYPE_CHECKING:
+    import sqlite3
+
     import scipy
 
     import BaseOpts
@@ -55,11 +54,20 @@ from Plotting import plotdivesingle
 def plot_COG(
     base_opts: BaseOpts.BaseOptions,
     dive_nc_file: scipy.io._netcdf.netcdf_file,
-    generate_plots=True,
-    dbcon=None,
+    generate_plots: bool = True,
+    dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots the glider course over ground"""
+    """Plots the glider course over ground.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if (
         not (
             "latitude" in dive_nc_file.variables
@@ -138,7 +146,7 @@ def plot_COG(
 
     ctd_time = (ctd_time - start_time) / 60.0
 
-    if pitch_ang is not None:
+    if pitch_ang is not None and roll_ang is not None:
         customdata = np.squeeze(
             np.dstack(
                 (
@@ -214,7 +222,7 @@ def plot_COG(
             },
         }
     )
-    if newhead_heading_lat is not None:
+    if newhead_heading_lat is not None and newhead_heading_lon is not None:
         for ii in range(len(newhead_heading_lat)):
             # log_info(newhead_heading_lat[ii], newhead_heading_lon[ii])
             fig.add_annotation(

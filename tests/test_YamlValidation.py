@@ -47,6 +47,7 @@ def test_locate_block_and_flow_style(tmp_path: pathlib.Path) -> None:
         "geoff:\n  email:\n    - {address: a@b.c, filters: [gps, latepgs]}\n    - address: d@e.f\ngps: [geoff]\n",
     )
     data, locate = YamlValidation.load_yaml_with_lines(f)
+    assert isinstance(data, dict)
     assert data["gps"] == ["geoff"]
     assert locate(("geoff",)) == 1
     assert locate(("geoff", "email", 0, "filters", 1)) == 3  # flow style: same line
@@ -74,8 +75,9 @@ class _Thing(BaseModel):
 def test_validation_errors_have_line_and_are_redacted(tmp_path: pathlib.Path) -> None:
     f = _write(tmp_path, "things:\n  - name: ok\n    secret: s3cret\n    colour: red\n")
     data, locate = YamlValidation.load_yaml_with_lines(f)
+    assert isinstance(data, dict) and isinstance(data["things"], list) and isinstance(data["things"][0], dict)
     with pytest.raises(ValidationError) as excinfo:
-        _Thing(**data["things"][0])
+        _Thing.model_validate(data["things"][0])
     msgs = YamlValidation.format_validation_errors(
         f, locate, excinfo.value, prefix=("things", 0), redact=lambda loc, v: "****" if loc[-1] == "secret" else v
     )

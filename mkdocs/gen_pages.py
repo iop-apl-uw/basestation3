@@ -39,8 +39,6 @@ Nothing is written to the repository - every page is a virtual file in the build
 - SUMMARY.md: the navigation (mkdocs-literate-nav).
 """
 
-from __future__ import annotations
-
 import pathlib
 import re
 from collections.abc import Callable
@@ -150,7 +148,11 @@ def write_index() -> None:
 
 
 def write_guide() -> list[tuple[str, str]]:
-    """Every file under docs/ at guide/<same path>; returns (title, site path) for the pages."""
+    """Writes every file under docs/ at guide/<same path>.
+
+    Returns:
+        (title, site path) for each .md page.
+    """
     pages = []
     for src in sorted(p for p in DOCS.rglob("*") if p.is_file()):
         rel = src.relative_to(DOCS)
@@ -166,7 +168,14 @@ def write_guide() -> list[tuple[str, str]]:
 
 
 def write_reference() -> dict[str, list[tuple[str, str]]]:
-    """A ::: page per module, by area; returns area -> [(module, site path)]."""
+    """Writes a ::: page per module, by area.
+
+    Returns:
+        area -> [(module stem, site path)].
+
+    Raises:
+        SystemExit: Two source files would be documented under the same module name.
+    """
     seen: dict[str, pathlib.Path] = {}
     areas: dict[str, list[tuple[str, str]]] = {}
     for area, (directory, identifier) in AREAS.items():

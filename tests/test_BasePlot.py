@@ -29,6 +29,7 @@
 
 import pathlib
 import types
+import typing
 
 import netCDF4
 import numpy as np
@@ -52,9 +53,9 @@ test_dive_inputs = (
 @pytest.mark.parametrize(
     "baseplot_options,data_dir,expected_output_files", test_dive_inputs
 )
-def test_dive_plot(tmp_path, caplog, baseplot_options, data_dir, expected_output_files):
+def test_dive_plot(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, baseplot_options: str, data_dir: str, expected_output_files: list[str]) -> None:
     """Tests Plotting routines"""
-    data_dir = pathlib.Path("testdata").joinpath(data_dir)
+    data_path = pathlib.Path("testdata").joinpath(data_dir)
     mission_dir = tmp_path / "mission_dir"
 
     allowed_msgs = [""]
@@ -66,7 +67,7 @@ def test_dive_plot(tmp_path, caplog, baseplot_options, data_dir, expected_output
     cmd_line += baseplot_options.split(" ")
 
     testutils.run_mission(
-        data_dir,
+        data_path,
         mission_dir,
         BasePlot.main,
         cmd_line,
@@ -238,16 +239,16 @@ test_dive_plot_coverage_inputs = (
     test_dive_plot_coverage_inputs,
 )
 def test_dive_plot_coverage(
-    tmp_path,
-    caplog, plot_name, data_dir, dive_nc, extra_args, instrument_id, use_base_pipeline
-):
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture, plot_name: str, data_dir: str, dive_nc: str, extra_args: str, instrument_id: str | None, use_base_pipeline: bool
+) -> None:
     """Every registered dive plot produces at least one .webp thumbnail without crashing."""
     if plot_name in ("plot_ocean_velocity", "plot_ocean_velocity_3d"):
         import Plotting
 
         if plot_name not in Plotting.dive_plot_funcs:
             pytest.skip(
-                reason=f"{plot_name} needs the Plotting/local/ (adcp) site extension, not present"
+                f"{plot_name} needs the Plotting/local/ (adcp) site extension, not present"  # ty: ignore[too-many-positional-arguments]
             )
 
     if plot_name == "plot_compare_cp" and not pathlib.Path("Sensors/ad2cpMAT").exists():
@@ -258,7 +259,7 @@ def test_dive_plot_coverage(
         # (.github/workflows/action.yml's "Compile ad2cpMAT"), so this skip
         # is a defensive fallback for a local dev environment that hasn't
         # built it yet, not an expected CI path.
-        pytest.skip(reason="plot_compare_cp needs Sensors/ad2cpMAT, not present")
+        pytest.skip("plot_compare_cp needs Sensors/ad2cpMAT, not present")  # ty: ignore[too-many-positional-arguments]
 
     data_dir_path = pathlib.Path("testdata").joinpath(data_dir)
     mission_dir = tmp_path / "mission_dir"
@@ -297,7 +298,7 @@ def test_dive_plot_coverage(
     assert webp_files, f"{plot_name} produced no .webp thumbnail"
 
 
-def test_plot_diveplot_all_salinity_bad(tmp_path, caplog):
+def test_plot_diveplot_all_salinity_bad(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """plot_diveplot still plots a dive whose salinity is all QC'd bad (sg639 OSU_refurb dive 1).
 
     sigma_t and absolute_salinity are all NaN: Nsquared raised on an empty argmax and the
@@ -331,7 +332,9 @@ def test_plot_diveplot_all_salinity_bad(tmp_path, caplog):
     assert list(mission_dir.joinpath("plots").glob("dv0005_diveplot*.webp"))
 
 
-def test_plot_diveplot_vbd_from_eng_without_gc_moves(tmp_path, caplog, monkeypatch):
+def test_plot_diveplot_vbd_from_eng_without_gc_moves(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """With no VBD in the GC table, plot_diveplot takes the VBD position from eng_vbdCC.
 
     It tested for eng_vbdCC but read eng_vbdCtl (not a dive variable), so the fallback raised KeyError.
@@ -340,7 +343,7 @@ def test_plot_diveplot_vbd_from_eng_without_gc_moves(tmp_path, caplog, monkeypat
 
     real_extract_gc_moves = PlotUtils.extract_gc_moves
 
-    def no_gc_vbd(ncf):
+    def no_gc_vbd(ncf: netCDF4.Dataset) -> tuple:
         moves = list(real_extract_gc_moves(ncf))
         # gc_vbd_time, gc_vbd_pos, then gc_vbd_pos_ad, gc_vbd_pot1_ad, gc_vbd_pot2_ad
         for i in (5, 6, 9, 10, 11):
@@ -370,7 +373,7 @@ def test_plot_diveplot_vbd_from_eng_without_gc_moves(tmp_path, caplog, monkeypat
     assert "eng_vbdCtl" not in caplog.text
 
 
-def test_plot_wkb_schedule_partial_dive_does_not_crash(tmp_path, caplog):
+def test_plot_wkb_schedule_partial_dive_does_not_crash(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """plot_wkb_schedule skips gracefully, rather than crashing, when the trailing window includes a partial dive.
 
     Regression test for a production incident (SG283_WHIRLS_CRUISE dive
@@ -465,7 +468,7 @@ test_mission_plot_coverage_inputs = (
 @pytest.mark.parametrize(
     "plot_name,data_dir,dive_nc", test_mission_plot_coverage_inputs
 )
-def test_mission_plot_coverage(tmp_path, caplog, plot_name, data_dir, dive_nc):
+def test_mission_plot_coverage(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, plot_name: str, data_dir: str, dive_nc: str) -> None:
     """Every registered mission plot produces at least one .webp thumbnail without crashing."""
     data_dir_path = pathlib.Path("testdata").joinpath(data_dir)
     mission_dir = tmp_path / "mission_dir"
@@ -497,7 +500,7 @@ def test_mission_plot_coverage(tmp_path, caplog, plot_name, data_dir, dive_nc):
 
 
 
-def test_mission_commlog_thumbnail(tmp_path, caplog):
+def test_mission_commlog_thumbnail(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """mission_commlog draws its thumbnail from the calls table.
 
     The calls table is seeded from the fixture's comm.log the way CommLog.py's
@@ -547,11 +550,11 @@ def test_get_mission_str_missing_mission_title(tmp_path: pathlib.Path) -> None:
     calib_consts = CalibConst.getSGCalibrationConstants(calib_file)
     assert "mission_title" not in calib_consts
 
-    base_opts = types.SimpleNamespace(instrument_id=194)
+    base_opts = typing.cast("BaseOpts.BaseOptions", types.SimpleNamespace(instrument_id=194))
     assert BasePlot.get_mission_str(base_opts, calib_consts) == "SG194 UNKNOWN"
 
 
-def test_wkb_schedule_off_by_default(tmp_path):
+def test_wkb_schedule_off_by_default(tmp_path: pathlib.Path) -> None:
     """The WKB schedule plot and its buoyancy-frequency companion are opt-in.
 
     Disabled, plot_wkb_schedule returns before touching the dive file or stacking dives.
@@ -576,7 +579,7 @@ def test_wkb_schedule_off_by_default(tmp_path):
     assert enabled.enable_wkb_schedule is True and enabled.wkb_buoyfreq is True
 
 
-def test_mission_profiles_without_timeseries_file(tmp_path, caplog):
+def test_mission_profiles_without_timeseries_file(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """With plotting_use_parquet off and no mission timeseries file (not made by default
     since 68f7eba), mission_profiles says what to turn on instead of logging a traceback.
 

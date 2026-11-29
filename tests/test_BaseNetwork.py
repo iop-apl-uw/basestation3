@@ -69,7 +69,7 @@ def _make_base_opts(**cmdline_overrides: str) -> BaseOpts.BaseOptions:
 # ---------------------------------------------------------------------------
 
 
-def test_is_processed_network_profile_recognizes_all_formats():
+def test_is_processed_network_profile_recognizes_all_formats() -> None:
     """Covers the legacy bare .npro format and the newer per-sensor
     .npro_ct.dat/.npro_wl.dat formats - regression guard for the gap where
     only the legacy format was recognized, silently dropping newer network
@@ -84,20 +84,20 @@ def test_is_processed_network_profile_recognizes_all_formats():
     assert not FileMgr.is_processed_network_profile("random.txt")
 
 
-def test_is_processed_network_log_recognizes_nlog():
+def test_is_processed_network_log_recognizes_nlog() -> None:
     assert FileMgr.is_processed_network_log("p2560005.nlog")
     assert not FileMgr.is_processed_network_log("p2560005.npro")
     assert not FileMgr.is_processed_network_log("p2560005.log")
 
 
-def test_fix_ints():
+def test_fix_ints() -> None:
     attrs = {"_FillValue": -999, "flag_values": [0, 1, 2], "comment": "hello"}
     result = BaseNetwork.fix_ints(np.int32, attrs)
     assert result["flag_values"] == [np.int32(0), np.int32(1), np.int32(2)]
     assert result["comment"] == "hello"
 
 
-def test_create_ds_var_scalar():
+def test_create_ds_var_scalar() -> None:
     template = {
         "variables": {
             "dive_number": {
@@ -112,7 +112,7 @@ def test_create_ds_var_scalar():
     assert dso["dive_number"].item() == 5
 
 
-def test_create_ds_var_array_with_dims():
+def test_create_ds_var_array_with_dims() -> None:
     template = {
         "variables": {
             "depth": {
@@ -131,7 +131,7 @@ def test_create_ds_var_array_with_dims():
     np.testing.assert_allclose(da.values, [1.23, 5.68])
 
 
-def test_create_ds_var_string():
+def test_create_ds_var_string() -> None:
     template = {
         "variables": {
             "name": {"type": "c"},
@@ -142,7 +142,7 @@ def test_create_ds_var_string():
     assert bytes(da.values).decode().rstrip("\x00") == "hello"
 
 
-def test_make_netcdf_network_files_groups_by_dive_number(monkeypatch, tmp_path):
+def test_make_netcdf_network_files_groups_by_dive_number(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     calls = []
 
     def fake_make_netcdf_network_file(
@@ -171,7 +171,7 @@ def test_make_netcdf_network_files_groups_by_dive_number(monkeypatch, tmp_path):
     assert len(processed) == 2
 
 
-def test_make_netcdf_network_files_ct_only_uses_dive_log_name(monkeypatch, tmp_path):
+def test_make_netcdf_network_files_ct_only_uses_dive_log_name(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """A run that gets only p<SSS><DDDD>.npro_ct.dat must pair it with p<SSS><DDDD>.nlog.
 
     with_suffix(".nlog") gave .npro_ct.nlog, so the network file was built
@@ -204,8 +204,8 @@ def test_make_netcdf_network_files_ct_only_uses_dive_log_name(monkeypatch, tmp_p
 
 
 def test_make_netcdf_network_files_warns_on_unknown_suffix(
-    monkeypatch, tmp_path, caplog
-):
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     monkeypatch.setattr(
         BaseNetwork, "make_netcdf_network_file", lambda *a, **k: None
     )
@@ -224,7 +224,7 @@ def test_make_netcdf_network_files_warns_on_unknown_suffix(
 # ---------------------------------------------------------------------------
 
 
-def test_check_nlog_sanity_accepts_well_formed_file(tmp_path):
+def test_check_nlog_sanity_accepts_well_formed_file(tmp_path: pathlib.Path) -> None:
     nlog_path = tmp_path / "p2720002.nlog"
     nlog_path.write_text(
         "1788683967 191 0 0 0\nstart: 9 6 126 8 39 27\n$ID,272.000000\n"
@@ -232,7 +232,7 @@ def test_check_nlog_sanity_accepts_well_formed_file(tmp_path):
     assert BaseNetwork.check_nlog_sanity(nlog_path, expected_sgid=272) is None
 
 
-def test_check_nlog_sanity_tolerates_leading_debug_output(tmp_path):
+def test_check_nlog_sanity_tolerates_leading_debug_output(tmp_path: pathlib.Path) -> None:
     """Some builds emit a "<nparams> <tag byte>" header and the debug epoch line
     before the start: line (e.g. sg252 AMOS_Aug23)."""
     nlog_path = tmp_path / "p2720002.nlog"
@@ -242,7 +242,7 @@ def test_check_nlog_sanity_tolerates_leading_debug_output(tmp_path):
     assert BaseNetwork.check_nlog_sanity(nlog_path, expected_sgid=272) is None
 
 
-def test_check_nlog_sanity_rejects_missing_start_line(tmp_path):
+def test_check_nlog_sanity_rejects_missing_start_line(tmp_path: pathlib.Path) -> None:
     """Reproduces the real garbled network log for sg261 dive 40: the
     decompressor's output has no start: line at all."""
     nlog_path = tmp_path / "p2610040.nlog"
@@ -251,7 +251,7 @@ def test_check_nlog_sanity_rejects_missing_start_line(tmp_path):
     assert reason == "first line is not a timestamp: '$NAV_MODE,0.000000'"
 
 
-def test_check_nlog_sanity_rejects_implausible_start_date(tmp_path):
+def test_check_nlog_sanity_rejects_implausible_start_date(tmp_path: pathlib.Path) -> None:
     """Reproduces a real garbled network log where a start: line is
     present, but decodes to a nonsense date (year 70 -> ~1970)."""
     nlog_path = tmp_path / "p2610033.nlog"
@@ -261,20 +261,20 @@ def test_check_nlog_sanity_rejects_implausible_start_date(tmp_path):
     assert "implausible" in reason
 
 
-def test_check_nlog_sanity_rejects_wrong_glider_id(tmp_path):
+def test_check_nlog_sanity_rejects_wrong_glider_id(tmp_path: pathlib.Path) -> None:
     nlog_path = tmp_path / "p2610014.nlog"
     nlog_path.write_text("start: 9 6 126 8 39 27\n$ID,406426222592.000000\n")
     reason = BaseNetwork.check_nlog_sanity(nlog_path, expected_sgid=261)
     assert reason == "$ID,406426222592.000000 is not a glider number"
 
 
-def test_check_nlog_sanity_skips_id_check_when_no_expected_sgid(tmp_path):
+def test_check_nlog_sanity_skips_id_check_when_no_expected_sgid(tmp_path: pathlib.Path) -> None:
     nlog_path = tmp_path / "p2610014.nlog"
     nlog_path.write_text("start: 9 6 126 8 39 27\n$ID,406426222592.000000\n")
     assert BaseNetwork.check_nlog_sanity(nlog_path, expected_sgid=None) is None
 
 
-def test_make_netcdf_network_files_skips_garbled_nlog(monkeypatch, tmp_path, caplog):
+def test_make_netcdf_network_files_skips_garbled_nlog(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Integration guard: a garbled .nlog is excluded from processing
     entirely (rather than reaching make_netcdf_network_file and either
     crashing or producing a netcdf from bogus data), while a well-formed
@@ -307,7 +307,7 @@ def test_make_netcdf_network_files_skips_garbled_nlog(monkeypatch, tmp_path, cap
 # ---------------------------------------------------------------------------
 
 
-def test_convert_network_logfile_missing_convertor(tmp_path, caplog):
+def test_convert_network_logfile_missing_convertor(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     base_opts = _make_base_opts(network_log_decompressor=str(tmp_path / "nope"))
     in_file = tmp_path / "p2720002.x"
     in_file.write_bytes(b"data")
@@ -317,7 +317,7 @@ def test_convert_network_logfile_missing_convertor(tmp_path, caplog):
     assert any("does not exit" in r.message for r in caplog.records)
 
 
-def test_convert_network_logfile_non_executable_convertor(tmp_path, caplog):
+def test_convert_network_logfile_non_executable_convertor(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     convertor = tmp_path / "fake_log"
     convertor.write_text("#!/bin/sh\n")
     convertor.chmod(0o644)
@@ -330,7 +330,7 @@ def test_convert_network_logfile_non_executable_convertor(tmp_path, caplog):
     assert any("not marked as executable" in r.message for r in caplog.records)
 
 
-def test_convert_network_logfile_missing_input(tmp_path, caplog):
+def test_convert_network_logfile_missing_input(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     convertor = tmp_path / "fake_log"
     convertor.write_text("#!/bin/sh\ncat\n")
     convertor.chmod(0o755)
@@ -342,7 +342,7 @@ def test_convert_network_logfile_missing_input(tmp_path, caplog):
     assert any("does not exist" in r.message for r in caplog.records)
 
 
-def test_convert_network_profile_missing_convertor(tmp_path, caplog):
+def test_convert_network_profile_missing_convertor(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     base_opts = _make_base_opts(
         network_profile_decompressor=str(tmp_path / "nope")
     )
@@ -354,7 +354,7 @@ def test_convert_network_profile_missing_convertor(tmp_path, caplog):
     assert any("does not exit" in r.message for r in caplog.records)
 
 
-def test_convert_network_profile_non_executable_convertor(tmp_path, caplog):
+def test_convert_network_profile_non_executable_convertor(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     convertor = tmp_path / "fake_profile"
     convertor.write_text("#!/bin/sh\n")
     convertor.chmod(0o644)
@@ -367,7 +367,7 @@ def test_convert_network_profile_non_executable_convertor(tmp_path, caplog):
     assert any("not marked as executable" in r.message for r in caplog.records)
 
 
-def test_convert_network_profile_missing_input(tmp_path, caplog):
+def test_convert_network_profile_missing_input(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     convertor = tmp_path / "fake_profile"
     convertor.write_text("#!/bin/sh\ncat\n")
     convertor.chmod(0o755)
@@ -405,11 +405,15 @@ def test_convert_network_profile_missing_input(tmp_path, caplog):
         ("185 210\n1699615878 134 0 0 0\nstart: 11 10 123 11 31 18\n$ID,245.000000\n", "wrong_glider", "$ID names sg245, expected sg244"),
     ],
 )
-def test_check_nlog(tmp_path, text, kind, reason):
+def test_check_nlog(tmp_path: pathlib.Path, text: str, kind: str | None, reason: str | None) -> None:
     nlog = tmp_path / "p2440009.nlog"
     nlog.write_text(text)
     problem = BaseNetwork.check_nlog(nlog, expected_sgid=244)
-    assert (problem.kind, problem.reason) == (kind, reason) if kind else problem is None
+    if kind:
+        assert problem is not None
+        assert (problem.kind, problem.reason) == (kind, reason)
+    else:
+        assert problem is None
 
 
 @pytest.mark.parametrize(
@@ -419,7 +423,7 @@ def test_check_nlog(tmp_path, text, kind, reason):
         ("start: 9 6 126 8 39 27\\n$ID,245.000000\\n", "NLOG_WRONG_GLIDER", "is for another glider"),
     ],
 )
-def test_convert_network_logfile_alerts_on_bad_decode(tmp_path, output, alert, what):
+def test_convert_network_logfile_alerts_on_bad_decode(tmp_path: pathlib.Path, output: str, alert: str, what: str) -> None:
     """A bad decode is alerted naming the decoder, left on disk, and not passed on."""
     import BaseLog
 
@@ -439,7 +443,7 @@ def test_convert_network_logfile_alerts_on_bad_decode(tmp_path, output, alert, w
     BaseLog.BaseLogger.alerts_d = {}
 
 
-def test_make_netcdf_network_file_summarizes_unknown_params(tmp_path, caplog):
+def test_make_netcdf_network_file_summarizes_unknown_params(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Unknown parameters are one error per file, not one per line."""
     nlog = tmp_path / "p2620008.nlog"
     nlog.write_text(
@@ -457,7 +461,7 @@ def test_make_netcdf_network_file_summarizes_unknown_params(tmp_path, caplog):
     ]
 
 
-def test_convert_network_logfile_success_with_fake_decompressor(tmp_path):
+def test_convert_network_logfile_success_with_fake_decompressor(tmp_path: pathlib.Path) -> None:
     convertor = tmp_path / "fake_log"
     convertor.write_text('#!/bin/sh\ncat "$1"\n')
     convertor.chmod(0o755)
@@ -470,7 +474,7 @@ def test_convert_network_logfile_success_with_fake_decompressor(tmp_path):
     assert out_file.read_bytes() == b"start: 9 6 126 8 39 27\n$ID,272\n$DIVE,2\n"
 
 
-def test_convert_network_logfile_auto_names_dive_zero(tmp_path):
+def test_convert_network_logfile_auto_names_dive_zero(tmp_path: pathlib.Path) -> None:
     """Regression guard: dive 0 (e.g. sg0000en.r pre-dive/self-test data) is
     a legitimate dive number, not a sentinel for "couldn't parse" - the
     auto-naming guard must accept it rather than silently returning None."""
@@ -482,6 +486,7 @@ def test_convert_network_logfile_auto_names_dive_zero(tmp_path):
     in_file.write_bytes(b"start: 9 6 126 8 39 27\n$ID,261.000000\n$DIVE,0.000000\n")
     result = BaseNetwork.convert_network_logfile(base_opts, in_file, None)
     assert result == tmp_path / "p2610000.nlog"
+    assert result is not None
     assert result.read_bytes() == b"start: 9 6 126 8 39 27\n$ID,261.000000\n$DIVE,0.000000\n"
 
 
@@ -496,7 +501,7 @@ def _write_fake_sglog(sglog_pkg: pathlib.Path, cli_body: str) -> None:
     )
 
 
-def test_convert_network_logfile_uses_sglog_when_available(tmp_path, monkeypatch):
+def test_convert_network_logfile_uses_sglog_when_available(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_bsd = tmp_path / "bsd"
     _write_fake_sglog(
         fake_bsd / "log" / "src" / "sglog",
@@ -520,8 +525,8 @@ def test_convert_network_logfile_uses_sglog_when_available(tmp_path, monkeypatch
 
 
 def test_convert_network_logfile_explicit_decompressor_overrides_sglog(
-    tmp_path, monkeypatch
-):
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake_bsd = tmp_path / "bsd"
     _write_fake_sglog(
         fake_bsd / "log" / "src" / "sglog",
@@ -552,8 +557,8 @@ def test_convert_network_logfile_explicit_decompressor_overrides_sglog(
     reason="test asserts fallback behavior when the real decompressor is absent",
 )
 def test_convert_network_logfile_falls_back_to_real_binary_when_sglog_unavailable(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     fake_bsd = tmp_path / "bsd"  # deliberately has no log/ subdir
     fake_bsd.mkdir()
     base_opts = _make_base_opts()
@@ -570,7 +575,7 @@ def test_convert_network_logfile_falls_back_to_real_binary_when_sglog_unavailabl
     )
 
 
-def test_convert_network_logfile_reports_nonzero_exit_status(tmp_path, caplog):
+def test_convert_network_logfile_reports_nonzero_exit_status(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Regression guard: Utils.run_cmd_shell returns a plain exit code (not
     an os.wait()-style encoded status), so the failure check must test
     `sts` directly rather than `sts >> 8` - the latter zeroes out any
@@ -588,7 +593,7 @@ def test_convert_network_logfile_reports_nonzero_exit_status(tmp_path, caplog):
     assert any("boom" in r.message for r in caplog.records)
 
 
-def test_convert_network_profile_reports_nonzero_exit_status(tmp_path, caplog):
+def test_convert_network_profile_reports_nonzero_exit_status(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     convertor = tmp_path / "fake_profile"
     convertor.write_text('#!/bin/sh\necho "boom" >&2\nexit 1\n')
     convertor.chmod(0o755)
@@ -602,7 +607,7 @@ def test_convert_network_profile_reports_nonzero_exit_status(tmp_path, caplog):
     assert any("boom" in r.message for r in caplog.records)
 
 
-def test_convert_network_profile_success_with_fake_decompressor(tmp_path):
+def test_convert_network_profile_success_with_fake_decompressor(tmp_path: pathlib.Path) -> None:
     convertor = tmp_path / "fake_profile"
     convertor.write_text(
         "#!/bin/sh\n"
@@ -643,7 +648,7 @@ _NEW_STYLE_DECOMPRESSOR = (
 )
 
 
-def test_convert_network_profile_new_style_returns_per_instrument_outputs(tmp_path):
+def test_convert_network_profile_new_style_returns_per_instrument_outputs(tmp_path: pathlib.Path) -> None:
     """Regression (2026-09-29): once x3decode_ts r7560 started exiting 0,
     returning out_file_name (never created for new-style files) put a
     nonexistent .npro into processed_other_files - MakePlotTSProfile
@@ -660,7 +665,7 @@ def test_convert_network_profile_new_style_returns_per_instrument_outputs(tmp_pa
     assert not out_file.exists()
 
 
-def test_convert_network_profile_success_without_output(tmp_path, caplog):
+def test_convert_network_profile_success_without_output(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     convertor = tmp_path / "fake_profile"
     convertor.write_text("#!/bin/sh\nexit 0\n")
     convertor.chmod(0o755)
@@ -668,12 +673,12 @@ def test_convert_network_profile_success_without_output(tmp_path, caplog):
     in_file = tmp_path / "sg0004rn.r"
     in_file.write_bytes(b"data")
     with caplog.at_level(logging.ERROR):
-        result = BaseNetwork.convert_network_profile(base_opts, in_file, str(tmp_path / "p2560004.npro"))
+        result = BaseNetwork.convert_network_profile(base_opts, in_file, tmp_path / "p2560004.npro")
     assert result is None
     assert any("produced no output files" in r.message for r in caplog.records)
 
 
-def test_new_style_network_profile_reaches_ncdf_with_ct_and_wl(tmp_path):
+def test_new_style_network_profile_reaches_ncdf_with_ct_and_wl(tmp_path: pathlib.Path) -> None:
     """End to end through the same selection Base.py makes: the .ncdf built
     from a new-style network profile keeps temperature/salinity as well as
     the wetlabs channels."""
@@ -717,7 +722,7 @@ def test_new_style_network_profile_reaches_ncdf_with_ct_and_wl(tmp_path):
     not REAL_LOG_DECOMPRESSOR.is_file(),
     reason="requires proprietary log decompressor binary",
 )
-def test_convert_network_logfile_real_decompressor_smoke(tmp_path):
+def test_convert_network_logfile_real_decompressor_smoke(tmp_path: pathlib.Path) -> None:
     base_opts = _make_base_opts()
     in_file = tmp_path / "p2720002.x"
     in_file.write_bytes(b"")
@@ -731,7 +736,7 @@ def test_convert_network_logfile_real_decompressor_smoke(tmp_path):
     not REAL_PROFILE_DECOMPRESSOR.is_file(),
     reason="requires proprietary ct profile decompressor binary",
 )
-def test_convert_network_profile_real_decompressor_smoke(tmp_path):
+def test_convert_network_profile_real_decompressor_smoke(tmp_path: pathlib.Path) -> None:
     base_opts = _make_base_opts()
     in_file = tmp_path / "p2720002.x"
     in_file.write_bytes(b"")
@@ -745,7 +750,7 @@ def test_convert_network_profile_real_decompressor_smoke(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_make_netcdf_network_file_from_perdive(tmp_path):
+def test_make_netcdf_network_file_from_perdive(tmp_path: pathlib.Path) -> None:
     src = pathlib.Path("testdata/sg272_NANOOS_Feb26_lowlevelcli/p2720002.nc")
     dst = tmp_path / "p2720002.nc"
     shutil.copy(src, dst)
@@ -753,6 +758,7 @@ def test_make_netcdf_network_file_from_perdive(tmp_path):
     result = BaseNetwork.make_netcdf_network_file_from_perdive(dst)
 
     assert result == dst.with_suffix(".ncdf")
+    assert result is not None
     assert result.exists()
     ds = xr.open_dataset(result)
     try:
@@ -764,7 +770,7 @@ def test_make_netcdf_network_file_from_perdive(tmp_path):
         ds.close()
 
 
-def test_make_netcdf_network_file_from_perdive_char_var_with_time_units(tmp_path):
+def test_make_netcdf_network_file_from_perdive_char_var_with_time_units(tmp_path: pathlib.Path) -> None:
     """A character variable with "seconds since" units must not stop the build.
 
     Opening with CF time decoding raised ValueError on such a variable
@@ -785,6 +791,7 @@ def test_make_netcdf_network_file_from_perdive_char_var_with_time_units(tmp_path
     result = BaseNetwork.make_netcdf_network_file_from_perdive(dst)
 
     assert result == dst.with_suffix(".ncdf")
+    assert result is not None
     ds = xr.open_dataset(result, decode_times=False)
     try:
         assert "temperature" in ds.variables
@@ -795,14 +802,14 @@ def test_make_netcdf_network_file_from_perdive_char_var_with_time_units(tmp_path
         ds.close()
 
 
-def test_compass_timeouts_times_metadata_has_no_units():
+def test_compass_timeouts_times_metadata_has_no_units() -> None:
     """Char variable: "seconds since" units make xarray try to decode it as a time."""
     _, nc_type, attrs, _ = BaseNetCDF.nc_var_metadata["compass_timeouts_times_truck"]
     assert nc_type == "c"
     assert "units" not in attrs
 
 
-def test_ncf_subparser_end_to_end(tmp_path, caplog):
+def test_ncf_subparser_end_to_end(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_lowlevelcli")
     mission_dir = tmp_path / "mission_dir"
 
@@ -829,7 +836,7 @@ def test_ncf_subparser_end_to_end(tmp_path, caplog):
 # ---------------------------------------------------------------------------
 
 
-def test_cdf_subparser_reproduces_and_fixes_crash(tmp_path, caplog):
+def test_cdf_subparser_reproduces_and_fixes_crash(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     nlog_path = data_dir / "p2720002.nlog"
@@ -864,7 +871,7 @@ def test_cdf_subparser_reproduces_and_fixes_crash(tmp_path, caplog):
         ds.close()
 
 
-def test_cdf_subparser_state_only_dive_no_gc_table(tmp_path, caplog):
+def test_cdf_subparser_state_only_dive_no_gc_table(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Regression test for a `.nlog` with $STATE lines but zero $GC lines
     (e.g. a pressure-timeout/aborted dive) - previously crashed with
     `ValueError: ... array at index 0 has size 1 and the array at index 1
@@ -918,7 +925,7 @@ def test_cdf_subparser_state_only_dive_no_gc_table(tmp_path, caplog):
         ds.close()
 
 
-def test_cdf_subparser_state_and_gc_table_merge(tmp_path, caplog):
+def test_cdf_subparser_state_and_gc_table_merge(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A dive with both $GC and $STATE lines must merge both into log_GC -
     guards against a regression re-introducing the workaround that
     commented out the $STATE merge entirely (which silently dropped
@@ -978,7 +985,7 @@ def test_cdf_subparser_state_and_gc_table_merge(tmp_path, caplog):
         ds.close()
 
 
-def test_cdf_subparser_with_nlog_and_npro(tmp_path, caplog):
+def test_cdf_subparser_with_nlog_and_npro(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     nlog_path = data_dir / "p2720002.nlog"
@@ -1014,7 +1021,7 @@ def test_cdf_subparser_with_nlog_and_npro(tmp_path, caplog):
         ds.close()
 
 
-def test_cdf_subparser_with_npro_ct_dat(tmp_path, caplog):
+def test_cdf_subparser_with_npro_ct_dat(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """The newer .npro_ct.dat format (with a %columns: header line, unlike
     the legacy bare .npro) must parse the same as the legacy format."""
     data_dir = tmp_path / "data"
@@ -1056,7 +1063,7 @@ def test_cdf_subparser_with_npro_ct_dat(tmp_path, caplog):
         ds.close()
 
 
-def test_cdf_subparser_with_npro_ct_and_wl(tmp_path, caplog):
+def test_cdf_subparser_with_npro_ct_and_wl(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A dive with both a ct and a wl network profile must produce a single
     .ncdf with all 5 variables (temperature/salinity plus the 3 WetLabs
     channels, remapped from their raw column names to canonical ones)."""
@@ -1107,7 +1114,7 @@ def test_cdf_subparser_with_npro_ct_and_wl(tmp_path, caplog):
         ds.close()
 
 
-def test_cdf_subparser_npro_wl_without_ct(tmp_path, caplog):
+def test_cdf_subparser_npro_wl_without_ct(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A dive with only a .nlog and a .npro_wl.dat (no ct profile at all)
     must still produce an .ncdf with the wl channels - missing ct is logged
     (matches the legacy "not found" behavior), missing wl is not (most
@@ -1148,7 +1155,7 @@ def test_cdf_subparser_npro_wl_without_ct(tmp_path, caplog):
         ds.close()
 
 
-def test_make_netcdf_network_file_skips_malformed_lines(tmp_path, caplog):
+def test_make_netcdf_network_file_skips_malformed_lines(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A bad field or a short line costs that line only - one error, no traceback.
 
     sg262 p2620008.nlog (2026-09-05) had a $GPS time ending "-28": ValueError
@@ -1174,6 +1181,7 @@ def test_make_netcdf_network_file_skips_malformed_lines(tmp_path, caplog):
         result = BaseNetwork.make_netcdf_network_file(nlog, ct)
 
     assert result == tmp_path / "p2620008.ncdf"
+    assert result is not None
     assert result.exists()
     assert f"Bad value in line 5 of {nlog} (unconverted data remains: -28)" in caplog.text
     assert f"Bad value in line 6 of {nlog} (list index out of range)" in caplog.text
@@ -1186,7 +1194,7 @@ def test_make_netcdf_network_file_skips_malformed_lines(tmp_path, caplog):
         ds.close()
 
 
-def test_make_netcdf_network_file_skips_bad_log_values(tmp_path, caplog):
+def test_make_netcdf_network_file_skips_bad_log_values(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A garbled value that parses but can't be stored costs that variable only.
 
     sg244 AMOS_Jul25 (2026-08): a non-ASCII $TGT_NAME (UnicodeEncodeError) and a
@@ -1208,6 +1216,7 @@ def test_make_netcdf_network_file_skips_bad_log_values(tmp_path, caplog):
         result = BaseNetwork.make_netcdf_network_file(nlog, ct)
 
     assert result == tmp_path / "p2620008.ncdf"
+    assert result is not None
     assert f"Bad value for $TGT_NAME in {nlog} (UnicodeEncodeError:" in caplog.text
     assert f"Bad value for $24V_AH in {nlog} (CoordinateValidationError:" in caplog.text
     assert "Failed to create" not in caplog.text
@@ -1221,7 +1230,7 @@ def test_make_netcdf_network_file_skips_bad_log_values(tmp_path, caplog):
         ds.close()
 
 
-def test_make_netcdf_network_file_from_perdive_partial_climb(tmp_path):
+def test_make_netcdf_network_file_from_perdive_partial_climb(tmp_path: pathlib.Path) -> None:
     """A dive file processed before its climb was all in: the later ctd_depths are NaN.
 
     sg244 AMOS_Jul25 dive 890 (2026-09-20): interp1_extend didn't extend past the
@@ -1245,6 +1254,7 @@ def test_make_netcdf_network_file_from_perdive_partial_climb(tmp_path):
     partial_ncf = BaseNetwork.make_netcdf_network_file_from_perdive(partial)
 
     assert partial_ncf == partial.with_suffix(".ncdf")
+    assert full_ncf is not None and partial_ncf is not None
     ds_full = xr.open_dataset(full_ncf, decode_times=False)
     ds_part = xr.open_dataset(partial_ncf, decode_times=False)
     try:

@@ -22,19 +22,22 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-Current Profiles (ADCP)  basestation sensor extension
-"""
+"""Current Profiles (ADCP)  basestation sensor extension."""
 
 import os
 import pathlib
 import shutil
+import typing
 
 from scipy.io import loadmat
 
 import BaseNetCDF
 import Utils
 from BaseLog import log_debug, log_error, log_info
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import FileMgr
 
 # Globals
 cp_prefix = "cp"
@@ -43,17 +46,17 @@ nc_cp_data_info = "cp_data_info"
 nc_cp_cell_info = "cp_cell_info"
 
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_logger
-    Input:
-         module_name - fully qualified path to the name of this module
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
 
     Returns:
         -1 - error in processing
         0 - success (data found and processed)
     """
-
     log_debug(f"module_name:{module_name}")
 
     if init_dict is None:
@@ -232,26 +235,27 @@ def init_logger(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def process_data_files(
-    base_opts,
-    modules_name,
-    calib_consts,
-    fc,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes other files
-    Input:
-        base_opts - options object
-        calib_conts - calibration consts dict
-        fc - file code object for file being processed
-        processed_logger_eng_files - list of eng files to add to
-        processed_logger_other_files - list of other processed files to add to
+    base_opts: BaseOpts.BaseOptions,
+    modules_name: str,
+    calib_consts: dict,
+    fc: FileMgr.FileCode,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes the logger's uploaded data files.
+
+    Args:
+        base_opts: Options object.
+        modules_name: The extension's module name.
+        calib_consts: The calibration constants.
+        fc: The file code of the logger file.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
         1 - failure
     """
-
     log_info(f"Processing {fc.full_filename()} to {fc.mk_base_engfile_name()}")
     if fc.is_down_data() or fc.is_up_data():
         # The uploaded file in this case is an actual Nortek file.
@@ -261,10 +265,8 @@ def process_data_files(
         processed_logger_other_files.append(pathlib.Path(ad2cpfile))
 
         # Run the convertor to create a .mat file
-        convertor = os.path.join(
-            os.path.join(base_opts.basestation_directory, "Sensors"), "ad2cpMAT"
-        )
-        if not os.path.isfile(convertor):
+        convertor = base_opts.basestation_directory / "Sensors" / "ad2cpMAT"
+        if not convertor.is_file():
             log_error(
                 f"Convertor {convertor} does not exits - not processing {fc.full_filename()}"
             )
@@ -296,13 +298,17 @@ def process_data_files(
 
 
 # pylint: disable=unused-argument
-def eng_file_reader(eng_files, nc_info_d, calib_consts):
-    """Reads the eng files for adcp instruments
+def eng_file_reader(
+    eng_files: list[dict],
+    nc_info_d: dict,
+    calib_consts: dict,
+) -> tuple[list, dict]:
+    """Reads the eng files for adcp instruments.
 
-    Input:
-        eng_files - list of eng_file that contain one class of file
-        nc_info_d - netcdf dictionary
-        calib_consts - calib conts dictionary
+    Args:
+        eng_files: The eng files of one class (dicts with file_name, cast, ...).
+        nc_info_d: The netCDF dimension info.
+        calib_consts: The calibration constants.
 
     Returns:
         ret_list - list of (variable,data) tuples

@@ -27,6 +27,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import pathlib
 import types
 
 import matplotlib.axes
@@ -166,7 +167,7 @@ def test_to_mpl_cmap_empty_falls_back_to_viridis() -> None:
         ("longdashdot", "-."),
     ],
 )
-def test_line_style_maps_dash_variants(dash, expected) -> None:
+def test_line_style_maps_dash_variants(dash: str | None, expected: str) -> None:
     line = go.scatter.Line(dash=dash) if dash is not None else None
     assert PlotUtilsMatplotlib._line_style(line) == expected
 
@@ -667,20 +668,20 @@ class _NoKaleidoFigure(go.Figure):
     per the plan's "no fallback" requirement, rather than merely happening
     not to call it in today's implementation."""
 
-    def write_image(self, *args, **kwargs):
+    def write_image(self, *args: object, **kwargs: object) -> None:
         raise AssertionError(
             "render_thumbnail() must never call fig.write_image() (kaleido)"
         )
 
 
-def test_render_thumbnail_never_touches_write_image(tmp_path) -> None:
+def test_render_thumbnail_never_touches_write_image(tmp_path: pathlib.Path) -> None:
     fig = _NoKaleidoFigure(data=[go.Scatter(x=[1, 2, 3], y=[4, 5, 6])])
     output_path = tmp_path / "thumb.webp"
     PlotUtilsMatplotlib.render_thumbnail(fig, output_path)
     assert output_path.exists()
 
 
-def test_render_thumbnail_basic_scatter_writes_correct_size(tmp_path) -> None:
+def test_render_thumbnail_basic_scatter_writes_correct_size(tmp_path: pathlib.Path) -> None:
     import PIL.Image
 
     fig = go.Figure(data=[go.Scatter(x=[1, 2, 3], y=[4, 5, 6], mode="lines+markers")])
@@ -692,7 +693,7 @@ def test_render_thumbnail_basic_scatter_writes_correct_size(tmp_path) -> None:
         assert image.size == (185, 185)
 
 
-def test_render_thumbnail_custom_dimensions(tmp_path) -> None:
+def test_render_thumbnail_custom_dimensions(tmp_path: pathlib.Path) -> None:
     import PIL.Image
 
     fig = go.Figure(data=[go.Scatter(x=[1, 2, 3], y=[4, 5, 6])])
@@ -703,7 +704,7 @@ def test_render_thumbnail_custom_dimensions(tmp_path) -> None:
         assert image.size == (64, 48)
 
 
-def test_render_thumbnail_hides_legendonly_and_invisible_traces(tmp_path) -> None:
+def test_render_thumbnail_hides_legendonly_and_invisible_traces(tmp_path: pathlib.Path) -> None:
     """A trace-visibility toggle button (e.g. DiveCTDCorrections.py) just
     renders whichever traces are visible/legendonly at figure-build time -
     no special-casing of the button UI itself."""
@@ -719,13 +720,13 @@ def test_render_thumbnail_hides_legendonly_and_invisible_traces(tmp_path) -> Non
     assert output_path.exists()
 
 
-def test_render_thumbnail_unsupported_trace_type_raises(tmp_path) -> None:
+def test_render_thumbnail_unsupported_trace_type_raises(tmp_path: pathlib.Path) -> None:
     fig = go.Figure(data=[go.Bar(x=[1, 2, 3], y=[4, 5, 6])])
     with pytest.raises(NotImplementedError):
         PlotUtilsMatplotlib.render_thumbnail(fig, tmp_path / "thumb.webp")
 
 
-def test_render_thumbnail_with_title_does_not_raise(tmp_path) -> None:
+def test_render_thumbnail_with_title_does_not_raise(tmp_path: pathlib.Path) -> None:
     fig = go.Figure(data=[go.Scatter(x=[1, 2, 3], y=[4, 5, 6])])
     fig.update_layout(title=dict(text="<b>Dive 5</b> CTD"))
     output_path = tmp_path / "thumb.webp"
@@ -733,7 +734,7 @@ def test_render_thumbnail_with_title_does_not_raise(tmp_path) -> None:
     assert output_path.exists()
 
 
-def test_render_thumbnail_secondary_y_dual_axis(tmp_path) -> None:
+def test_render_thumbnail_secondary_y_dual_axis(tmp_path: pathlib.Path) -> None:
     """MissionMotors.py-style dual-axis plot: two traces on independent
     y-scales sharing one x-axis."""
     fig = go.Figure(
@@ -748,7 +749,7 @@ def test_render_thumbnail_secondary_y_dual_axis(tmp_path) -> None:
     assert output_path.exists()
 
 
-def test_render_thumbnail_subplot_grid(tmp_path) -> None:
+def test_render_thumbnail_subplot_grid(tmp_path: pathlib.Path) -> None:
     fig = go.Figure(
         data=[
             go.Scatter(x=[1, 2, 3], y=[1, 2, 3], xaxis="x", yaxis="y"),
@@ -765,7 +766,7 @@ def test_render_thumbnail_subplot_grid(tmp_path) -> None:
     assert output_path.exists()
 
 
-def test_render_thumbnail_heatmap_with_shared_coloraxis(tmp_path) -> None:
+def test_render_thumbnail_heatmap_with_shared_coloraxis(tmp_path: pathlib.Path) -> None:
     fig = go.Figure(
         data=[
             go.Heatmap(z=[[1, 2], [3, 4]], x=[0, 1], y=[0, 1], coloraxis="coloraxis"),
@@ -777,7 +778,7 @@ def test_render_thumbnail_heatmap_with_shared_coloraxis(tmp_path) -> None:
     assert output_path.exists()
 
 
-def test_render_thumbnail_shapes_rendered(tmp_path) -> None:
+def test_render_thumbnail_shapes_rendered(tmp_path: pathlib.Path) -> None:
     fig = go.Figure(data=[go.Scatter(x=[0, 10], y=[0, 10])])
     fig.add_shape(type="line", x0=0, x1=10, y0=5, y1=5, xref="x", yref="y")
     output_path = tmp_path / "thumb.webp"
@@ -785,7 +786,7 @@ def test_render_thumbnail_shapes_rendered(tmp_path) -> None:
     assert output_path.exists()
 
 
-def test_render_thumbnail_cone_quiver_projection(tmp_path) -> None:
+def test_render_thumbnail_cone_quiver_projection(tmp_path: pathlib.Path) -> None:
     fig = go.Figure(
         data=[
             go.Cone(
@@ -803,7 +804,7 @@ def test_render_thumbnail_cone_quiver_projection(tmp_path) -> None:
     assert output_path.exists()
 
 
-def test_render_thumbnail_fill_toself_band(tmp_path) -> None:
+def test_render_thumbnail_fill_toself_band(tmp_path: pathlib.Path) -> None:
     """The fill="toself" shaded-band overlay pattern shared by PlotUtils.py's
     add_gc_moves/add_sample_range_overlay/add_timeout_overlays helpers."""
     fig = go.Figure(data=[go.Scatter(x=[0, 1, 1, 0], y=[0, 0, 1, 1], fill="toself")])
@@ -833,7 +834,7 @@ def test_render_thumbnail_fill_toself_band(tmp_path) -> None:
         (23.0, None, [np.nan, np.nan], (23.0, None)),  # no finite data to fill from
     ],
 )
-def test_ordered_color_range(vmin, vmax, z, expected) -> None:
+def test_ordered_color_range(vmin: float | None, vmax: float | None, z: list[float], expected: tuple[float | None, float | None]) -> None:
     assert PlotUtilsMatplotlib._ordered_color_range(vmin, vmax, np.array(z)) == expected
 
 
@@ -853,7 +854,7 @@ def test_render_contour_filled_zmax_below_all_data() -> None:
     assert len(ax.collections) >= 1
 
 
-def test_render_thumbnail_one_sided_range_below_data(tmp_path) -> None:
+def test_render_thumbnail_one_sided_range_below_data(tmp_path: pathlib.Path) -> None:
     """End to end, the MissionProfiles section case that failed in production."""
     fig = go.Figure(
         data=[go.Heatmap(z=[[-1.0, 0.2], [0.4, 0.9]], x=[1, 2], y=[0, 5], zmin=23, colorscale="Viridis")]

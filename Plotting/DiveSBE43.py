@@ -28,15 +28,13 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots sbe43 data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots sbe43 data."""
 
 import pathlib
 import typing
 
 import numpy as np
+import numpy.typing as npt
 import plotly.graph_objects
 import scipy
 
@@ -52,8 +50,18 @@ from BaseLog import log_warning
 from Plotting import plotdivesingle
 
 
-def find_matching_time(ncf, nc_var):
-    """Given a variable from the netcdf file, locate the matching time vector"""
+def find_matching_time(
+    ncf: scipy.io._netcdf.netcdf_file, nc_var: scipy.io._netcdf.netcdf_variable
+) -> npt.NDArray | None:
+    """Given a variable from the netcdf file, locate the matching time vector.
+
+    Args:
+        ncf: The dive's netCDF file, open.
+        nc_var: The variable.
+
+    Returns:
+        The values of the variable's *_time variable (same dimensions), or None.
+    """
     dim = nc_var.dimensions
     for k, v in ncf.variables.items():
         if v.dimensions == dim and k.endswith("_time"):
@@ -68,8 +76,17 @@ def plot_sbe43(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots sbe43 data and sat O2"""
+    """Plots sbe43 data and sat O2.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
     if "sbe43" not in "".join(dive_nc_file.variables):

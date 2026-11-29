@@ -28,10 +28,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Push batch of files to sites specified in .ftp"""
+"""Push batch of files to sites specified in .ftp."""
 
-import glob
-import os
+import pathlib
 import sys
 import time
 
@@ -42,23 +41,20 @@ import Globals
 from BaseLog import BaseLogger, log_info
 
 
-def main():
-    """Basestation helper for pushing files
+def main() -> int:
+    """Basestation helper for pushing files.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     base_opts = BaseOpts.BaseOptions(
         "Basestation helper for pushing files",
         additional_arguments={
             "ftp_type": BaseOptsType.options_t(
                 "all",
-                ("FTPPush",),
+                {"FTPPush"},
                 ("--ftp_type",),
                 str,
                 {
@@ -68,7 +64,7 @@ def main():
             ),
             "file_spec": BaseOptsType.options_t(
                 "",
-                ("FTPPush",),
+                {"FTPPush"},
                 ("file_spec",),
                 str,
                 {
@@ -84,11 +80,12 @@ def main():
         + time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))
     )
 
-    match_spec = os.path.join(base_opts.mission_dir, base_opts.file_spec)
+    match_spec = base_opts.mission_dir / base_opts.file_spec
     log_info(f"Match spec {match_spec}")
-    files_to_send = []
-    for m in glob.glob(match_spec):
-        files_to_send.append(os.path.abspath(os.path.expanduser(m)))
+    # Path.glob takes only relative patterns - an absolute file_spec is globbed from its root
+    files_to_send = list(
+        pathlib.Path(match_spec.anchor).glob(str(match_spec.relative_to(match_spec.anchor)))
+    )
 
     if base_opts.ftp_type == "all":
         ftp_types = (".ftp", ".sftp", ".ftps")

@@ -45,12 +45,15 @@ import pathlib
 import shutil
 import sqlite3
 import types
+import typing
 
 import pytest
 
 import BaseDB
 import BaseLog
+import BaseOpts
 import BasePlot
+import CommLog
 import GliderEarlyGPS
 import Utils
 
@@ -76,17 +79,18 @@ class FakeSession:
 
 
 @pytest.fixture
-def base_opts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
+def base_opts(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> BaseOpts.BaseOptions:
     # log_info() is a no-op unless BaseLogger is at INFO (--verbose)
     monkeypatch.setattr(BaseLog.BaseLogger, "log_level", logging.DEBUG)
     opts = types.SimpleNamespace(mission_dir=tmp_path, instrument_id=686)
     BaseDB.createDB(opts)
-    return opts
+    # Stands in for BaseOptions: the code under test only reads mission_dir and instrument_id
+    return typing.cast("BaseOpts.BaseOptions", opts)
 
 
-def _hold_uncommitted_plot_write(base_opts: types.SimpleNamespace) -> sqlite3.Connection:
+def _hold_uncommitted_plot_write(base_opts: BaseOpts.BaseOptions) -> sqlite3.Connection:
     """What a plot function did via dbcon: a write left uncommitted on a shared connection."""
-    con = Utils.open_mission_database(base_opts)  # ty: ignore[invalid-argument-type]
+    con = Utils.open_mission_database(base_opts)
     assert con is not None
     con.cursor().execute("INSERT INTO dives(dive) VALUES(5);")
     BaseDB.addValToDB(base_opts, 5, "pitch_test", 1.5, con=con)
@@ -94,8 +98,8 @@ def _hold_uncommitted_plot_write(base_opts: types.SimpleNamespace) -> sqlite3.Co
     return con
 
 
-def _calls_rows(base_opts: types.SimpleNamespace) -> list:
-    con = Utils.open_mission_database(base_opts, ro=True)  # ty: ignore[invalid-argument-type]
+def _calls_rows(base_opts: BaseOpts.BaseOptions) -> list:
+    con = Utils.open_mission_database(base_opts, ro=True)
     assert con is not None
     try:
         return con.execute("SELECT dive, call FROM calls").fetchall()
@@ -103,7 +107,7 @@ def _calls_rows(base_opts: types.SimpleNamespace) -> list:
         con.close()
 
 
-def test_add_session_without_gps_fix(base_opts, caplog) -> None:
+def test_add_session_without_gps_fix(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     """A call with no GPS fix isn't added (vis reads lat/lon/epoch from every calls row) and counts as
     handled, so GliderEarlyGPS doesn't retry it (sg195 self test, 2026-10-16: 162 errors in 14 minutes)."""
     caplog.set_level(logging.WARNING)
@@ -115,10 +119,9 @@ def test_add_session_without_gps_fix(base_opts, caplog) -> None:
     assert _calls_rows(base_opts) == [(5, 4)]
 
 
-def test_session_dicts_without_gps_fix(tmp_path) -> None:
+def test_session_dicts_without_gps_fix(tmp_path: pathlib.Path) -> None:
     """A real ConnectSession with no GPS fix still makes its dicts (GliderEarlyGPS sends the message dict
     to .urls) - no position or fix time, everything else as usual."""
-    import BaseOpts
     import CommLog
 
     opts = BaseOpts.BaseOptions("t", cmdline_args=["--mission_dir", str(tmp_path)], calling_module="CommLog")
@@ -134,7 +137,7 @@ def test_session_dicts_without_gps_fix(tmp_path) -> None:
     assert session.to_dict()["gps_fix"] is None
 
 
-def test_uncommitted_plot_write_blocks_add_session(base_opts, caplog) -> None:
+def test_uncommitted_plot_write_blocks_add_session(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     holder = _hold_uncommitted_plot_write(base_opts)
     try:
@@ -157,7 +160,7 @@ def test_uncommitted_plot_write_blocks_add_session(base_opts, caplog) -> None:
     assert _calls_rows(base_opts) == [(5, 1)]
 
 
-def test_check_schema_current_needs_no_write_lock(base_opts, caplog) -> None:
+def test_check_schema_current_needs_no_write_lock(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     """checkSchema() on an up-to-date db must not write PRAGMA user_version -
     that write failed under contention ("could not check schema")."""
     caplog.set_level(logging.INFO)
@@ -173,7 +176,7 @@ def test_check_schema_current_needs_no_write_lock(base_opts, caplog) -> None:
         holder.close()
 
 
-def test_check_schema_upgrades_old_version(base_opts) -> None:
+def test_check_schema_upgrades_old_version(base_opts: BaseOpts.BaseOptions) -> None:
     con = Utils.open_mission_database(base_opts)
     assert con is not None
     con.execute("PRAGMA user_version = 3")
@@ -183,19 +186,29 @@ def test_check_schema_upgrades_old_version(base_opts) -> None:
     con.close()
 
 
-def test_plot_dives_commits_after_each_plot_function(base_opts, tmp_path) -> None:
+def test_plot_dives_commits_after_each_plot_function(base_opts: BaseOpts.BaseOptions, tmp_path: pathlib.Path) -> None:
     """A later plot function (standing in for GliderEarlyGPS running
     concurrently) can write to the db once an earlier one has written via
     dbcon - i.e. plot_dives() doesn't hold the write lock across plots."""
     nc = tmp_path / NC_FILE.name
     shutil.copy(NC_FILE, nc)
-    probe_results: list[bool] = []
+    probe_results: list[BaseDB.SessionWrite] = []
 
-    def writing_plot(base_opts, dive_ncf, generate_plots=True, dbcon=None):
+    def writing_plot(
+        base_opts: BaseOpts.BaseOptions,
+        dive_ncf: pathlib.Path,
+        generate_plots: bool = True,
+        dbcon: sqlite3.Connection | None = None,
+    ) -> tuple[list, list]:
         BaseDB.addValToDB(base_opts, 5, "pitch_test", 1.5, con=dbcon)
         return ([], [])
 
-    def probe_plot(base_opts, dive_ncf, generate_plots=True, dbcon=None):
+    def probe_plot(
+        base_opts: BaseOpts.BaseOptions,
+        dive_ncf: pathlib.Path,
+        generate_plots: bool = True,
+        dbcon: sqlite3.Connection | None = None,
+    ) -> tuple[list, list]:
         probe_results.append(BaseDB.addSession(base_opts, FakeSession(), retry_on_lock=True))
         return ([], [])
 
@@ -209,14 +222,26 @@ def test_plot_dives_commits_after_each_plot_function(base_opts, tmp_path) -> Non
     assert _calls_rows(base_opts) == [(5, 1)]
 
 
-def test_plot_mission_commits_after_each_plot_function(base_opts) -> None:
-    probe_results: list[bool] = []
+def test_plot_mission_commits_after_each_plot_function(base_opts: BaseOpts.BaseOptions) -> None:
+    probe_results: list[BaseDB.SessionWrite] = []
 
-    def writing_plot(base_opts, mission_str, dive=None, generate_plots=True, dbcon=None):
+    def writing_plot(
+        base_opts: BaseOpts.BaseOptions,
+        mission_str: str,
+        dive: int | None = None,
+        generate_plots: bool = True,
+        dbcon: sqlite3.Connection | None = None,
+    ) -> tuple[list, list]:
         BaseDB.addValToDB(base_opts, 5, "energy_test", 2.5, con=dbcon)
         return ([], [])
 
-    def probe_plot(base_opts, mission_str, dive=None, generate_plots=True, dbcon=None):
+    def probe_plot(
+        base_opts: BaseOpts.BaseOptions,
+        mission_str: str,
+        dive: int | None = None,
+        generate_plots: bool = True,
+        dbcon: sqlite3.Connection | None = None,
+    ) -> tuple[list, list]:
         probe_results.append(BaseDB.addSession(base_opts, FakeSession(), retry_on_lock=True))
         return ([], [])
 
@@ -229,13 +254,19 @@ def test_plot_mission_commits_after_each_plot_function(base_opts) -> None:
     assert probe_results == [BaseDB.SessionWrite.WRITTEN]
 
 
-def test_caller_owned_connection_is_not_committed(base_opts) -> None:
+def test_caller_owned_connection_is_not_committed(base_opts: BaseOpts.BaseOptions) -> None:
     """When a caller passes dbcon (BaseDB.updateDBFromPlots inside loadDB),
     it owns the transaction - plot_mission() must not commit it."""
     con = Utils.open_mission_database(base_opts)
     assert con is not None
 
-    def writing_plot(base_opts, mission_str, dive=None, generate_plots=True, dbcon=None):
+    def writing_plot(
+        base_opts: BaseOpts.BaseOptions,
+        mission_str: str,
+        dive: int | None = None,
+        generate_plots: bool = True,
+        dbcon: sqlite3.Connection | None = None,
+    ) -> tuple[list, list]:
         BaseDB.addValToDB(base_opts, 5, "energy_test", 2.5, con=dbcon)
         return ([], [])
 
@@ -251,16 +282,16 @@ def test_caller_owned_connection_is_not_committed(base_opts) -> None:
     con.close()
 
 
-def _client(base_opts) -> GliderEarlyGPS.GliderEarlyGPSClient:
+def _client(base_opts: BaseOpts.BaseOptions) -> GliderEarlyGPS.GliderEarlyGPSClient:
     return GliderEarlyGPS.GliderEarlyGPSClient(base_opts.mission_dir / "comm.log", base_opts, [])
 
 
-def test_gliderearlygps_queues_and_retries_locked_session(base_opts, caplog) -> None:
+def test_gliderearlygps_queues_and_retries_locked_session(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     client = _client(base_opts)
     holder = _hold_uncommitted_plot_write(base_opts)
     try:
-        client._log_session(FakeSession(dive=5, call=2))
+        client._log_session(typing.cast("CommLog.ConnectSession", FakeSession(dive=5, call=2)))
         assert len(client._pending_sessions) == 1
         client._retry_pending_sessions()  # still locked
         assert len(client._pending_sessions) == 1
@@ -274,12 +305,12 @@ def test_gliderearlygps_queues_and_retries_locked_session(base_opts, caplog) -> 
     assert not [r for r in caplog.records if r.levelname in ("ERROR", "WARNING")]
 
 
-def test_gliderearlygps_final_retry_warns_once(base_opts, caplog) -> None:
+def test_gliderearlygps_final_retry_warns_once(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.INFO)
     client = _client(base_opts)
     holder = _hold_uncommitted_plot_write(base_opts)
     try:
-        client._log_session(FakeSession())
+        client._log_session(typing.cast("CommLog.ConnectSession", FakeSession()))
         client._retry_pending_sessions(final=True)
     finally:
         holder.commit()
@@ -290,7 +321,7 @@ def test_gliderearlygps_final_retry_warns_once(base_opts, caplog) -> None:
     assert "Could not log 1 session(s) to the mission db (database locked)" in problems[0][1]
 
 
-def test_gliderearlygps_empty_retry_is_noop(base_opts) -> None:
+def test_gliderearlygps_empty_retry_is_noop(base_opts: BaseOpts.BaseOptions) -> None:
     client = _client(base_opts)
     client._retry_pending_sessions(final=True)
     assert client._pending_sessions == []
@@ -300,15 +331,15 @@ def test_gliderearlygps_empty_retry_is_noop(base_opts) -> None:
 needs_non_root = pytest.mark.skipif(os.geteuid() == 0, reason="root writes to a read-only db")
 
 
-def _make_readonly(base_opts: types.SimpleNamespace) -> None:
+def _make_readonly(base_opts: BaseOpts.BaseOptions) -> None:
     """sg238, 2026-10-28..30: the mission db was read-only to the account running GliderEarlyGPS."""
-    db = Utils.mission_database_filename(base_opts)  # ty: ignore[invalid-argument-type]
+    db = Utils.mission_database_filename(base_opts)
     assert db is not None
     pathlib.Path(db).chmod(0o444)
 
 
 @needs_non_root
-def test_add_session_readonly_db_fails(base_opts, caplog) -> None:
+def test_add_session_readonly_db_fails(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     """A read-only db isn't a lock: FAILED (retrying won't help), logged as an ERROR even with retry_on_lock."""
     caplog.set_level(logging.INFO)
     _make_readonly(base_opts)
@@ -318,13 +349,13 @@ def test_add_session_readonly_db_fails(base_opts, caplog) -> None:
 
 
 @needs_non_root
-def test_gliderearlygps_drops_readonly_session(base_opts, caplog) -> None:
+def test_gliderearlygps_drops_readonly_session(base_opts: BaseOpts.BaseOptions, caplog: pytest.LogCaptureFixture) -> None:
     """A non-lock failure logs one ERROR and isn't queued - sg238 logged it on every main-loop pass
     (~340 per early-GPS run, 3,500 on 10-30)."""
     caplog.set_level(logging.INFO)
     _make_readonly(base_opts)
     client = _client(base_opts)
-    client._log_session(FakeSession(dive=5, call=2))
+    client._log_session(typing.cast("CommLog.ConnectSession", FakeSession(dive=5, call=2)))
     assert client._pending_sessions == []
     for _ in range(3):
         client._retry_pending_sessions()

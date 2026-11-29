@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Main plot for glider engineering data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Main plot for glider engineering data."""
 
 import contextlib
 import pathlib
@@ -57,15 +54,14 @@ from BaseLog import log_error, log_warning
 from Plotting import plotdivesingle
 
 
-def clock_compass(heading):
-    """
-    Do the clock arithmatic for the compass headings to ensure it is in the 0-360 degree range
+def clock_compass(heading: npt.NDArray) -> npt.NDArray:
+    """Do the clock arithmatic for the compass headings to ensure it is in the 0-360 degree range.
 
-    Input:
-        Heading in degrees
+    Args:
+        heading: Headings in degrees (updated in place).
 
     Returns:
-        Headings in 0 - 360 range
+        The headings, in the 0 - 360 range.
     """
     over_i_v = [i for i in range(len(heading)) if heading[i] >= 360.0]
     heading[over_i_v] -= 360.0
@@ -92,9 +88,6 @@ def on_time_base(
 
     Returns:
         values, or None if there's no time base or the lengths differ.
-
-    Raises:
-        None.
     """
     if values is None:
         return None
@@ -114,7 +107,17 @@ def plot_diveplot(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots most of the glider engineering data"""
+    """Plots most of the glider engineering data.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     # pylint: disable=unused-argument
 
     # TODO: Make Hovertips show AD counts as well as eng units
@@ -154,8 +157,9 @@ def plot_diveplot(
             with contextlib.suppress(ValueError):
                 apogee_time = min(eng_pitch_time[eng_pitch_pos > 0])
         else:
-            log_error("Pitch position not available")
-            eng_pitch_pos = eng_pitch_time = None
+            # Plotted below on every path
+            log_error("Pitch position not available - skipping dive plot")
+            return ([], [])
 
         # TODO - Something is wrong here - either use eng_roll_pos or gc_roll_pos variable
         if gc_roll_pos is not None:
@@ -175,17 +179,18 @@ def plot_diveplot(
             eng_vbd_pos = dive_nc_file.variables["eng_vbdCC"][:] / 10.0
             eng_vbd_time = eng_time
         else:
-            log_error("VBD position not available")
-            eng_vbd_pos = eng_vbd_time = None
+            # Plotted below on every path
+            log_error("VBD position not available - skipping dive plot")
+            return ([], [])
 
         # Internal sensors in GC line
         @dataclass
         class gc_int_sensor_t:
-            """Class for returning CTD vars for plotting routines"""
+            """Class for returning CTD vars for plotting routines."""
 
             data: npt.NDArray[np.float64] = field(default_factory=lambda: np.empty([]))
-            valid_i: npt.NDArray[np.float64] = field(
-                default_factory=lambda: np.empty([])
+            valid_i: npt.NDArray[np.bool_] = field(
+                default_factory=lambda: np.empty([], dtype=bool)
             )
             data_scl: float = 1.0
             color: str = ""
@@ -280,14 +285,12 @@ def plot_diveplot(
         eng_roll_ang = dive_nc_file.variables["eng_rollAng"][:]
 
         # CTD time base
-        ctd_time = None
-        try:
+        if "ctd_time" in dive_nc_file.variables:
             ctd_time = (dive_nc_file.variables["ctd_time"][:] - start_time) / 60.0
-        except KeyError:
+        else:
             # It is now possible that some of the GSM columns are calculated w/o the
             # CTD derived columns - if so, then the timebase is the truck
-            with contextlib.suppress(KeyError):
-                ctd_time = (dive_nc_file.variables["time"][:] - start_time) / 60.0
+            ctd_time = eng_time
 
         vert_speed_gsm = horz_speed_gsm = glide_angle_gsm = None
         try:
@@ -316,6 +319,7 @@ def plot_diveplot(
         )
         if (
             density is not None
+            and ctd_time is not None
             and "log_MASS" in dive_nc_file.variables
             and "log_RHO" in dive_nc_file.variables
         ):
@@ -1102,7 +1106,7 @@ def plot_diveplot(
         "Glide Angle GSM (deg)",
     ]
 
-    buttons = [
+    buttons: list[dict] = [
         dict(
             args2=[{"visible": True}],
             args=[{"visible": "legendonly"}],

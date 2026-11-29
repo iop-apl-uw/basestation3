@@ -34,6 +34,7 @@ import zipfile
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import BaseOpts
 import MakeKML
@@ -77,7 +78,7 @@ def test_complete_track_points_none_when_no_complete_row() -> None:
     assert MakeKML.complete_track_points(dive_track, TRACK_VARS) is None
 
 
-def test_print_targets_skips_bad_target_line(tmp_path, caplog) -> None:
+def test_print_targets_skips_bad_target_line(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A target with blank coordinates is warned about and skipped, the rest are written.
 
     sg676 ARIA2026_backup (2026-02-02, release 3.0.6) had `ESCAPE lat= lon= ...`, which raised
@@ -102,7 +103,7 @@ def test_print_targets_skips_bad_target_line(tmp_path, caplog) -> None:
     assert "Traceback" not in caplog.text
 
 
-def test_main_without_parquet_reads_the_netcdf_files(tmp_path, caplog) -> None:
+def test_main_without_parquet_reads_the_netcdf_files(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """With kml_use_parquet off, the dive netCDF files (Paths) are read - printDive only took a str
     and sent each Path down the parquet branch (AttributeError)."""
     mission_dir = tmp_path / "mission_dir"

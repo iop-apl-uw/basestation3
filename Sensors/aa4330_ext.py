@@ -21,11 +21,12 @@
 ## ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
-"""
-Optode aa4XXX basestation sensor extension
-"""
+"""Optode aa4XXX basestation sensor extension."""
+
+import typing
 
 import numpy as np
+import numpy.typing as npt
 
 import BaseNetCDF
 import Utils
@@ -42,27 +43,33 @@ from QC import (
 )
 from TraceArray import trace_array
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
+
 # instrument types
 instruments = ["aa4330", "aa4831", "aa4831F"]
 canonical_data_to_results_d = {}
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
     # initialize with the *single* set of calibration constants
     # BUG: in this version of the extension, in the case of two or more optodes aboard,
     # exactly one optode's data will be processed and the choice is random
-    meta_data_adds = {
+    meta_data_adds: dict[str, list] = {
         # unused at the moment
         "sg_cal_optode_TempCoef0": [False, "d", {}, BaseNetCDF.nc_scalar],
         "sg_cal_optode_TempCoef1": [False, "d", {}, BaseNetCDF.nc_scalar],
@@ -401,16 +408,23 @@ def init_sensor(module_name, init_dict=None):
 
 # No change to canonical remap of old eng columns...only applies to old trunk files
 # pylint: disable=unused-argument
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
-    """
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
 
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
+    """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
         return -1
@@ -438,7 +452,7 @@ def asc2eng(base_opts, module_name, datafile=None):
         aa4330_TCPhase = datafile.remove_col_regex("aa[0-9][0-9][0-9].TCPhase")
 
     if aa4330_O2 is not None:
-        if any(c is None for c in (aa4330_AirSat, aa4330_Temp, aa4330_CalPhase, aa4330_TCPhase)):
+        if aa4330_AirSat is None or aa4330_Temp is None or aa4330_CalPhase is None or aa4330_TCPhase is None:
             log_error("aa4330 O2 column without AirSat, Temp, CalPhase and TCPhase - not converting")
             return -1
         aa4330_O2 = aa4330_O2 / 1000.0
@@ -465,7 +479,7 @@ def asc2eng(base_opts, module_name, datafile=None):
     aa4831_TCPhase = datafile.remove_col("aa4831.TCPhase")
 
     if aa4831_O2 is not None:
-        if any(c is None for c in (aa4831_AirSat, aa4831_Temp, aa4831_CalPhase, aa4831_TCPhase)):
+        if aa4831_AirSat is None or aa4831_Temp is None or aa4831_CalPhase is None or aa4831_TCPhase is None:
             log_error("aa4831 O2 column without AirSat, Temp, CalPhase and TCPhase - not converting")
             return -1
         aa4831_O2 = aa4831_O2 / 1000.0
@@ -490,22 +504,26 @@ def asc2eng(base_opts, module_name, datafile=None):
 
 # pylint: disable=too-many-locals
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
     """
-
     if (
         l_dict is None
         or eng_f is None
@@ -562,8 +580,8 @@ def sensor_data_processing(
         if "ancillary_variables" in instrument_metadata_d:
             del instrument_metadata_d["ancillary_variables"]  # eliminate
 
-        (eng_optode_present, optode_o2_v) = eng_f.find_col([eng_o2_var])
-        if eng_optode_present:
+        (_, optode_o2_v) = eng_f.find_col([eng_o2_var])
+        if optode_o2_v is not None:
             if not required_vars_present:
                 log_error(
                     "Missing variables for %s eng correction - bailing out"
@@ -1018,28 +1036,34 @@ def sensor_data_processing(
 # in addition to clarifications from Dana Swift, Argo
 #
 def optode_oxygen_foil(
-    calphase_v,
-    temp_v,
-    oxygen_sat_sea_water_um_kg_v,
-    conc_coef,
-    C0_coef,
-    C1_coef,
-    C2_coef,
-    C3_coef,
-    C4_coef,
-    C5_coef,
-):
-    """Calculates the oxygen concentration from the tcphase of the optode
-    Input:
-        calphase_v - calphase values
-        temp_v - temperature readings
-        oxygen_sat_sea_water_um_kg_v -- oxygen solubility
-        conf_coef, CX_coef - lists of coefficients
+    calphase_v: npt.NDArray,
+    temp_v: npt.NDArray,
+    oxygen_sat_sea_water_um_kg_v: npt.NDArray,
+    conc_coef: list[float],
+    C0_coef: list[float],
+    C1_coef: list[float],
+    C2_coef: list[float],
+    C3_coef: list[float],
+    C4_coef: list[float],
+    C5_coef: list[float],
+) -> npt.NDArray:
+    """Calculates the oxygen concentration from the tcphase of the optode.
+
+    Args:
+        calphase_v: calphase values.
+        temp_v: Temperature readings.
+        oxygen_sat_sea_water_um_kg_v: Oxygen solubility.
+        conc_coef: Linear correction logged on the instrument (polynomial coefficients).
+        C0_coef: Polynomial coefficients (in temperature) of the C0 term.
+        C1_coef: Polynomial coefficients of the C1 term.
+        C2_coef: Polynomial coefficients of the C2 term.
+        C3_coef: Polynomial coefficients of the C3 term.
+        C4_coef: Polynomial coefficients of the C4 term.
+        C5_coef: Polynomial coefficients of the C5 term.
 
     Returns:
-        vector of oxygen concentration (uM/l)
+        Vector of oxygen concentration (uM/l).
     """
-
     C0 = np.polyval(C0_coef, temp_v)
     C1 = np.polyval(C1_coef, temp_v)
     C2 = np.polyval(C2_coef, temp_v)
@@ -1068,29 +1092,36 @@ def optode_oxygen_foil(
 
 
 def optode_oxygen_SVU(
-    calphase_v,
-    temp_cor_v,
-    oxygen_sat_salinity_adjustment_v,
-    conc_coef,
-    SVUCoef0,
-    SVUCoef1,
-    SVUCoef2,
-    SVUCoef3,
-    SVUCoef4,
-    SVUCoef5,
-    SVUCoef6,
-):
-    """Calculates the oxygen concentration from the tcphase of the optode
-    Input:
-        calphase_v - calphase values
-        temp_cor_v - temperature readings
-        oxygen_sat_salinity_adjustment_v -- oxygen salinity adjustment
-        conc_coef, SVUCoefX - various coefficients
+    calphase_v: npt.NDArray,
+    temp_cor_v: npt.NDArray,
+    oxygen_sat_salinity_adjustment_v: npt.NDArray,
+    conc_coef: list[float],
+    SVUCoef0: float,
+    SVUCoef1: float,
+    SVUCoef2: float,
+    SVUCoef3: float,
+    SVUCoef4: float,
+    SVUCoef5: float,
+    SVUCoef6: float,
+) -> npt.NDArray:
+    """Calculates the oxygen concentration from the tcphase of the optode (Stern-Volmer).
+
+    Args:
+        calphase_v: calphase values.
+        temp_cor_v: Temperature readings.
+        oxygen_sat_salinity_adjustment_v: Oxygen salinity adjustment.
+        conc_coef: Linear correction logged on the instrument (polynomial coefficients).
+        SVUCoef0: Stern-Volmer coefficient 0.
+        SVUCoef1: Stern-Volmer coefficient 1.
+        SVUCoef2: Stern-Volmer coefficient 2.
+        SVUCoef3: Stern-Volmer coefficient 3.
+        SVUCoef4: Stern-Volmer coefficient 4.
+        SVUCoef5: Stern-Volmer coefficient 5.
+        SVUCoef6: Stern-Volmer coefficient 6.
 
     Returns:
-        vector of oxygen concentration (uM/l)
+        Vector of oxygen concentration (uM/l).
     """
-
     # Use phase shift as proxy for luminescence decay time ratio
     # Then apply any linear scaling (post-calibration scaling: typically none)
     # Then pressure and salinity effects
@@ -1107,18 +1138,24 @@ def optode_oxygen_SVU(
     return optode_calphase_oxygen_v  # [uM/L]
 
 
-def optode_correct_oxygen(time_v, oxygen_v, pressure_v, density_v, drift_gain):
-    """Corrects the oxygen reading for pressure and density effects
+def optode_correct_oxygen(
+    time_v: npt.NDArray,
+    oxygen_v: npt.NDArray,
+    pressure_v: npt.NDArray,
+    density_v: npt.NDArray,
+    drift_gain: float,
+) -> npt.NDArray:
+    """Corrects the oxygen reading for pressure and density effects.
 
-    Input:
-        oxygen_v - oxygen concentration (uM/L)
-        time_v - time of measurements
-        pressure_v - observed pressure (dbar)
-        density_v - potential density (kg/L) or None
-        drift_gain - Johnson et al. gain factor
+    Args:
+        time_v: Time of measurements (unused - the diffusion correction is off).
+        oxygen_v: Oxygen concentration (uM/L).
+        pressure_v: Observed pressure (dbar).
+        density_v: Potential density (kg/L).
+        drift_gain: Johnson et al. gain factor.
 
     Returns:
-        vector of corrected oxygen concentrations (uM/kg)
+        Vector of corrected oxygen concentrations (uM/kg).
     """
     p_v = pressure_v / 1000
     # Argo per Dana Swift, 2012 -- perform pressure compensation ala Uchida et al.2008
@@ -1144,15 +1181,24 @@ def optode_correct_oxygen(time_v, oxygen_v, pressure_v, density_v, drift_gain):
 
 
 def remap_engfile_columns_netcdf(
-    base_opts, module, calib_consts=None, column_names=None
-):
-    """
-    Called from MakeDiveProfiles.py to remap column headers from older .eng files to
-    current naming standards for netCDF output
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_consts: dict | None = None,
+    column_names: list[str] | None = None,
+) -> int:
+    """Remaps column headers from older .eng files to the current names for netCDF output.
+
+    Called from MakeDiveProfiles.py.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        calib_consts: The calibration constants.
+        column_names: The eng file's column names (renamed in place).
 
     Returns:
-    0 - match found and processed
-    1 - no match found
+        0 - match found and processed
+        1 - no match found
     """
     if column_names is None:
         log_error(

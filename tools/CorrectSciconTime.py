@@ -28,12 +28,11 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Basestation Extension for correcting drifting scicon clock"""
-
-from __future__ import annotations
+"""Basestation extension for correcting a drifting scicon clock."""
 
 import calendar
 import contextlib
+import pathlib
 import pdb
 import sys
 import time
@@ -41,6 +40,7 @@ import traceback
 
 import numpy as np
 
+import BaseOpts
 import DataFiles
 import LogFile
 from BaseLog import log_error, log_info
@@ -49,7 +49,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -57,6 +57,16 @@ def DEBUG_PDB_F() -> None:
 
 
 def find_gc_state(gc_state_data: dict, start_time: float, state: int) -> float | None:
+    """Finds the time the glider entered a GC state.
+
+    Args:
+        gc_state_data: The log file's GC state table ("state" and "secs").
+        start_time: The dive's start time (unused).
+        state: The GC state.
+
+    Returns:
+        The time of the first entry to that state, or None if it isn't in the table.
+    """
     if state in gc_state_data["state"]:
         if isinstance(gc_state_data["state"], list):
             ii = gc_state_data["state"].index(state)
@@ -67,51 +77,64 @@ def find_gc_state(gc_state_data: dict, start_time: float, state: int) -> float |
 
 
 def main(
-    instrument_id=None,
-    base_opts=None,
-    sg_calib_file_name=None,
-    dive_nc_file_names=None,
-    nc_files_created=None,
-    processed_other_files=None,
-    known_mailer_tags=None,
-    known_ftp_tags=None,
-    processed_file_names=None,
+    instrument_id: int | None = None,
+    base_opts: BaseOpts.BaseOptions | None = None,
+    sg_calib_file_name: pathlib.Path | None = None,
+    dive_nc_file_names: list[pathlib.Path] | None = None,
+    nc_files_created: list[pathlib.Path] | None = None,
+    processed_other_files: list[pathlib.Path] | None = None,
+    known_mailer_tags: list[str] | None = None,
+    known_ftp_tags: list[str] | None = None,
+    processed_file_names: list[pathlib.Path] | None = None,
     nc_dive_file_name: str | None = None,
     stats: None | int = None,
     globals_d: None | dict = None,
-    log_f: None | LogFile.Logfile = None,
-    eng_f: None | DataFiles.Datafile = None,
+    log_f: None | LogFile.LogFile = None,
+    eng_f: None | DataFiles.DataFile = None,
     results_d: None | dict = None,
-):
-    """Basestation extension to correct slow scicon clock
+) -> int:
+    """Basestation extension to correct a slow scicon clock.
 
-    This addresses the slow scicon clock on ssg265 M03JAN2026.
+    This addresses the slow scicon clock on ssg265 M03JAN2026. Any exception raised is a critical error,
+    not expected.
+
+    Args:
+        instrument_id: The glider's id (unused).
+        base_opts: Options object.
+        sg_calib_file_name: The sg_calib_constants file (unused).
+        dive_nc_file_names: The dive netCDF files (unused).
+        nc_files_created: The dive netCDF files made in this run (unused).
+        processed_other_files: Other files processed in this run (unused).
+        known_mailer_tags: Mailer tags (unused).
+        known_ftp_tags: FTP tags (unused).
+        processed_file_names: Files processed in this run (unused).
+        nc_dive_file_name: The dive netCDF file being made.
+        stats: Unused.
+        globals_d: The dive's netCDF globals (unused).
+        log_f: The dive's log file (its GC state table).
+        eng_f: The dive's eng file (its start time).
+        results_d: The dive's results - the scicon time variables are corrected in place.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
-    global DEBUG_PDB
-    DEBUG_PDB = base_opts.debug_pdb
-
-    # Check that all keyword args are set
-    if any(
-        vv is None
-        for vv in (
-            base_opts,
-            stats,
-            globals_d,
-            log_f,
-            eng_f,
-            results_d,
-            nc_dive_file_name,
-        )
+    # Check that all keyword args are set (an eng file always has its start time - process_data_file checks)
+    if (
+        base_opts is None
+        or stats is None
+        or globals_d is None
+        or log_f is None
+        or eng_f is None
+        or eng_f.start_ts is None
+        or results_d is None
+        or nc_dive_file_name is None
     ):
         return 0
+
+    global DEBUG_PDB
+    DEBUG_PDB = base_opts.debug_pdb
 
     ret_val = 0
 
@@ -176,9 +199,11 @@ def main(
                         ]
 
                     # Dive correction
-                    if all(
-                        vv is not None
-                        for vv in (start_dive_t, end_apogee_t, dive_start_t, dive_end_t)
+                    if (
+                        start_dive_t is not None
+                        and end_apogee_t is not None
+                        and dive_start_t is not None
+                        and dive_end_t is not None
                     ):
                         # Assumes both traces start at zero
                         dive_corr = (end_apogee_t - start_dive_t) / (
@@ -194,14 +219,11 @@ def main(
                         )
 
                     # Climb correction
-                    if all(
-                        vv is not None
-                        for vv in (
-                            start_surface_t,
-                            start_climb_t,
-                            climb_end_t,
-                            climb_start_t,
-                        )
+                    if (
+                        start_surface_t is not None
+                        and start_climb_t is not None
+                        and climb_end_t is not None
+                        and climb_start_t is not None
                     ):
                         climb_corr = (start_surface_t - start_climb_t) / (
                             climb_end_t - start_climb_t

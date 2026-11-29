@@ -23,11 +23,11 @@
 ##
 
 
-"""
-MicroRiderG basestation sensor extension
-"""
+"""MicroRiderG basestation sensor extension."""
 
+import pathlib
 import shutil
+import typing
 
 import numpy as np
 from q2netcdf.q2netcdf import loadQfile
@@ -36,14 +36,21 @@ import BaseNetCDF
 import LogFile
 from BaseLog import log_debug, log_error, log_info
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import FileMgr
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_loggers
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
     """
     if init_dict is None:
         log_error("No datafile supplied for init_dict - version mismatch?")
@@ -540,26 +547,27 @@ def init_logger(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def process_data_files(
-    base_opts,
-    module_name,
-    calib_consts,
-    fc,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes other files
-    Input:
-        base_opts - options object
-        calib_conts - calibration consts dict
-        fc - file code object for file being processed
-        processed_logger_eng_files - list of eng files to add to
-        processed_logger_other_files - list of other processed files to add to
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    calib_consts: dict,
+    fc: FileMgr.FileCode,
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes the logger's uploaded data files.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        calib_consts: The calibration constants.
+        fc: The file code of the logger file.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
         0 - success
         1 - failure
     """
-
     log_info(f"Processing {fc.full_filename()} to {fc.mk_base_engfile_name()}")
     if fc.is_down_data() or fc.is_up_data():
         # Copy to the correct extension
@@ -575,9 +583,21 @@ def process_data_files(
         return 1
 
 
-def eng_file_reader(eng_files, nc_info_d, calib_consts):
-    """Reads the eng files"""
+def eng_file_reader(
+    eng_files: list[dict],
+    nc_info_d: dict,
+    calib_consts: dict,
+) -> tuple[list, dict]:
+    """Reads the eng files.
 
+    Args:
+        eng_files: The eng files of one class (dicts with file_name, cast, ...).
+        nc_info_d: The netCDF dimension info.
+        calib_consts: The calibration constants.
+
+    Returns:
+        (list of (variable, data) tuples, {}).
+    """
     ret_list = []
 
     # Make sure these are in order (a, c, b, d)

@@ -28,7 +28,7 @@
 # ruff: noqa
 
 import sys
-from passlib.hash import sha256_crypt
+from passlib.hash import sha256_crypt  # ty: ignore[import-not-found]
 
 password = sha256_crypt.hash(sys.argv[1])
 

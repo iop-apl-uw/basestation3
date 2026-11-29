@@ -22,9 +22,7 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-TMICL basestation sensor extension
-"""
+"""TMICL basestation sensor extension."""
 
 # Add time column to processed .eng file
 # Add other eng files to netCDF - and deal with the overlap in time vectors, or duplicate them
@@ -35,21 +33,35 @@ import math
 import os
 import pathlib
 import re
+import typing
 
 import numpy as np
+import numpy.typing as npt
 
 import BaseNetCDF
 import FileMgr
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+
 # Globals
 tmicl_prefix = "tm"
 
 
-def calc_center_freqs(rate, nfft, logmap):
-    """Returns a list of center frequencies, based on the
-    rate, nfft and logmap
+def calc_center_freqs(
+    rate: str | float | None, nfft: str | float | None, logmap: str | None
+) -> npt.NDArray[np.float64] | None:
+    """Computes the center frequencies of the logmap's buckets.
+
+    Args:
+        rate: The sample rate.
+        nfft: The FFT length.
+        logmap: The buckets, as comma-separated "first-last" FFT bin ranges.
+
+    Returns:
+        The center frequency of each bucket, or None if anything is missing.
     """
     if rate is None or nfft is None or logmap is None:
         return None
@@ -73,15 +85,17 @@ def calc_center_freqs(rate, nfft, logmap):
     return center_freqs
 
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_logger
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
 
     Returns:
         -1 - error in processing
         0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_loggers - version mismatch?")
         return -1
@@ -577,19 +591,28 @@ def init_logger(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def process_tar_members(
-    base_opts,
-    module_name,
-    fc,
-    tmicl_file_list,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes files uploaded in the tarball, converting them to .eng files
-    Practically, this is a rename, unless the files is in binary, in which case it is a conversion
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    fc: FileMgr.FileCode,
+    tmicl_file_list: list[pathlib.Path],
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes files uploaded in the tarball, converting them to .eng files.
+
+    Practically, this is a rename, unless the files is in binary, in which case it is a conversion.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        fc: The file code of the tar file.
+        tmicl_file_list: The tar file's members.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
-    0 for success
-    1 for error
+        0 for success
+        1 for error
     """
     column_pattern = r"(?P<name>.*?)\((?P<scale>[-\d\.]*?),(?P<offset>[-\d\.]*?)\)"
     scaleoff_pattern = r"\((?P<scale>[-\d\.]*?),(?P<offset>[-\d\.]*?)\)"
@@ -610,10 +633,10 @@ def process_tar_members(
             log_debug("Processing data for %s" % base_name)
 
         try:
-            head, tail = os.path.splitext(tmicl_file)
+            head, tail = os.path.splitext(tmicl_file)  # noqa: PTH122 - a glider file name (see FileMgr)
             if tail.lower() == ".eng":
                 _, tail = os.path.split(tmicl_file)
-                head, tail = os.path.splitext(tail)
+                head, tail = os.path.splitext(tail)  # noqa: PTH122 - a glider file name (see FileMgr)
                 splits = head.split("_")
                 # Name format = base_name, class (base, logavg, dvdt, motors), instance (channel)
                 if len(splits) < 3:
@@ -677,7 +700,6 @@ def process_tar_members(
                 ):
                     log_info("Scaling output")
                     values = re.search(scaleoff_pattern, ef["scaleoff"])
-                    scale_off = None
                     if values and len(values.groupdict()) == 2:
                         v = values.groupdict()
                         scale_off = (float(v["scale"]), float(v["offset"]))
@@ -691,7 +713,7 @@ def process_tar_members(
 
                 # print(ed)
                 try:
-                    fo = open(output_file, "w")
+                    fo = pathlib.Path(output_file).open("w")
                 except OSError:
                     log_error(
                         "Could not open %s for output - skipping %s"
@@ -793,15 +815,21 @@ def process_tar_members(
     return ret_val
 
 
-def extract_file_metadata(inp_file_name, channel):
-    """
-    Extracts the meta data from a dat file
+def extract_file_metadata(
+    inp_file_name: str | pathlib.Path, channel: str
+) -> tuple[dict, list[tuple]] | tuple[None, None]:
+    """Extracts the meta data from a dat file.
+
+    Args:
+        inp_file_name: The file.
+        channel: The tmicl channel tag.
+
     Returns:
-    (None, None) - failure
-    Dictionary of meta data
-    """
+        The meta data and a list of (variable, data) tuples for the netCDF file;
+        (None, None) on failure.
+    """  # noqa: DOC501,DOC503 - MultiBreak breaks out of the nested loop; caught below
     try:
-        inp_file = open(inp_file_name, "rb")
+        inp_file = pathlib.Path(inp_file_name).open("rb")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return None, None
@@ -879,7 +907,7 @@ def extract_file_metadata(inp_file_name, channel):
             else:
                 # Comments from processed files
                 class MultiBreak(Exception):
-                    """Break out from nested loops"""
+                    """Break out from nested loops."""
 
                 try:
                     for ii in range(4):
@@ -948,8 +976,13 @@ def extract_file_metadata(inp_file_name, channel):
     return (eng_file_meta, ret_list)
 
 
-def write_file_header(ef, fo):
-    """Writes out header block to eng file"""
+def write_file_header(ef: dict, fo: typing.TextIO) -> None:
+    """Writes out header block to eng file.
+
+    Args:
+        ef: The file's meta data (extract_file_metadata).
+        fo: The eng file, open for writing.
+    """
     for i in list(ef.keys()):
         if i in ("start", "stop"):
             continue
@@ -961,16 +994,19 @@ def write_file_header(ef, fo):
     return None
 
 
-def extract_file_data(inp_file_name):
-    """
-    Reads the data/eng file and returns columns of data
+def extract_file_data(
+    inp_file_name: str | pathlib.Path,
+) -> npt.NDArray | list[npt.NDArray] | arr.array | None:
+    """Reads the data/eng file and returns columns of data.
+
+    Args:
+        inp_file_name: The file.
 
     Returns:
-    None - error
-    List of data vectors - success
+        The data vectors (columns), or None on error.
     """
     try:
-        inp_file = open(inp_file_name, "rb")
+        inp_file = pathlib.Path(inp_file_name).open("rb")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return None
@@ -980,7 +1016,7 @@ def extract_file_data(inp_file_name):
 
     # Figure out what type of engfile
     _, tail = os.path.split(inp_file_name)
-    head, _ = os.path.splitext(tail)
+    head, _ = os.path.splitext(tail)  # noqa: PTH122 - a glider file name (see FileMgr)
 
     s = head.split("_")
     if len(s) < 3:
@@ -1090,13 +1126,17 @@ def extract_file_data(inp_file_name):
         return data
 
 
-def eng_file_reader(eng_files, nc_info_d, calib_consts):
-    """Reads the eng files for tmicl instruments
+def eng_file_reader(
+    eng_files: list[dict],
+    nc_info_d: dict,
+    calib_consts: dict,
+) -> tuple[list, dict]:
+    """Reads the eng files for tmicl instruments.
 
-    Input:
-        eng_files - list of eng_file that contain one class of file
-        nc_info_d - netcdf dictionary
-        calib_consts - calib conts dictionary
+    Args:
+        eng_files: The eng files of one class (dicts with file_name, cast, ...).
+        nc_info_d: The netCDF dimension info.
+        calib_consts: The calibration constants.
 
     Returns:
         ret_list - list of (variable,data) tuples
@@ -1110,7 +1150,7 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
         # Figure out what type of engfile
         filename = fn["file_name"]
         _, tail = os.path.split(filename)
-        head, _ = os.path.splitext(tail)
+        head, _ = os.path.splitext(tail)  # noqa: PTH122 - a glider file name (see FileMgr)
         tmp = head.split("_")
         eng_file_class = tmp[1]
         eng_file_channel = tmp[2]  # channel
@@ -1192,7 +1232,7 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
 
         elif eng_file_class in ("logavg", "dvdt", "specavg"):
             try:
-                fi = open(filename, "r")
+                fi = pathlib.Path(filename).open("r")
             except Exception:
                 log_error("Unable to open %s" % filename)
                 continue
@@ -1201,7 +1241,7 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
             rate = None
             effectiverate = None
             logmap = None
-            columns = None
+            columns: list[str] = []
             for l_line in fi:
                 if l_line.startswith("%columns:"):
                     columns = l_line.split()[1:]

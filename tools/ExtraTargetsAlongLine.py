@@ -27,15 +27,17 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Prints targets file entries for intermediate targets along the line between two positions, out and back."""
+
 import math
-import os
+import pathlib
 import pdb
 import sys
 import traceback
 
 from pyproj import Geod
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import BaseOpts
 from BaseLog import BaseLogger, log_error
@@ -44,38 +46,39 @@ from BaseLog import BaseLogger, log_error
 DEBUG_PDB = False
 
 
-def ddmm2dd(x):
-    """Converts a lat/long from ddmm.mmm to dd.dddd
+def ddmm2dd(x: float) -> float:
+    """Converts a lat/long from ddmm.mmm to dd.dddd.
 
-    Input: x - float in ddmm.mm format
+    Args:
+        x: The position in ddmm.mm format.
 
-    Returns: dd.ddd format of input
-
-    Raises:
+    Returns:
+        The position in decimal degrees.
     """
     return float(int(x / 100.0) + math.fmod(x, 100.0) / 60.0)
 
 
-def dd2ddmm(x):
-    """Converts a lat/long from dd.dddd to ddmm.mmm
+def dd2ddmm(x: float) -> float:
+    """Converts a lat/long from dd.dddd to ddmm.mmm.
 
-    Input: x - float in dd.ddd format
+    Args:
+        x: The position in decimal degrees.
 
-    Returns: ddmm.mm format of input
-
-    Raises:
+    Returns:
+        The position in ddmm.mm format.
     """
     dd = int(x)
     return dd * 100.0 + (x - dd) * 60.0
 
 
-def main():
+def main() -> None:
+    """Prints the start, intermediate and end targets, each pointing to the next (and back again)."""
     base_opts = BaseOpts.BaseOptions(
         "Generates intermediate targets between to target locations",
         additional_arguments={
             "lat0": BaseOpts.options_t(
                 None,
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("lat0",),
                 float,
                 {
@@ -84,7 +87,7 @@ def main():
             ),
             "lon0": BaseOpts.options_t(
                 None,
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("lon0",),
                 float,
                 {
@@ -93,7 +96,7 @@ def main():
             ),
             "lat1": BaseOpts.options_t(
                 None,
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("lat1",),
                 float,
                 {
@@ -102,7 +105,7 @@ def main():
             ),
             "lon1": BaseOpts.options_t(
                 None,
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("lon1",),
                 float,
                 {
@@ -111,7 +114,7 @@ def main():
             ),
             "num_points": BaseOpts.options_t(
                 None,
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("num_points",),
                 int,
                 {
@@ -120,7 +123,7 @@ def main():
             ),
             "radius": BaseOpts.options_t(
                 None,
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("radius",),
                 float,
                 {
@@ -129,7 +132,7 @@ def main():
             ),
             "start_target_name": BaseOpts.options_t(
                 "START",
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("--start_target_name",),
                 str,
                 {
@@ -138,7 +141,7 @@ def main():
             ),
             "end_target_name": BaseOpts.options_t(
                 "END",
-                ("ExtraTargetsAlongLine",),
+                {"ExtraTargetsAlongLine"},
                 ("--end_target_name",),
                 str,
                 {

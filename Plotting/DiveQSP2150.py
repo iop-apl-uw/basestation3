@@ -60,7 +60,7 @@ RAW_VAR = "eng_qsp_PARuV"
 PAR_VAR = "qsp_PAR"
 
 
-def _attr(var: typing.Any, name: str) -> str:
+def _attr(var: object, name: str) -> str:
     """Reads a netCDF variable attribute as text.
 
     Args:
@@ -126,7 +126,7 @@ def plot_qsp2150(
 
     fig = plotly.graph_objects.Figure()
 
-    def add_casts(values: np.ndarray, name: str, units: str, xaxis: str, colors: tuple[str, str], visible: typing.Any) -> None:
+    def add_casts(values: np.ndarray, name: str, units: str, xaxis: str, colors: tuple[str, str], visible: bool | str) -> None:
         for cast, sl, times, symbol, color in (
             ("Dive", slice(0, max_depth_sample_index), time_dive, "triangle-down", colors[0]),
             ("Climb", slice(max_depth_sample_index, None), time_climb, "triangle-up", colors[1]),

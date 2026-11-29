@@ -28,7 +28,9 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import io
+import pathlib
 import time
+from collections.abc import Iterator
 
 import numpy as np
 import pytest
@@ -69,11 +71,11 @@ import LogFile
         ("$HUMID", "40.1,65", None),
     ),
 )
-def test_split_multi_value_parm(parm_name, value, expected):
+def test_split_multi_value_parm(parm_name: str, value: str, expected: list[tuple[str, ...]] | None) -> None:
     assert LogFile.split_multi_value_parm(parm_name, value) == expected
 
 
-def test_split_multi_value_parm_unknown_parm():
+def test_split_multi_value_parm_unknown_parm() -> None:
     with pytest.raises(KeyError):
         LogFile.split_multi_value_parm("$D_TGT", "90")
 
@@ -84,7 +86,7 @@ _LOG_HEADER = "version: 67.01\nglider: 283\nmission: 4\ndive: 624\nstart: 10 9 1
 
 
 @pytest.fixture
-def _fresh_baselog():
+def _fresh_baselog() -> Iterator[None]:
     from BaseLog import BaseLogger
 
     BaseLogger.reset()
@@ -92,7 +94,12 @@ def _fresh_baselog():
     BaseLogger.reset()
 
 
-def _parse_warns(tmp_path, warns, monkeypatch, **kwargs):
+def _parse_warns(
+    tmp_path: pathlib.Path,
+    warns: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    alert_thresholds: dict[str, int] | None = None,
+) -> tuple[LogFile.LogFile | None, list[str], list[tuple[object, str | None]]]:
     """Parses a log with these $WARN values.
 
     Returns:
@@ -102,7 +109,7 @@ def _parse_warns(tmp_path, warns, monkeypatch, **kwargs):
 
     warnings = []
 
-    def grab(s, *args, alert=None, **kw):
+    def grab(s: object, *args: object, alert: str | None = None, **kw: object) -> None:
         if str(s).startswith("WARN:("):
             warnings.append((s, alert))
         BaseLog.log_warning(s, alert=alert)
@@ -110,12 +117,12 @@ def _parse_warns(tmp_path, warns, monkeypatch, **kwargs):
     monkeypatch.setattr(LogFile, "log_warning", grab)
     log = tmp_path / "p2830624.log"
     log.write_text(_LOG_HEADER + "".join(f"$WARN,{w}\n" for w in warns))
-    log_file = LogFile.parse_log_file(str(log), issue_warn=True, **kwargs)
+    log_file = LogFile.parse_log_file(str(log), issue_warn=True, alert_thresholds=alert_thresholds)
     return log_file, sorted(BaseLog.log_alerts()), warnings
 
 
 @pytest.mark.usefixtures("_fresh_baselog")
-def test_warn_counted_kinds_alert_above_threshold(tmp_path, monkeypatch):
+def test_warn_counted_kinds_alert_above_threshold(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     warns = (
         ["pressure timeout"]  # 1: logged, no alert
         + ["PPS timeout"] * 4  # 4 > 3: GLIDER_TIMEOUT
@@ -143,7 +150,7 @@ def test_warn_counted_kinds_alert_above_threshold(tmp_path, monkeypatch):
 
 
 @pytest.mark.usefixtures("_fresh_baselog")
-def test_warn_thresholds_from_caller(tmp_path, monkeypatch):
+def test_warn_thresholds_from_caller(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Threshold 0 alerts on any; a high one silences
     _, alerts, _ = _parse_warns(tmp_path, ["pressure timeout"], monkeypatch, alert_thresholds={"glider_timeout": 0})
     assert alerts == ["GLIDER_TIMEOUT"]
@@ -152,7 +159,7 @@ def test_warn_thresholds_from_caller(tmp_path, monkeypatch):
 
 
 @pytest.mark.usefixtures("_fresh_baselog")
-def test_warn_not_issued(tmp_path):
+def test_warn_not_issued(tmp_path: pathlib.Path) -> None:
     from BaseLog import log_alerts
 
     log = tmp_path / "p2830624.log"
@@ -161,7 +168,7 @@ def test_warn_not_issued(tmp_path):
     assert log_file is not None and log_file.warn == [] and log_alerts() == {}
 
 
-def test_warn_alert_thresholds_from_options(tmp_path):
+def test_warn_alert_thresholds_from_options(tmp_path: pathlib.Path) -> None:
     import BaseOpts
 
     base_opts = BaseOpts.BaseOptions(
@@ -184,7 +191,7 @@ _GC_HEAD = "$GCHEAD,st_secs,pitch_ctl,vbd_ctl,depth,ob_vertv,data_pts,end_secs,p
 
 
 @pytest.mark.usefixtures("_fresh_baselog")
-def test_gc_value_without_metadata_is_none(tmp_path, monkeypatch):
+def test_gc_value_without_metadata_is_none(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A $GC value that can't be converted is None - st_secs/end_secs too (they used to raise TypeError)."""
     import BaseNetCDF
 
@@ -195,13 +202,13 @@ def test_gc_value_without_metadata_is_none(tmp_path, monkeypatch):
     log = tmp_path / "p2830624.log"
     log.write_text(_LOG_HEADER + _GC_HEAD + "$GC,10,1.0,2.0,3.0,4.0,50,20,0.5,0.6,0.7,8,9\n")
     log_file = LogFile.parse_log_file(str(log))
-    assert log_file is not None
+    assert log_file is not None and log_file.gc_data
     assert log_file.gc_data["st_secs"] == [None]
     assert log_file.gc_data["data_pts"] == [None]
     assert log_file.gc_data["end_secs"][0] == 20 + time.mktime(log_file.start_ts)
 
 
-def test_dump_writes_the_mission(tmp_path):
+def test_dump_writes_the_mission(tmp_path: pathlib.Path) -> None:
     log = tmp_path / "p2830624.log"
     log.write_text(_LOG_HEADER)
     log_file = LogFile.parse_log_file(str(log))
@@ -211,7 +218,7 @@ def test_dump_writes_the_mission(tmp_path):
     assert "mission: 4\n" in out.getvalue() and "dive: 624\n" in out.getvalue()  # mission used to print the dive
 
 
-def test_garbage_first_line_is_logged_printable(tmp_path, monkeypatch):
+def test_garbage_first_line_is_logged_printable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A tar uploaded as a log file (sg238 dive 900, 2026-10-30): the error is a short, printable copy of the line."""
     errors = []
     monkeypatch.setattr(LogFile, "log_error", lambda s, *a, **kw: errors.append(str(s)))
@@ -222,7 +229,7 @@ def test_garbage_first_line_is_logged_printable(tmp_path, monkeypatch):
     assert errors[0].isprintable() and len(errors[0]) < 400
 
 
-def test_blank_line_mid_log_keeps_the_rest(tmp_path, monkeypatch):
+def test_blank_line_mid_log_keeps_the_rest(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A blank line and a stray ">" after $WS_CARDS (sg274 dive 1, 2026-11-03): parsing carries on to $GPS."""
     warnings = []
     monkeypatch.setattr(LogFile, "log_warning", lambda s, *a, **kw: warnings.append(str(s)))
@@ -250,7 +257,7 @@ _GC_MOTORS = (
 
 
 @pytest.mark.usefixtures("_fresh_baselog")
-def test_gc_motor_times(tmp_path):
+def test_gc_motor_times(tmp_path: pathlib.Path) -> None:
     """Each motor's start/end epoch times: st_secs + the motor's st, plus its secs; NaN when it didn't move."""
     log = tmp_path / "p2830624.log"
     log.write_text(_LOG_HEADER + _GC_HEAD_MOTORS + _GC_MOTORS.format(vbd_secs="99.50"))
@@ -264,7 +271,7 @@ def test_gc_motor_times(tmp_path):
 
 
 @pytest.mark.usefixtures("_fresh_baselog")
-def test_gc_garbled_motor_secs_is_nan(tmp_path):
+def test_gc_garbled_motor_secs_is_nan(tmp_path: pathlib.Path) -> None:
     """A motor secs value that doesn't parse (stored None) gives NaN times, not a TypeError."""
     log = tmp_path / "p2830624.log"
     log.write_text(_LOG_HEADER + _GC_HEAD_MOTORS + _GC_MOTORS.format(vbd_secs="9x.50"))

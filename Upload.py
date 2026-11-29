@@ -27,8 +27,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Upload.py
+"""Upload.py.
 
 Creates an glider upload and verification script and file chunks for a large file
 """
@@ -36,32 +35,41 @@ Creates an glider upload and verification script and file chunks for a large fil
 import getopt
 import gzip
 import hashlib
-import os
+import pathlib
 import subprocess
 import sys
 
 
-def create_upload(upload_file_name, chunk_size, glider_zip, pdos_xr_filename, pdos_md5_filename):
-    """Given a file to upload to a glider, zip the file, break it into pieces
-    and build pdoscmds.bat file(s) to put the file back togther.
+def create_upload(
+    upload_file_name: str,
+    chunk_size: int,
+    glider_zip: str,
+    pdos_xr_filename: str,
+    pdos_md5_filename: str | None,
+) -> None:
+    """Zips a file to upload to a glider, breaks it into pieces and builds the pdoscmds.bat file(s) to reassemble it.
 
     Assumes the file to split is in the current directory and the user can create files
-    in that same directory
+    in that same directory.
+
+    Args:
+        upload_file_name: The file to upload.
+        chunk_size: The size of each piece (bytes).
+        glider_zip: How to compress it ("gzip").
+        pdos_xr_filename: The pdoscmds file for the xr (transfer) commands.
+        pdos_md5_filename: The pdoscmds file for the md5 checks and reassembly; None to put
+            them in pdos_xr_filename too.
     """
     # Gzip original file
-    base_upload_file_name = os.path.basename(upload_file_name)
+    # The names are the glider's too (pdoscmds); the files are in the current directory
+    base_upload_file_name = pathlib.Path(upload_file_name).name
     base_upload_md5 = hashlib.md5()
-    with open(base_upload_file_name, "rb") as fi:
-        base_upload_md5.update(fi.read())
+    base_upload_md5.update(pathlib.Path(base_upload_file_name).read_bytes())
 
     gzip_upload_file_name = "CHUNK.GZ"
     if(glider_zip == "gzip"):
-        fi = open(base_upload_file_name, 'rb')
-        fo = gzip.open(gzip_upload_file_name, 'wb', 9)
-        data = fi.read()
-        fo.write(data)
-        fi.close()
-        fo.close()
+        with gzip.open(gzip_upload_file_name, 'wb', 9) as fo:
+            fo.write(pathlib.Path(base_upload_file_name).read_bytes())
     else:
         cmd = "%s /c %s %s" % (glider_zip, base_upload_file_name, gzip_upload_file_name)
         status, output = subprocess.getstatusoutput(cmd)
@@ -70,19 +78,18 @@ def create_upload(upload_file_name, chunk_size, glider_zip, pdos_xr_filename, pd
         
     # md5 hash the gzipped file original
     gzip_upload_md5 = hashlib.md5()
-    with open(gzip_upload_file_name, "rb") as fi:
-        gzip_upload_md5.update(fi.read())
+    gzip_upload_md5.update(pathlib.Path(gzip_upload_file_name).read_bytes())
     
     # Break it up into uniform sizes
-    gzip_upload_file_size = os.stat(gzip_upload_file_name).st_size
+    gzip_upload_file_size = pathlib.Path(gzip_upload_file_name).stat().st_size
 
-    pdoscmds_file_xr = open(pdos_xr_filename, "w")
+    pdoscmds_file_xr = pathlib.Path(pdos_xr_filename).open("w")
     if pdos_md5_filename is None:
         pdoscmds_file_md5 = pdoscmds_file_xr # commands to the same file
     else:
-        pdoscmds_file_md5 = open(pdos_md5_filename, "w")
+        pdoscmds_file_md5 = pathlib.Path(pdos_md5_filename).open("w")
     
-    fi = open(gzip_upload_file_name, "rb")
+    fi = pathlib.Path(gzip_upload_file_name).open("rb")
     counter = 0
     while(gzip_upload_file_size > 0):
         if(chunk_size < gzip_upload_file_size):
@@ -93,14 +100,11 @@ def create_upload(upload_file_name, chunk_size, glider_zip, pdos_xr_filename, pd
         gzip_upload_file_size = gzip_upload_file_size - chunk_file_size
         chunk_file_name = "CHUNK.U%02X" % counter
         # Copy off a piece of the original
-        fo = open(chunk_file_name, "wb")
-        fo.write(fi.read(chunk_file_size))
-        fo.close()
-        fo = open(chunk_file_name, "rb")
+        chunk = fi.read(chunk_file_size)
+        pathlib.Path(chunk_file_name).write_bytes(chunk)
         # Calculate the md5 hash
         chunk_md5 = hashlib.md5()
-        chunk_md5.update(fo.read())
-        fo.close()
+        chunk_md5.update(chunk)
         # Write out pdos contribution
         pdoscmds_file_xr.write("xr %s\n" % chunk_file_name)
         pdoscmds_file_xr.write("stroke\n")

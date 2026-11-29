@@ -28,17 +28,14 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots volume estimates"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots volume estimates."""
 
 import pathlib
 import sqlite3
 import typing
 
 import pandas as pd
-import plotly
+import plotly.graph_objects
 
 # pylint: disable=wrong-import-position
 if typing.TYPE_CHECKING:
@@ -61,8 +58,18 @@ def mission_volume(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots various estimates for volmax"""
+    """Plots various estimates for volmax.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
@@ -89,7 +96,7 @@ def mission_volume(
                 "SELECT dive,implied_volmax from dives",
                 conn,
             ).sort_values("dive")
-        except (pd.io.sql.DatabaseError, sqlite3.OperationalError):
+        except (pd.errors.DatabaseError, sqlite3.OperationalError):
             log_warning("Could not load implied volmax", "exc")
         else:
             if volmax_df["implied_volmax"].isna().all():
@@ -103,7 +110,7 @@ def mission_volume(
                 "SELECT dive,vert_vel_regress_volmax from dives",
                 conn,
             ).sort_values("dive")
-        except (pd.io.sql.DatabaseError, sqlite3.OperationalError):
+        except (pd.errors.DatabaseError, sqlite3.OperationalError):
             log_warning("Could not load implied volmax", "exc")
         else:
             if regressed_volmax_df["vert_vel_regress_volmax"].isna().all():
@@ -116,7 +123,7 @@ def mission_volume(
                 "SELECT dive,implied_volmax_GSM from dives",
                 conn,
             ).sort_values("dive")
-        except (pd.io.sql.DatabaseError, sqlite3.OperationalError):
+        except (pd.errors.DatabaseError, sqlite3.OperationalError):
             log_warning("Could not load implied volmax GSM", "exc")
         else:
             if volmax_GSM_df["implied_volmax_GSM"].isna().all():
@@ -129,7 +136,7 @@ def mission_volume(
                 "SELECT dive,implied_volmax_glider from dives",
                 conn,
             ).sort_values("dive")
-        except (sqlite3.OperationalError, pd.io.sql.DatabaseError):
+        except (sqlite3.OperationalError, pd.errors.DatabaseError):
             log_warning("Could not load implied volmax from the glider estimate", "exc")
         else:
             if glider_df["implied_volmax_glider"].isna().all():
@@ -142,7 +149,7 @@ def mission_volume(
                 "SELECT dive,implied_volmax_fm from dives",
                 conn,
             ).sort_values("dive")
-        except (sqlite3.OperationalError, pd.io.sql.DatabaseError):
+        except (sqlite3.OperationalError, pd.errors.DatabaseError):
             log_warning(
                 "Could not load implied volmax from the flight model estimate", "exc"
             )

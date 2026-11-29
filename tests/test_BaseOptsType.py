@@ -106,11 +106,11 @@ def test_option_conflicts() -> None:
     options = {"test_opt": make_opt()}
     assert option_conflicts(options, "test_opt", make_opt()) is None
     assert option_conflicts(options, "other_opt", make_opt(flag="--other")) is None
-    assert "already defined differently" in option_conflicts(
-        options, "test_opt", make_opt(default=2)
-    )
-    assert "--test_opt, already used by option test_opt" in option_conflicts(
-        options, "other_opt", make_opt()
+    differently = option_conflicts(options, "test_opt", make_opt(default=2))
+    assert differently is not None and "already defined differently" in differently
+    in_use = option_conflicts(options, "other_opt", make_opt())
+    assert (
+        in_use is not None and "--test_opt, already used by option test_opt" in in_use
     )
 
 
@@ -139,7 +139,7 @@ def test_plot_add_arguments_checks(monkeypatch: pytest.MonkeyPatch) -> None:
             plot
         )
     with pytest.raises(TypeError, match="not an options_t"):
-        Plotting.add_arguments(additional_arguments={"x": 1})(plot)
+        Plotting.add_arguments(additional_arguments={"x": 1})(plot)  # ty: ignore[invalid-argument-type] - the bad type is the test
     assert (
         Plotting.add_arguments(additional_arguments={"test_opt": make_opt()})(plot)
         is plot

@@ -28,6 +28,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import pathlib
+from collections.abc import Callable, Sequence
 
 import pytest
 import testutils
@@ -119,9 +120,9 @@ for (
     "main_func,test_data_dir,cmd_line,allowed_msgs,required_msgs", test_inputs
 )
 def test_BaseHooks(
-    tmp_path,
-    caplog, main_func, test_data_dir, cmd_line, allowed_msgs, required_msgs
-):
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture, main_func: Callable[[list[str]], int], test_data_dir: str, cmd_line: list[str], allowed_msgs: Sequence[str], required_msgs: Sequence[str]
+) -> None:
     data_dir = pathlib.Path(test_data_dir)
     mission_dir = tmp_path / "mission_dir"
     cmd_line = [arg.replace("{mission_dir}", str(mission_dir)) for arg in cmd_line]

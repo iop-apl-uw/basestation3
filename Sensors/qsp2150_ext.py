@@ -56,6 +56,7 @@ scale (QSP_SCALE) must match the glider's.
 """
 
 import math
+import typing
 from typing import Any
 
 import numpy as np
@@ -63,6 +64,10 @@ import numpy as np
 import BaseNetCDF
 import Utils2
 from BaseLog import log_debug, log_error, log_info, log_warning
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
 PREFIX = "qsp"
 INSTRUMENT = "qsp2150"
@@ -220,7 +225,7 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
     return 0
 
 
-def asc2eng(base_opts: Any, module_name: str, datafile: Any = None) -> int:
+def asc2eng(base_opts: BaseOpts.BaseOptions, module_name: str, datafile: DataFiles.DataFile | None = None) -> int:
     """Converts the QSP2150 column, dividing out the glider's scale.
 
     Args:
@@ -243,7 +248,7 @@ def asc2eng(base_opts: Any, module_name: str, datafile: Any = None) -> int:
 
 
 def eng_decimal_pts(
-    base_opts: Any,
+    base_opts: BaseOpts.BaseOptions,
     module_name: str,
     eng_col_names: list[str] | None = None,
     eng_decimal_pts: dict[str, int] | None = None,
@@ -269,10 +274,10 @@ def eng_decimal_pts(
 
 
 def sensor_data_processing(
-    base_opts: Any,
+    base_opts: BaseOpts.BaseOptions,
     module: str,
     l_dict: dict | None = None,
-    eng_f: Any = None,
+    eng_f: DataFiles.DataFile | None = None,
     calib_consts: dict | None = None,
 ) -> int:
     """Labels the QSP2150 column for the calibration mode and makes in-water PAR.

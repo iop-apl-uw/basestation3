@@ -31,6 +31,8 @@ import logging
 import os
 import pathlib
 import types
+import typing
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from unittest.mock import MagicMock
@@ -39,6 +41,7 @@ import pytest
 import testutils
 
 import Base
+import BaseOpts
 
 test_cases = (
     (
@@ -143,7 +146,7 @@ for test_data_dir, glider, additional_args, allowed_msgs in test_cases:
 
 
 @pytest.mark.parametrize("test_data_dir,cmd_line,allowed_msgs", test_inputs)
-def test_conversion(tmp_path, caplog, test_data_dir, cmd_line, allowed_msgs):
+def test_conversion(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, test_data_dir: str, cmd_line: list[str], allowed_msgs: Sequence[str]) -> None:
     data_dir = pathlib.Path(test_data_dir)
     mission_dir = tmp_path / "mission_dir"
     cmd_line = [arg.replace("{mission_dir}", str(mission_dir)) for arg in cmd_line]
@@ -164,7 +167,7 @@ reprocess_test_cases = (
     "additional_options,required_msgs,allowed_msgs",
     reprocess_test_cases,
 )
-def test_reprocess(tmp_path, caplog, additional_options, required_msgs, allowed_msgs):
+def test_reprocess(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, additional_options: str, required_msgs: list[str], allowed_msgs: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_base")
     mission_dir = tmp_path / "mission_dir"
 
@@ -187,14 +190,14 @@ def test_reprocess(tmp_path, caplog, additional_options, required_msgs, allowed_
     )
 
 
-def test_skip_files(tmp_path, caplog):
+def test_skip_files(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
     mission_dir = tmp_path / "mission_dir"
 
     def create_skip_file(mission_dir: pathlib.Path) -> None:
         skip_file_name = mission_dir / "files_to_skip.txt"
         files_to_skip = ["sg0002dz", "sg0002lz", "sc0002ag", "sc0002bg"]
-        with open(skip_file_name, "w") as skip_file:
+        with skip_file_name.open("w") as skip_file:
             for file_to_skip in files_to_skip:
                 skip_file.write(f"{file_to_skip}\n")
 
@@ -212,7 +215,7 @@ def test_skip_files(tmp_path, caplog):
     )
 
 
-def test_eng_precision(tmp_path, caplog):
+def test_eng_precision(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_base")
     mission_dir = tmp_path / "mission_dir"
 
@@ -225,7 +228,7 @@ def test_eng_precision(tmp_path, caplog):
         [""],
     )
     # Check that legato has 3 decimal places of precision
-    with open(mission_dir / "sc0002a" / "psc2720002a_legatoPoll_ct.eng") as fi:
+    with (mission_dir / "sc0002a" / "psc2720002a_legatoPoll_ct.eng").open() as fi:
         for line in fi.readlines():
             if line.startswith("%"):
                 continue
@@ -235,9 +238,7 @@ def test_eng_precision(tmp_path, caplog):
             break
 
     # Check that the backscatter channes have 5 decimal places of precision
-    with open(
-        mission_dir / "sc0002a" / "psc2720002a_tridentebb700bb470chla470_tridente.eng"
-    ) as fi:
+    with (mission_dir / "sc0002a" / "psc2720002a_tridentebb700bb470chla470_tridente.eng").open() as fi:
         for line in fi.readlines():
             if line.startswith("%"):
                 continue
@@ -386,7 +387,7 @@ def test_process_file_group_network_profile_appends_on_success(
     assert Base.processed_other_files == converted_paths
 
 
-def test_unreadable_history_log(tmp_path, caplog):
+def test_unreadable_history_log(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """history.log there but unreadable: logged, no merge (merge_lists_with_ts used to get None and raise)."""
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
     mission_dir = tmp_path / "mission_dir"
@@ -409,11 +410,11 @@ def test_unreadable_history_log(tmp_path, caplog):
     )
 
 
-def test_check_file_fragments(tmp_path):
+def test_check_file_fragments(tmp_path: pathlib.Path) -> None:
     """Full fragments then a shorter last one are fine; a short fragment before the last isn't."""
     import CommLog
 
-    def fragments(sizes):
+    def fragments(sizes: tuple[int, ...]) -> tuple[list[str], dict[str, CommLog.file_expected_actual_nt]]:
         names = []
         for n, size in enumerate(sizes):
             f = tmp_path / f"sg0042dz.x0{n}"
@@ -427,7 +428,7 @@ def test_check_file_fragments(tmp_path):
     assert not Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), short, sizes, 686)
 
 
-def test_expunge_secrets_unwritable(tmp_path):
+def test_expunge_secrets_unwritable(tmp_path: pathlib.Path) -> None:
     """A log with secrets that can't be rewritten: 1 and an error (its Path name used to raise TypeError)."""
     log = tmp_path / "p6860042.log"
     log.write_text("version: 67.01\ndata:\n$ID,686\n$PASSWD,secret\n")
@@ -435,15 +436,15 @@ def test_expunge_secrets_unwritable(tmp_path):
     assert Base.expunge_secrets(log) == 1
 
 
-def test_process_progress_unknown_section(tmp_path, caplog):
+def test_process_progress_unknown_section(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     opts = types.SimpleNamespace(instrument_id=686, job_id=None, mission_dir=tmp_path)
-    progress = Base.ProcessProgress(opts)
+    progress = Base.ProcessProgress(typing.cast("BaseOpts.BaseOptions", opts))
     with caplog.at_level(logging.WARNING):
         progress.process_progress("no_such_section", "start")
     assert "Unknown section name no_such_section" in caplog.text
 
 
-def test_expunge_secrets_blank_and_stray_lines(tmp_path):
+def test_expunge_secrets_blank_and_stray_lines(tmp_path: pathlib.Path) -> None:
     """A "\\r\\n" blank line and a stray ">" (sg274 dive 1, 2026-11-03) don't stop the secrets being removed."""
     log = tmp_path / "p2740001.log"
     log.write_bytes(b"version: 67.01\ndata:\n$ID,274\n$WS_CARDS,\r\n\r\n>\n$TEL_NUM,15555550100\n$GPS,1\n")
@@ -453,11 +454,13 @@ def test_expunge_secrets_blank_and_stray_lines(tmp_path):
     assert "$TEL_NUM,15555550100" in log.with_suffix(".pvt").read_text()
 
 
-def test_quit_session_without_dive_number(tmp_path, caplog, monkeypatch):
+def test_quit_session_without_dive_number(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The last call parsed a QUIT but has no dive number: flight model still runs (the check used to raise TypeError)."""
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
     mission_dir = tmp_path / "mission_dir"
-    fm_runs = []
+    fm_runs: list[tuple] = []
     monkeypatch.setattr(Base.FlightModel, "main", lambda *args, **kwargs: fm_runs.append(args))
 
     def quit_session(mission_dir: pathlib.Path) -> None:
@@ -480,7 +483,7 @@ def test_quit_session_without_dive_number(tmp_path, caplog, monkeypatch):
     assert "Skipping flight model due to QUIT command" not in caplog.text
 
 
-def test_comm_log_without_sessions(tmp_path, caplog):
+def test_comm_log_without_sessions(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A mission's first call can leave a comm.log with only a Disconnect line (sg678, 2026-06-02).
 
     Base.main used to raise IndexError from CommLog.last_surfacing and exit; now it runs through.

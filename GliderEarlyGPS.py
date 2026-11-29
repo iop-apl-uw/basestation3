@@ -28,16 +28,19 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Runs a monitor of the comm log traffic for the duration of the call - quits on disconnect or reconnect"""
+"""Runs a monitor of the comm log traffic for the duration of the call - quits on disconnect or reconnect."""
 
 import argparse
 import inspect
 import os
+import pathlib
 import shutil
 import signal
 import sys
 import time
 import traceback
+import typing
+from collections.abc import Callable
 from urllib.parse import urlencode
 
 import orjson
@@ -61,15 +64,24 @@ gliderearlygps_lockfile_name = ".gliderearlygps_lockfile"
 
 
 class GliderEarlyGPSClient:
-    """Client to handle connection to jabber server and comm callbacks"""
+    """Client to handle connection to jabber server and comm callbacks."""
 
     def __init__(
         self,
-        comm_log_file_name,
-        base_opts,
+        comm_log_file_name: pathlib.Path,
+        base_opts: BaseOpts.BaseOptions,
         known_files: list[str],
         first_time: bool = True,
-    ):
+    ) -> None:
+        """Sets up the client and its CommLog callbacks (the callback_* methods).
+
+        Args:
+            comm_log_file_name: The comm.log to follow.
+            base_opts: Options object.
+            known_files: Files the glider may send that are backed up when they arrive.
+            first_time: Scan back over the comm.log for the session in progress, without
+                notifications.
+        """
         self.__comm_log_file_name = comm_log_file_name
         self.__base_opts = base_opts
         self.__known_files = known_files
@@ -81,20 +93,19 @@ class GliderEarlyGPSClient:
         # Sessions whose calls-table insert failed because the mission db was
         # locked (e.g. Base.py still processing the previous, dropped call) -
         # retried each pass of the main loop instead of blocking callbacks
-        self._pending_sessions: list = []
+        self._pending_sessions: list[CommLog.ConnectSession] = []
 
         # Callback functions for the CommLog processor
-        self.callbacks = {}
+        self.callbacks: dict[str, Callable[..., None]] = {}
         for name, val in inspect.getmembers(self):
             if inspect.ismethod(val) and name.startswith("callback_"):
                 self.callbacks[name[len("callback_") :]] = val
 
-    def run(self):
-        """Main processing loop - runs until keyboard interrupt is caught
+    def run(self) -> bool:
+        """Main processing loop - runs until keyboard interrupt is caught.
 
-        Returns: False - failed to start
-                 True - connection terminated  by operator
-
+        Returns:
+            False - failed to start; True - connection terminated by operator.
         """
         shell_missing_count = 0
         comm_log_error_count = 0
@@ -206,11 +217,10 @@ class GliderEarlyGPSClient:
         return True
 
     # Functions
-    def process_comm_log_wrapper(self):
-        """
-        Called to process the comm log
+    def process_comm_log_wrapper(self) -> int:
+        """Called to process the comm log.
 
-        Returns
+        Returns:
             error code from comm.log processing
         """
         # log_info(f"start_pos in:{self._start_pos}")
@@ -245,10 +255,8 @@ class GliderEarlyGPSClient:
             return err_code
         # log_info(f"start_pos out:{self._start_pos}")
 
-    def closeout_session(self):
-        """
-        Closes out the comm.log and removes the .connected file
-        """
+    def closeout_session(self) -> None:
+        """Closes out the comm.log and removes the .connected file."""
         # If we have a path to the logout script - run that
         if self.__base_opts.path_to_logout and self.__base_opts.path_to_logout.exists():
             try:
@@ -288,12 +296,12 @@ class GliderEarlyGPSClient:
 
             comm_log_filename = self.__base_opts.mission_dir / "comm.log"
             try:
-                with open(comm_log_filename, "a") as fo:
+                with comm_log_filename.open("a") as fo:
                     fo.write(f"Disconnected at {ts} (shell_disappeared)\n\n\n")
             except Exception:
                 log_error(f"Could not update {comm_log_filename}", "exc")
 
-    def _log_session(self, session) -> None:
+    def _log_session(self, session: CommLog.ConnectSession) -> None:
         """Adds a session to the mission db calls table without blocking.
 
         If the db is locked, the session is queued and retried on the next
@@ -304,9 +312,6 @@ class GliderEarlyGPSClient:
 
         Args:
             session: The comm.log session to record.
-
-        Returns:
-            None.
         """
         if BaseDB.addSession(self.__base_opts, session, retry_on_lock=True) is BaseDB.SessionWrite.LOCKED:
             self._pending_sessions.append(session)
@@ -316,9 +321,6 @@ class GliderEarlyGPSClient:
 
         Args:
             final: Last chance before shutdown - report any that still fail.
-
-        Returns:
-            None.
         """
         if not self._pending_sessions:
             return
@@ -338,9 +340,11 @@ class GliderEarlyGPSClient:
                 f"Could not log {len(still_pending)} session(s) to the mission db (database locked)"
             )
 
-    def cleanup_shutdown(self):
-        """
-        Terminates the process
+    def cleanup_shutdown(self) -> typing.NoReturn:
+        """Terminates the process.
+
+        Returns:
+            Doesn't - the process exits here (os._exit, so no clean up handlers run).
         """
         # Last chance to record any sessions queued behind a locked db
         self._retry_pending_sessions(final=True)
@@ -356,15 +360,23 @@ class GliderEarlyGPSClient:
         os._exit(0)  # Don't run any clean up code
 
     # CommLog callbacks
-    def callback_connected(self, connect_ts):
-        """Callback for a comm.log Connected line"""
+    def callback_connected(self, connect_ts: time.struct_time) -> None:
+        """Callback for a comm.log Connected line.
+
+        Args:
+            connect_ts: When the glider connected.
+        """
         if not self._first_time:
             # msg = "Connected: %s" % time.strftime("%a %b %d %H:%M:%S %Z %Y", connect_ts)
             msg = "Connected: %s" % time.strftime("%Y-%m-%dT%H:%M:%SZ", connect_ts)
             log_info(msg)
 
-    def callback_reconnected(self, reconnect_ts):
-        """Callback for a comm.log ReConnected line"""
+    def callback_reconnected(self, reconnect_ts: time.struct_time) -> None:
+        """Callback for a comm.log ReConnected line.
+
+        Args:
+            reconnect_ts: When the glider reconnected.
+        """
         if not self._first_time:
             msg = "Reconnected: %s" % time.strftime(
                 # "%a %b %d %H:%M:%S %Z %Y", reconnect_ts
@@ -373,8 +385,12 @@ class GliderEarlyGPSClient:
             )
             log_info(msg)
 
-    def callback_disconnected(self, session):
-        """Callback for a comm.log Disconnected line"""
+    def callback_disconnected(self, session: CommLog.ConnectSession | None) -> None:
+        """Callback for a comm.log Disconnected line - shuts the process down.
+
+        Args:
+            session: The session that ended.
+        """
         if not self._first_time:
             if session is None:
                 log_warning("disconnected callback called with empty session")
@@ -384,6 +400,7 @@ class GliderEarlyGPSClient:
                 else:
                     logout_msg = "Did not see a logout"
 
+                assert session.disconnect_ts is not None  # CommLog sets it before this callback
                 msg = "Disconnected:%s %s" % (
                     # time.strftime("%a %b %d %H:%M:%S %Z %Y", session.disconnect_ts),
                     time.strftime("%Y-%m-%dT%H:%M:%SZ", session.disconnect_ts),
@@ -412,7 +429,9 @@ class GliderEarlyGPSClient:
                             "time": time.time(),
                         }
                         Utils.notifyVis(
-                            session.sg_id,
+                            # None only if neither the Connected line's user nor the directory names
+                            # the glider - notifyVis then fails, caught below
+                            session.sg_id,  # ty: ignore[invalid-argument-type]
                             "urls-status",
                             orjson.dumps(msg).decode("utf-8"),
                         )
@@ -420,14 +439,24 @@ class GliderEarlyGPSClient:
                     log_error("notifyVis failed", "exc")
                 self.cleanup_shutdown()
 
-    def callback_transfered(self, filename, receivedsize):
-        """Callback for comm.log transfer line"""
+    def callback_transfered(self, filename: str, receivedsize: int) -> None:
+        """Callback for comm.log transfer line.
+
+        Args:
+            filename: The file transferred.
+            receivedsize: Its size (bytes).
+        """
         if not self._first_time:
             msg = "Transfered %d bytes of %s" % (receivedsize, filename)
             log_info(msg)
 
-    def callback_received(self, filename, receivedsize):
-        """Callback for comm.log received line"""
+    def callback_received(self, filename: str, receivedsize: int) -> None:
+        """Callback for comm.log received line - backs up a known file the glider sent.
+
+        Args:
+            filename: The file received.
+            receivedsize: Its size (bytes).
+        """
         if not self._first_time:
             log_info( f"Received file {filename} ({receivedsize} bytes)")
             if not self.__base_opts.base_backup:
@@ -459,31 +488,48 @@ class GliderEarlyGPSClient:
                         )
 
 
-    def callback_recovery(self, recovery_msg):
-        """Callback for a comm.log In Recovery line"""
+    def callback_recovery(self, recovery_msg: str | None) -> None:
+        """Callback for a comm.log In Recovery line.
+
+        Args:
+            recovery_msg: The recovery reason, or None (out of recovery).
+        """
         if not self._first_time and recovery_msg is not None:
             msg = "In Recovery: %s" % recovery_msg
             log_info(msg)
 
-    def callback_counter_line(self, session):
-        """Callback for comm.log counter line (begining and end of session)"""
+    def callback_counter_line(self, session: CommLog.ConnectSession | None) -> None:
+        """Callback for comm.log counter line (beginning and end of session).
+
+        Args:
+            session: The session in progress.
+        """
         if not self._first_time:
             if session is None:
                 log_warning("counter_line callback called with empty session")
             else:
                 self.process_counter_line(session)
 
-    def callback_iridium(self, session):
-        """Callback for comm.log Iridium geolocation line"""
+    def callback_iridium(self, session: CommLog.ConnectSession | None) -> None:
+        """Callback for comm.log Iridium geolocation line.
+
+        Args:
+            session: The session in progress.
+        """
         if not self._first_time:
             if session is None:
                 log_warning("iridium callback called with empty session")
             else:
                 self._log_session(session)
 
-    def process_counter_line(self, session, force=False):
-        """
-        Returns True for success, False for failure
+    def process_counter_line(self, session: CommLog.ConnectSession, force: bool = False) -> None:
+        """Sends a counter line's GPS fix on - extensions, pagers, the mission db, urls and vis.
+
+        Problems are logged. The second counter line of a session (after the logout) is ignored.
+
+        Args:
+            session: The session in progress.
+            force: Process it even if the logout has been seen.
         """
         ret_val = None
         if session.gps_fix is None:
@@ -491,10 +537,14 @@ class GliderEarlyGPSClient:
             log_warning("No GPS fix in most recent counter line - skipping")
         elif session.dive_num is None:
             ret_val = "No dive number in most recent counter line - skipping"
+        elif session.sg_id is None:
+            ret_val = "No glider id for the most recent counter line - skipping"
         elif session.logout_seen is True and not force:
             # ret_val = "Logout seen - must be second counter line - skipping"
             # Ignore second counter line
             pass
+        elif (fix := session.gps_fix.position()) is None:
+            ret_val = "GPS fix in most recent counter line has no position or time - skipping"
         else:
             if not self._first_time:
                 BaseDotFiles.process_extensions(
@@ -511,9 +561,9 @@ class GliderEarlyGPSClient:
                 )
 
             try:
-                gliderLat = Utils.ddmm2dd(session.gps_fix.lat)
-                gliderLon = Utils.ddmm2dd(session.gps_fix.lon)
-                gliderTime = time.mktime(session.gps_fix.datetime)
+                gliderLat = Utils.ddmm2dd(fix.lat)
+                gliderLon = Utils.ddmm2dd(fix.lon)
+                gliderTime = time.mktime(fix.datetime)
 
                 send_str = '"%s %s %s"' % (
                     Utils.format_lat_lon_dd(gliderLat, "ddmm", True),
@@ -566,9 +616,6 @@ def generate_upload_files(base_opts: BaseOpts.BaseOptions, init_dict: dict) -> i
 
     Returns:
         0 on success, 1 if upload_files could not be written.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected.
     """
     ret_val = 0
 
@@ -632,9 +679,6 @@ def login_hooks_main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 on success, 1 on failure.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "GliderEarlyGPS login-time hook processing",
@@ -648,18 +692,16 @@ def login_hooks_main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
 
 def replay_last_session_main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """CLI debugging tool: replays the last session in an arbitrary
-    comm.log file through the GPS-fix notification/pager pipeline, without
-    needing a live mission_dir/daemon/BaseRunner setup.
+    """CLI debugging tool: replays the last session in a comm.log through the GPS-fix notifications.
+
+    Runs the notification/pager pipeline on an arbitrary comm.log, without needing a live
+    mission_dir/daemon/BaseRunner setup.
 
     Args:
         cmdline_args: Command line arguments, defaults to sys.argv[1:].
 
     Returns:
         0 on success, 1 on failure.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Replay the last session in a comm.log file for debugging",
@@ -711,8 +753,12 @@ def replay_last_session_main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     return 0
 
 
-def main():
-    """comm.log processor launched as soon as the glider connects"""
+def main() -> int:
+    """comm.log processor launched as soon as the glider connects.
+
+    Returns:
+        0 for success, 1 for failure.
+    """
     # Set up the call back here
     base_opts = BaseOpts.BaseOptions(
         "comm.log processor launched as soon as the glider connects",

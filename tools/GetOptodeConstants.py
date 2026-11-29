@@ -27,14 +27,16 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import os
+"""Prints the optode calibration constants from a selftest capture, for sg_calib_constants.m."""
+
+import pathlib
 import pdb
 import sys
 import traceback
 
 from scanf import scanf
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import BaseOpts
 from BaseLog import (
@@ -48,6 +50,14 @@ DEBUG_PDB = False
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
+    """Prints a capture's optode constants for sg_calib_constants.m.
+
+    Args:
+        cmdline_args: The command line arguments.
+
+    Returns:
+        0 for success, 1 for an error.
+    """
     base_opts = BaseOpts.BaseOptions(
         "Get optode constants from a Seaglider selftest capture file",
         cmdline_args=cmdline_args,
@@ -81,7 +91,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     foilID = "???"
 
     try:
-        with open(base_opts.capture, "rb") as fi:
+        with base_opts.capture.open("rb") as fi:
             for raw_line in fi:
                 line_count += 1
                 try:

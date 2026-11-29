@@ -90,9 +90,11 @@ ci = [
    "pytest-repeat",
    ## Linting
    #"ruff==0.7.2",
-   "ruff==0.15.17",
+   "ruff==0.17.4",
    ## Static Typing
-   "ty==0.0.32", ## Latest
+   "ty==0.0.99", ## Latest
+   ## Docstring Args/Returns/Raises checks ruff lacks (make doclint)
+   "pydoclint==0.11.1",
    ## Chromium provisioning for tests/test_MagCal.py's browser-click test
    ## (dev/CI only - production installs never need Chromium; kaleido's
    ## static image export is a deprecated, low-volume path, see
@@ -155,11 +157,14 @@ select = [
     "I",
     # Numpy 2.0 compat
     "NPY201",
-    # Turning these on will help trackdown issues that will eventually show up in ty strict mode
-    #flake8-annotations (ANN)
+    # Annotations, Google docstrings and pathlib, on for every file; the only exemptions are the fixed ones in
+    # per-file-ignores below
+    # flake8-annotations
     "ANN",
-    # Locate everything to be changed to pathlib
-    #"PTH",
+    # pydocstyle (Google convention, see [tool.ruff.lint.pydocstyle])
+    "D",
+    # pathlib
+    "PTH",
 
 ]
 # Note: when migrating to numpy2.0, grep for NPY201 for locations that need updating
@@ -183,9 +188,42 @@ ignore = [
   # yoda-conditions
   "SIM300",
 ]
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
 [tool.ruff.lint.per-file-ignores]
-"!{BaseLog.py,CalibConst.py,GliderDAC.py,Utils.py,Utils2.py}" = ["ANN"]
-#"!{Utils.py,Base.py}" = ["ANN"]
+# Fixed exemptions:
+# tests don't need docstrings
+"tests/*" = ["D"]
+# separate package / long tests / local scripts - their own pass
+"ctd_sampling/**" = ["ANN", "D", "PTH"]
+"testlong/**" = ["ANN", "D", "PTH"]
+"jail/**" = ["ANN", "D", "PTH"]
+# Files Geoff isn't the primary maintainer of - left to their maintainers for now (2026-10-18). Keep in step
+# with [tool.ty.src] exclude and [tool.pydoclint] exclude
+"vis.py" = ["ANN", "D", "PTH"]
+"summary.py" = ["ANN", "D", "PTH"]
+"SelftestHTML.py" = ["ANN", "D", "PTH"]
+"parms.py" = ["ANN", "D", "PTH"]
+"visauth.py" = ["ANN", "D", "PTH"]
+"pilot.py" = ["ANN", "D", "PTH"]
+"validate.py" = ["ANN", "D", "PTH"]
+"LogHTML.py" = ["ANN", "D", "PTH"]
+"capture.py" = ["ANN", "D", "PTH"]
+"sandwell.py" = ["ANN", "D", "PTH"]
+"vishelp.py" = ["ANN", "D", "PTH"]
+"BaseDB.py" = ["ANN", "D", "PTH"]
+"Plotting/DiveVertVelocityNew.py" = ["ANN", "D", "PTH"]
+"RegressVBD.py" = ["ANN", "D", "PTH"]
+"parmdata.py" = ["ANN", "D", "PTH"]
+"scicon.py" = ["ANN", "D", "PTH"]
+"bathymap.py" = ["ANN", "D", "PTH"]
+"compare.py" = ["ANN", "D", "PTH"]
+"rafos.py" = ["ANN", "D", "PTH"]
+"smssign.py" = ["ANN", "D", "PTH"]
+# Its 9 os.path/glob items wait for PLANS "Ver65 conv_ver_65_files stops at the first file with no v66 name"
+# (no tests or fixture for it yet)
+"Ver65.py" = ["PTH"]
 [tool.coverage.html]
 directory = "coverage_html_report"
 [tool.coverage.run]
@@ -203,6 +241,39 @@ omit = [
 # Primarly for BaseOpts class
 # TODO - see if this can be scoped to just that class in future releases
 #unresolved-attribute = "ignore"
+
+[tool.pydoclint]
+# make doclint - the Args/Returns/Raises checks ruff's D rules lack (the paths are in the Makefile).
+# Type hints live in signatures (ruff's ANN checks them); class attributes aren't documented.
+# DOC106/107 (missing signature hints) can only fire where ruff's ANN already fails - no need to filter them.
+# pydoclint counts every raise in a function, caught or not: a raise caught in the same function (a bail-out)
+# takes `# noqa: DOC501,DOC503 - why` on the line with the docstring's closing quotes (not the def line)
+# rather than a restructure.
+# exclude: re.search on each path, so anchored - Plotting/local (other repos) and the files Geoff isn't the
+# primary maintainer of (keep in step with [tool.ruff.lint.per-file-ignores] and [tool.ty.src] exclude)
+exclude = '^(vis|summary|SelftestHTML|parms|visauth|pilot|validate|LogHTML|capture|sandwell|vishelp|BaseDB|RegressVBD|parmdata|scicon|bathymap|compare|rafos|smssign)\.py$|^Plotting/(local/|DiveVertVelocityNew\.py$)'
+style = "google"
+arg-type-hints-in-docstring = false
+arg-type-hints-in-signature = true
+check-return-types = false
+check-yield-types = false
+skip-checking-short-docstrings = false
+skip-checking-private-functions = true
+allow-init-docstring = true
+check-class-attributes = false
+
+[tool.ty.analysis]
+# ssh/AvisoUtils.py's config is each site's own config.py (credentials), not the repo's config/ directory
+replace-imports-with-any = ["config"]
+
 [tool.ty.src]
-include = ["BaseLog.py", "BaseNetwork.py", "CalibConst.py", "GliderDAC.py", "Utils.py", "Utils2.py"]
-#include = ["Utils.py", "Base.py"]
+# Every file ruff checks, less Plotting/local (other repos) and the files Geoff isn't the primary maintainer of
+# (keep in step with [tool.ruff.lint.per-file-ignores] and [tool.pydoclint] exclude). A bare name matches at
+# any depth - none of these names occurs below the top level
+include = ["*.py", "Plotting", "Sensors", "ssh", "tools", "mkdocs", "tests"]
+exclude = [
+    "Plotting/local",
+    "vis.py", "summary.py", "SelftestHTML.py", "parms.py", "visauth.py", "pilot.py", "validate.py",
+    "LogHTML.py", "capture.py", "sandwell.py", "vishelp.py", "BaseDB.py", "RegressVBD.py", "parmdata.py",
+    "scicon.py", "bathymap.py", "compare.py", "rafos.py", "smssign.py", "Plotting/DiveVertVelocityNew.py",
+]

@@ -28,10 +28,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Commlog.py: Contains all routines for extracting data from a glider's comm logfile.
+"""Commlog.py: Contains all routines for extracting data from a glider's comm logfile.
 
-    Intended to be called from another module (Base.py) OR stand-alone (to generate glider tracking data info).
+Intended to be called from another module (Base.py) OR stand-alone (to generate glider tracking data info).
 """
 
 import argparse
@@ -39,17 +38,19 @@ import collections
 import contextlib
 import copy
 import cProfile
-import inspect
 import io
 import json
 import math
 import os
+import pathlib
 import pdb
 import pstats
 import re
 import sys
 import time
 import traceback
+import typing
+from collections.abc import Callable
 
 from pyproj import Geod
 
@@ -94,11 +95,18 @@ file_expected_actual_nt = collections.namedtuple(
 )
 
 
-def GPS_lat_lon_and_recov(fmt, dive_prefix, session):
-    """Returns the lat/lon for the last GPS fix and reocvery code (if any) as a string, along
-    with the actual recovery code, regardless of the sessions completness
-    """
+def GPS_lat_lon_and_recov(fmt: str | None, dive_prefix: bool | None, session: ConnectSession) -> tuple[str | None, str | None, str | None, str | None]:
+    """A session's last GPS fix and recovery code (if any), regardless of the session's completeness.
 
+    Args:
+        fmt: The position format (e.g. "ddmm", or "nmea" for a $GPRMC line), or None for no position.
+        dive_prefix: Also return a "dive:N calls_made:N call_cycle:N " prefix.
+        session: The session.
+
+    Returns:
+        (message, recovery code, escape reason, prefix) - the message is the position plus any recovery
+        code or escape reason, or "No GPS fix available for this call".
+    """
     gps_fix = session.gps_fix
     recov_code = session.recov_code
     escape_reason = session.escape_reason
@@ -138,23 +146,23 @@ def GPS_lat_lon_and_recov(fmt, dive_prefix, session):
 
     # Removed the prefix from the body of the message to save space in the message payload
 
-    if gps_fix:
+    if gps_fix is not None and (fix := gps_fix.position()) is not None:
         latlon = None
         if fmt:
             if fmt.lower() == "nmea":
                 latlon = "$GPRMC,%s,A,%s,%s,%s,%s,%s,0.0,E" % (
-                    time.strftime("%H%M%S", gps_fix.datetime),
-                    Utils.format_lat_lon(gps_fix.lat, fmt, True),
-                    Utils.format_lat_lon(gps_fix.lon, fmt, False),
+                    time.strftime("%H%M%S", fix.datetime),
+                    Utils.format_lat_lon(fix.lat, fmt, True),
+                    Utils.format_lat_lon(fix.lon, fmt, False),
                     gps_fix.drift_speed,
                     gps_fix.drift_heading,
-                    time.strftime("%d%m%y", gps_fix.datetime),
+                    time.strftime("%d%m%y", fix.datetime),
                 )
             else:
                 latlon = "%s %s %s UTC" % (
-                    Utils.format_lat_lon(gps_fix.lat, fmt, True),
-                    Utils.format_lat_lon(gps_fix.lon, fmt, False),
-                    time.strftime("%m/%d/%y %H:%M:%S", gps_fix.datetime),
+                    Utils.format_lat_lon(fix.lat, fmt, True),
+                    Utils.format_lat_lon(fix.lon, fmt, False),
+                    time.strftime("%m/%d/%y %H:%M:%S", fix.datetime),
                 )
         if recov_code:
             return ("%s %s" % (latlon, recov_code), recov_code, None, prefix)
@@ -167,11 +175,23 @@ def GPS_lat_lon_and_recov(fmt, dive_prefix, session):
 
 
 class CommLog:
-    """Object representing a seagliders comm log"""
+    """Object representing a seagliders comm log."""
 
     def __init__(
-        self, sessions, raw_lines_with_ts, files_transfered, file_transfer_method
-    ):
+        self,
+        sessions: list[ConnectSession],
+        raw_lines_with_ts: list,
+        files_transfered: dict,
+        file_transfer_method: dict[str, str],
+    ) -> None:
+        """A parsed comm.log (see process_comm_log).
+
+        Args:
+            sessions: The sessions, in order.
+            raw_lines_with_ts: Each line, with its time stamp.
+            files_transfered: The files transferred and how.
+            file_transfer_method: Fragment name -> the protocol last used for it.
+        """
         self.sessions = sessions
         self.file_stats = {}
         # Dictionay of the most recently used trasnfer mehcanism for each fragment
@@ -179,31 +199,38 @@ class CommLog:
         self.raw_lines_with_ts = raw_lines_with_ts
         self.files_transfered = files_transfered
 
-    def find_fragment_transfer_method(self, fragment_name):
-        """Returns what transfer protocol has used to transmit a fragment
-        "xmodem", "ymodem", "raw" or "unknown"
+    def find_fragment_transfer_method(self, fragment_name: str) -> str:
+        """Returns the transfer protocol used to transmit a fragment.
+
+        Args:
+            fragment_name: The fragment.
+
+        Returns:
+            "xmodem", "ymodem", "raw" or "unknown".
         """
         if fragment_name in list(self.file_transfer_method.keys()):
             return self.file_transfer_method[fragment_name]
         else:
             return "unknown"
 
-    def get_fragment_dictionary(self):
-        """Returns a dictionary that maps a dive num to a fragment size"""
-        fragment_dict = {}
-        for i in range(len(self.sessions)):
+    def get_fragment_dictionary(self) -> dict[int, int]:
+        """Maps each dive number to the fragment size its completed surfacing reported.
+
+        Returns:
+            Dive number -> fragment size.
+        """
+        fragment_dict: dict[int, int] = {}
+        for session in self.sessions:
             if (
-                self.sessions[i].disconnect_ts
-                and self.sessions[i].fragment_size is not None
+                session.disconnect_ts
+                and session.dive_num is not None
+                and session.fragment_size is not None
             ):
-                fragment_dict[self.sessions[i].dive_num] = self.sessions[
-                    i
-                ].fragment_size
+                fragment_dict[session.dive_num] = session.fragment_size
         return fragment_dict
 
-    def get_fragment_size_dict(self):
-        """Returns a dictionary that maps a fragment name to a tuple of
-        expected size and received size
+    def get_fragment_size_dict(self) -> collections.defaultdict[str, file_expected_actual_nt]:
+        """Returns a dictionary that maps a fragment name to its expected and received sizes.
 
         For RAW and YMODEM files, the recieved size is reported by the protocol for both up and down
         For XMODEM files, the recieved size is reported by the protocol for up only, so this map
@@ -211,6 +238,9 @@ class CommLog:
 
         If the expected size is not known, then fragment size for enclosing session is used or 8192
         none is specified
+
+        Returns:
+            Fragment name -> (expected size, received size); a name not seen gives (8192, -1).
         """
         # This covers the cases where there are files in the directory, but no
         # entries in the comm.log
@@ -240,9 +270,11 @@ class CommLog:
                     )
         return fragment_size_dict
 
-    def last_fragment_size(self):
-        """Searches through the complete surfacings in reverse order and returns the last
-        valid fragment_size
+    def last_fragment_size(self) -> int | None:
+        """The fragment size of the last complete surfacing that reported one.
+
+        Returns:
+            The fragment size, or None if none did.
         """
         for i in reversed(range(len(self.sessions))):
             if (
@@ -252,9 +284,11 @@ class CommLog:
                 return self.sessions[i].fragment_size
         return None
 
-    def last_software_version(self):
-        """Searches through the complete surfacings in reverse order and return the last
-        valid software version and software revision
+    def last_software_version(self) -> tuple[object, object]:
+        """The software version and revision of the last complete surfacing that reported one.
+
+        Returns:
+            (version, revision), or (None, None) if none did.
         """
         for i in reversed(range(len(self.sessions))):
             if (
@@ -267,17 +301,20 @@ class CommLog:
                 )
         return (None, None)
 
-    def last_complete_surfacing(self):
-        """Returns the session for the last completed surfacing"""
+    def last_complete_surfacing(self) -> ConnectSession | None:
+        """The session for the last completed surfacing.
+
+        Returns:
+            The session, or None if no surfacing completed.
+        """
         # for i in range(-1,-len(self.sessions) + 1, -1):
         for i in reversed(range(len(self.sessions))):
             if self.sessions[i].disconnect_ts:
                 return self.sessions[i]
         return None
 
-    def get_instrument_id(self):
-        """Find the instrument id by searching backward through the
-        sessions, looking for one that has an instrument id
+    def get_instrument_id(self) -> int | None:
+        """Finds the instrument id - the latest session that has one.
 
         Returns:
             Instrument ID if found as an int
@@ -290,9 +327,11 @@ class CommLog:
         log_debug("No instrument ID found")
         return None
 
-    def get_last_dive_num_and_call_counter(self, latest=True):
-        """Find the last dive number by searching backward through the
-        sessions, looking for one that has a dive number set
+    def get_last_dive_num_and_call_counter(self, latest: bool = True) -> tuple[int | None, int | None]:
+        """Finds the last dive number - the latest session (that has a dive number set, if not latest).
+
+        Args:
+            latest: Take the latest session even if it has no dive number.
 
         Returns:
             dive number if found as an int and the call cycle (if exists) or calls made (ver 65) - 0 if the
@@ -319,21 +358,27 @@ class CommLog:
             return None
         return self.sessions[-1]
 
-    def last_GPS_lat_lon_and_recov(self, fmt, dive_prefix):
-        """Returns the lat/lon for the last GPS fix and reocvery code (if any) as a string, along
-        with the actual recovery code, regardless of the sessions completness
-        """
+    def last_GPS_lat_lon_and_recov(self, fmt: str | None, dive_prefix: bool | None) -> tuple[str | None, str | None, str | None, str | None]:
+        """GPS_lat_lon_and_recov for the last session.
 
+        Args:
+            fmt: The position format (see GPS_lat_lon_and_recov).
+            dive_prefix: Also return the dive/call prefix.
+
+        Returns:
+            (message, recovery code, escape reason, prefix).
+        """
         try:
             return GPS_lat_lon_and_recov(fmt, dive_prefix, self.sessions[-1])
         except Exception:
             log_error("Failed GPS_lat_lon_and_recov", "exc")
             return ("No GPS fix available for this call", None, None, "")
 
-    def has_glider_rebooted(self):
-        """Compares the last two sessions with GPS fixes (regardless of session completeness) to determine if the glider has re
-        rebooted.  Only works with version 66 and later glider code that has the reboot count field on the
-        GPS line
+    def has_glider_rebooted(self) -> str | None:
+        """Compares the last two sessions with GPS fixes to determine if the glider has rebooted.
+
+        Regardless of session completeness. Only works with version 66 and later glider code that has the
+        reboot count field on the GPS line.
 
         Returns:
             None - glider has not rebooted
@@ -402,9 +447,18 @@ class CommLog:
         )
         return msg
 
-    def predict_drift(self, fmt, n_predictions=3, n_fixes=5):
-        """Compute a drift prediction message based on the last N fixes in the comm log
-        as specified in the fmt. Supports driftNddmmss etc.
+    def predict_drift(self, fmt: str, n_predictions: int = 3, n_fixes: int = 5) -> str:
+        """Computes a drift prediction message based on the last N fixes in the comm log.
+
+        As specified in the fmt. Supports driftNddmmss etc.
+
+        Args:
+            fmt: The format, e.g. drift3ddmm.
+            n_predictions: How many positions to predict.
+            n_fixes: How many fixes to fit.
+
+        Returns:
+            The message.
         """
         # Format is collapsed to fit on small displays
         secs_per_hour = 3600
@@ -424,7 +478,7 @@ class CommLog:
         delta_lat = 0  # accumulators
         delta_lon = 0
         for session in reversed(self.sessions):
-            this_fix = session.gps_fix
+            this_fix = session.gps_fix.position() if session.gps_fix is not None else None
             this_dive_num = session.dive_num
             if this_fix is None:
                 continue  # no idea where we are
@@ -469,7 +523,7 @@ class CommLog:
             if most_recent_fix is None:
                 most_recent_fix = this_fix
                 dive_num = this_dive_num
-        if fixes <= 1:
+        if fixes <= 1 or most_recent_fix is None or first_fix is None or last_fix is None:
             drift_message = "Unable to determine drift rate"
             log_info(drift_message)
             return drift_message
@@ -550,13 +604,17 @@ class CommLog:
             drift_message = drift_message + pred_message
         return drift_message
 
-    def dump_lon_lat(self, out_filename):
+    def dump_lon_lat(self, out_filename: str | os.PathLike) -> None:
         """Generates a data file of lon/lat values for this glider's dives.
+
         Intended for use by GMT (psxy) to track glider's progress.
+
+        Args:
+            out_filename: The file.
         """
         try:
-            out_filename = os.path.abspath(out_filename)
-            out_file = open(out_filename, "w")
+            out_filename = pathlib.Path(out_filename).absolute()
+            out_file = out_filename.open("w")
         except OSError:
             log_critical("Could not open %s for writing." % out_filename)
             return
@@ -568,8 +626,8 @@ class CommLog:
 
         out_file.close()
 
-    def dump_bad_files(self):
-        """Lists files that are partial or have sector repeats"""
+    def dump_bad_files(self) -> None:
+        """Lists files that are partial or have sector repeats."""
         if self.files_transfered:
             for file_name in list(self.files_transfered.keys()):
                 if (
@@ -589,9 +647,12 @@ class CommLog:
                                 "File %s, sector_num %d is a repeat" % (file_name, i[0])
                             )
 
-    def check_multiple_sectors(self, incomplete_file_name, instrument_id):
-        """Given an incompelte file, check if there are any repeated
-        sectors in the contributing fragments
+    def check_multiple_sectors(self, incomplete_file_name: str, instrument_id: int) -> str | None:
+        """Given an incomplete file, checks if there are any repeated sectors in the contributing fragments.
+
+        Args:
+            incomplete_file_name: The file.
+            instrument_id: The glider's id.
 
         Returns:
             String, containing the recomendation for the pager mail
@@ -677,11 +738,11 @@ class CommLog:
             return None
 
 
-def get_glider_id(comm_log):
-    """Finds glider id in comm.log
+def get_glider_id(comm_log: CommLog) -> int:
+    """Finds glider id in comm.log.
 
-    Input:
-        comm_log object
+    Args:
+        comm_log: The parsed comm.log.
 
     Returns:
         glider id as int, -1 for failure
@@ -693,70 +754,84 @@ def get_glider_id(comm_log):
 
 
 class ConnectSession:
-    """Contains the data on a seaglider connection session to the basestation"""
+    """Contains the data on a seaglider connection session to the basestation."""
 
-    def __init__(self, connect_ts, time_zone):
+    def __init__(self, connect_ts: time.struct_time, time_zone: str | None) -> None:
+        """An empty session, from its connect line (the parser fills in the rest).
+
+        Args:
+            connect_ts: When it connected.
+            time_zone: The time zone the comm.log wrote it in.
+        """
         self.connect_ts = connect_ts
         self.time_zone = time_zone
-        self.disconnect_ts = None
-        self.reconnect_ts = None
-        self.gps_fix = None
+        self.disconnect_ts: time.struct_time | None = None
+        self.reconnect_ts: time.struct_time | None = None
+        self.gps_fix: GPS.GPSFix | None = None
         # CONSIDER - make this another object?  Or Lat/Lon an object?
-        self.phone_fix_lat = None
-        self.phone_fix_lon = None
-        self.phone_fix_datetime = None
-        self.dive_num = None
-        self.call_cycle = None
-        self.calls_made = None
-        self.no_comm = None
-        self.mission_num = None
-        self.reboot_count = None
-        self.last_call_error = None
-        self.this_call_error = None
-        self.pitch_ad = None
-        self.roll_ad = None
-        self.vbd_ad = None
-        self.obs_pitch = None
-        self.depth = None
-        self.volt_10V = None
-        self.volt_24V = None
-        self.int_press = None
-        self.rh = None
-        self.sea_temperature = None
-        self.sea_salinity = None
-        self.sea_density = None
-        self.temperature = None
-        self.launch_time = None
-        self.eop_code = None
-        self.recov_code = None
-        self.escape_reason = None
-        self.escape_started = None
-        self.sg_id = None
-        self.software_version = None
-        self.software_revision = None
-        self.fragment_size = None
-        self.files_transfered = None
+        self.phone_fix_lat: float | None = None
+        self.phone_fix_lon: float | None = None
+        self.phone_fix_datetime: time.struct_time | None = None
+        self.dive_num: int | None = None
+        self.call_cycle: int | None = None
+        self.calls_made: int | None = None
+        self.no_comm: int | None = None
+        self.mission_num: int | None = None
+        self.reboot_count: int | None = None
+        self.last_call_error: int | None = None
+        self.this_call_error: int | None = None
+        self.pitch_ad: int | None = None
+        self.roll_ad: int | None = None
+        self.vbd_ad: int | None = None
+        self.obs_pitch: float | None = None
+        self.depth: float | None = None
+        self.volt_10V: float | None = None
+        self.volt_24V: float | None = None
+        self.int_press: float | None = None
+        self.rh: float | None = None
+        self.sea_temperature: float | None = None
+        self.sea_salinity: float | None = None
+        self.sea_density: float | None = None
+        self.temperature: float | None = None
+        self.launch_time: float | None = None
+        self.eop_code: str | None = None
+        self.recov_code: str | None = None
+        self.escape_reason: str | None = None
+        self.escape_started: int | None = None
+        self.sg_id: int | None = None
+        self.software_version: float | None = None
+        self.software_revision: str | int | None = None
+        self.fragment_size: int | None = None
         self.logout_seen = False
         self.shutdown_seen = False
-        self.file_stats = {}
-        self.transfer_method = {}
-        self.transfer_direction = {}
-        self.transfered_size = {}
-        self.crc_errors = {}
-        self.cmd_directive = None
-        self.logout_status = None
+        self.file_stats: dict[str, file_stats_nt] = {}
+        self.transfer_method: dict[str, str] = {}
+        self.transfer_direction: dict[str, str] = {}
+        self.transfered_size: dict[str, int | list[file_transfered_nt]] = {}
+        self.crc_errors: dict[str, list] = {}
+        self.cmd_directive: str | None = None
+        self.logout_status: str | None = None
         # Dictionary of the file with send retries with in the sesssion
         # This is a rawrcvb thing only
-        self.file_retries = collections.defaultdict(int)
+        self.file_retries: collections.defaultdict[str, int] = collections.defaultdict(int)
 
-    def to_dict(self):
-        """Converts session object to a dict"""
-        x = copy.deepcopy(self)
-        x.gps_fix = vars(x.gps_fix) if x.gps_fix is not None else None
-        return vars(x)
+    def to_dict(self) -> dict:
+        """Converts the session to a dict.
 
-    def to_message_dict(self):
-        """Creates a dict from a subset of the session object for use in db operations"""
+        Returns:
+            The session's attributes (a deep copy), with the GPS fix as a dict too.
+        """
+        x = vars(copy.deepcopy(self))
+        x["gps_fix"] = vars(x["gps_fix"]) if x["gps_fix"] is not None else None
+        return x
+
+    def to_message_dict(self) -> dict:
+        """Creates a dict from a subset of the session, for database operations.
+
+        Returns:
+            Column name -> value.
+        """
+        fix = self.gps_fix.position() if self.gps_fix is not None else None
         return {
             "glider": self.sg_id,
             "connected": time.mktime(self.connect_ts),
@@ -764,9 +839,9 @@ class ConnectSession:
             "cycle": self.call_cycle,
             "call": self.calls_made,
             # No GPS fix on this call (e.g. a self test indoors): no position or fix time
-            "lat": Utils.ddmm2dd(self.gps_fix.lat) if self.gps_fix else None,
-            "lon": Utils.ddmm2dd(self.gps_fix.lon) if self.gps_fix else None,
-            "epoch": time.mktime(self.gps_fix.datetime) if self.gps_fix else None,
+            "lat": Utils.ddmm2dd(fix.lat) if fix else None,
+            "lon": Utils.ddmm2dd(fix.lon) if fix else None,
+            "epoch": time.mktime(fix.datetime) if fix else None,
             "RH": self.rh,
             "intP": self.int_press,
             "temp": self.temperature,
@@ -787,14 +862,23 @@ class ConnectSession:
             else 0,
         }
 
-    def __repr__(self):
+    def __repr__(self) -> str:
+        """The session's contents (dump_contents).
+
+        Returns:
+            The dump, as text.
+        """
         x = io.StringIO()
         self.dump_contents(x)
         x.seek(0)
         return x.read()
 
-    def dump_contents(self, fo):
-        """Dumps out the session contents, used when called manually"""
+    def dump_contents(self, fo: typing.TextIO) -> None:
+        """Dumps out the session contents, used when called manually.
+
+        Args:
+            fo: Where to write them.
+        """
         print("_sg_id %s" % self.sg_id, file=fo)
         print(
             "connect_ts %s" % time.strftime("%a %b %d %H:%M:%S %Z %Y", self.connect_ts),
@@ -812,13 +896,13 @@ class ConnectSession:
                 % time.strftime("%a %b %d %H:%M:%S %Z %Y", self.reconnect_ts),
                 file=fo,
             )
-        if self.gps_fix:
+        if self.gps_fix is not None and (fix := self.gps_fix.position()) is not None:
             print(
                 "gps_fix %s,%s,%s"
                 % (
-                    self.gps_fix.lat,
-                    self.gps_fix.lon,
-                    time.strftime("%m/%d/%y %H:%M:%S", self.gps_fix.datetime),
+                    fix.lat,
+                    fix.lon,
+                    time.strftime("%m/%d/%y %H:%M:%S", fix.datetime),
                 ),
                 file=fo,
             )
@@ -904,14 +988,10 @@ class ConnectSession:
             print(f"cmdfile directive {self.cmd_directive}", file=fo)
         else:
             print("No cmdfile directive found", file=fo)
-        # for i in self.files_transfered.keys():
-        #    tot_bytes = 0
-        #    for j in self.files_transfered[i]:
-        #        tot_bytes += j.
 
 
-def crack_connect_line(input_line):
-    """Parses out the time stamp from an input line
+def crack_connect_line(input_line: str) -> tuple[time.struct_time | None, str | None, str | None]:
+    """Parses out the time stamp from a Connected/Reconnected/Disconnected line.
 
     The expected form of the input is:
       XXX at Sat Jul 2 01:54:49 PDT 2005 (optional_payload)
@@ -919,7 +999,11 @@ def crack_connect_line(input_line):
 
     There may be optional payload the end - a string enclosed in parens
 
-    Returns a struct_time and timezone
+    Args:
+        input_line: The line.
+
+    Returns:
+        (time, time zone, payload), or (None, None, None) if the line doesn't parse.
     """
     log_debug(input_line)
     connect_line = input_line.split(sep=None, maxsplit=2)
@@ -967,8 +1051,15 @@ def crack_connect_line(input_line):
     return (connect_ts_tstruct, time_zone, payload)
 
 
-def is_digit(val):
-    """Because python doesn't have a built-in solution that handles negative values"""
+def is_digit(val: str) -> bool:
+    """Whether a string is an integer - str.isdigit, but for negative values too.
+
+    Args:
+        val: The string.
+
+    Returns:
+        Whether it's an integer.
+    """
     try:
         int(val)
     except ValueError:
@@ -979,9 +1070,22 @@ def is_digit(val):
 
 # pylint: disable=unused-argument
 def crack_counter_line(
-    base_opts, session, raw_strs, comm_log_file_name, line_count, raw_line
-):
-    """Determines if a line is a counter line and fills out the session object if it is
+    base_opts: BaseOpts.BaseOptions,
+    session: ConnectSession,
+    raw_strs: list[str],
+    comm_log_file_name: str | os.PathLike,
+    line_count: int,
+    raw_line: str,
+) -> bool:
+    """Determines if a line is a counter line and fills out the session object if it is.
+
+    Args:
+        base_opts: The options.
+        session: The session (filled in).
+        raw_strs: The line, split.
+        comm_log_file_name: The comm.log (for messages).
+        line_count: The line number (for messages).
+        raw_line: The line.
 
     Returns:
        True - line is a counter line
@@ -1031,7 +1135,7 @@ def crack_counter_line(
             # 65.01 First and Final: dive_num, callsMade, cnt_NoComm
             # 65.00 First and Final: dive_num, callsMade, cnt_NoComm
 
-            def convert_f(counter_vals, position, cnv_type):
+            def convert_f[T](counter_vals: list[str], position: int, cnv_type: Callable[[str], T]) -> T | None:
                 try:
                     return cnv_type(counter_vals[position])
                 except ValueError:
@@ -1214,25 +1318,45 @@ def crack_counter_line(
     return False
 
 
+class CommLogCallbacks(typing.Protocol):
+    """What process_comm_log reports to: callbacks maps an event (connected, received, ...) to its handler."""
+
+    callbacks: dict[str, Callable[..., None]]
+
+
 def process_comm_log(
-    comm_log_file_name,
-    base_opts,
-    known_commlog_files=None,
-    start_pos=-1,
-    call_back=None,
-    session=None,
-    line_count=0,
-    scan_back=False,
-):
-    """Processes a Seagliders comm log
+    comm_log_file_name: str | os.PathLike,
+    base_opts: BaseOpts.BaseOptions,
+    known_commlog_files: list[str] | None = None,
+    start_pos: int = -1,
+    call_back: CommLogCallbacks | None = None,
+    session: ConnectSession | None = None,
+    line_count: int = 0,
+    scan_back: bool = False,
+) -> tuple[CommLog | None, int | None, ConnectSession | None, int | None, int]:
+    """Processes a Seaglider's comm log.
 
-    Returns a CommLog object
+    Args:
+        comm_log_file_name: The comm.log.
+        base_opts: The options.
+        known_commlog_files: The glider's input file names (default cmdfile, science, targets, pdoscmds.bat);
+            an X/YMODEM send of one is reported to call_back as received (callback_received).
+        start_pos: Where to start reading (incremental parsing), or -1 for the start.
+        call_back: An object whose callbacks are called as lines are parsed, or None.
+        session: The session in progress (incremental parsing), or None.
+        line_count: The line number start_pos is at.
+        scan_back: Start from the file's last Connected line (start_pos is then ignored).
+
+    Returns:
+        (comm_log, position, session, line count, status): the CommLog (None if there was nothing new or an
+        error), where the parse stopped, the session in progress, the line count reached, and 0 for
+        success or 1 for an error.
     """
-
     if not known_commlog_files:
         known_commlog_files = ["cmdfile", "science", "targets", "pdoscmds.bat"]
 
-    if not os.path.exists(comm_log_file_name):
+    comm_log_path = pathlib.Path(comm_log_file_name)
+    if not comm_log_path.exists():
         log_error(f"{comm_log_file_name} does not exist")
         return (None, None, None, None, 1)
 
@@ -1242,7 +1366,7 @@ def process_comm_log(
         if scan_back:
             log_debug("Scanning backwards")
             try:
-                comm_log_file = open(comm_log_file_name, "rb")
+                comm_log_file = comm_log_path.open("rb")
             except OSError:
                 log_error("Could not open %s for reading." % comm_log_file_name)
                 return (None, None, None, None, 1)
@@ -1269,7 +1393,7 @@ def process_comm_log(
                 start_pos = 0
             comm_log_file.close()
 
-        statinfo = os.stat(comm_log_file_name)
+        statinfo = comm_log_path.stat()
         if start_pos >= 0 and statinfo.st_size < start_pos:
             # File got smaller - reparse
             log_info(
@@ -1279,14 +1403,14 @@ def process_comm_log(
 
         # Start of regular processing
         try:
-            comm_log_file = open(comm_log_file_name, "rb")
+            comm_log_file = comm_log_path.open("rb")
         except OSError:
             log_error("Could not open %s for reading." % comm_log_file_name)
             return (None, None, None, None, 1)
 
         log_debug("process_comm_log starting")
         if start_pos >= 0:
-            statinfo = os.stat(comm_log_file_name)
+            statinfo = comm_log_path.stat()
             if statinfo.st_size > start_pos:
                 log_debug(f"Resetting to file pos ({statinfo.st_size}, {start_pos})")
                 if comm_log_file.seek(start_pos, 0) != start_pos:
@@ -1299,7 +1423,7 @@ def process_comm_log(
                 return (None, start_pos, session, line_count, 0)
 
         sessions = []
-        raw_file_lines = []
+        raw_file_lines: list[list[float | str | None]] = []  # [time stamp (None until known), line]
         files_transfered = {}
 
         file_transfered = []
@@ -1349,7 +1473,7 @@ def process_comm_log(
                     cmd_run = "callend"
                 elif len(raw_strs) >= 5 and raw_strs[3] == "cmdfile":
                     cmd_run = "cmdfile"
-                if cmd_run:
+                if cmd_run and session is not None:
                     try:
                         # In either of these cases, there are no transfer stats in the comm.log,
                         # so just use the file size for all (assumes best case of file
@@ -1608,8 +1732,8 @@ def process_comm_log(
 
                 # Look for the [sg(id)] tag -- marks file transfer info
                 sgid_re = re.compile(r"\[sg(\d+)\]")
-                sg_id_tmp = sgid_re.findall(raw_line)
-                if sg_id_tmp:
+                sgid_m = sgid_re.search(raw_line)
+                if sgid_m:
                     # Crack the leading date
                     ts_line = raw_line.split("[")
                     ts_string = ts_line[0].lstrip().rstrip()
@@ -1629,7 +1753,7 @@ def process_comm_log(
                             )
                         )
 
-                    session.sg_id = int(sg_id_tmp[0])
+                    session.sg_id = int(sgid_m.group(1))
 
                     # TODO - add support for raw receive errors:
                     # 2025-08-21T11:05:48Z [sg527] Received 41 bytes of sg0013dz.x01 (2.0 Bps)
@@ -1644,7 +1768,7 @@ def process_comm_log(
 
                     # Find the end of the [sgXXX] tag, and work on the end of the string
 
-                    action_strs = raw_line[sgid_re.search(raw_line).end() :].split()
+                    action_strs = raw_line[sgid_m.end() :].split()
 
                     if len(action_strs) > 4:
                         if action_strs[0] == "Sending":
@@ -2020,19 +2144,24 @@ def process_comm_log(
         return (None, None, session, line_count, 1)
 
 
-def process_history_log(history_log_file_name):
-    """Processes a Seagliders history log
+def process_history_log(history_log_file_name: str | os.PathLike) -> list[list]:
+    """Processes a Seaglider's history log.
 
-    Returns an array of epoch times and commands
+    Args:
+        history_log_file_name: The history.log.
+
+    Returns:
+        [epoch time, command] pairs; empty if it can't be read (logged).
     """
     try:
-        history_log_file = open(history_log_file_name, "rb")
+        history_log_file = pathlib.Path(history_log_file_name).open("rb")
     except OSError:
         log_critical("Could not open %s for reading." % history_log_file_name)
-        return None
+        return []
 
     line_count = 0
-    command_history = []
+    command_history: list[list] = []  # [epoch time, command (None until its line is read)]
+    last_ts = 0.0  # command_history[-1]'s time
 
     for raw_line in history_log_file:
         try:
@@ -2055,12 +2184,13 @@ def process_history_log(history_log_file_name):
                     f"Could not process line {line_count} in {history_log_file_name} - skipping"
                 )
             else:
+                last_ts = ts
                 command_history.append([ts, None])
             continue
         # Next line is the command
         command_history[-1][1] = "%s (%s)" % (
             time.strftime(
-                "%a %b %d %H:%M:%S %Y", time.localtime(command_history[-1][0])
+                "%a %b %d %H:%M:%S %Y", time.localtime(last_ts)
             ),
             raw_line,
         )
@@ -2068,9 +2198,17 @@ def process_history_log(history_log_file_name):
     return command_history
 
 
-def merge_lists_with_ts(list1, list2):
-    """Assumes list 1 much longer then list 2
-    new_list = None
+def merge_lists_with_ts(list1: list[list], list2: list[list]) -> list[tuple]:
+    """Merges two lists of [time, value] pairs into one sorted by time.
+
+    A missing (None) time takes the one before it. Assumes list 1 is much longer than list 2.
+
+    Args:
+        list1: The pairs (times filled in place).
+        list2: More pairs (times filled in place).
+
+    Returns:
+        (time, value) pairs, sorted by time.
     """
     # Clean up lists
     last_time = 0
@@ -2095,67 +2233,12 @@ def merge_lists_with_ts(list1, list2):
     return new_list
 
 
-class TestCommLogCallback:
+def main() -> int:
+    """Main - main entry point.
+
+    Returns:
+        0 for success, 1 for failure.
     """
-    Called from the comm log parser
-    """
-
-    cmd_prefix = "callback_"
-
-    def __init__(self):
-        self.cmds = {}
-        for name, val in inspect.getmembers(self):
-            if inspect.ismethod(val) and name.startswith(self.cmd_prefix):
-                self.cmds[name[len(self.cmd_prefix) :]] = val
-
-    # pylint: disable=R0201
-    def callback_connected(self, connect_ts):
-        """connected test callback"""
-        msg = "Connected: %s\n" % time.strftime("%a %b %d %H:%M:%S %Z %Y", connect_ts)
-        sys.stdout.write(msg)
-
-    def callback_counter_line(self, session):
-        """counter line test callback"""
-        sys.stdout.write("Counter line found\n")
-        session.dump_contents(sys.stdout)
-
-    def callback_reconnected(self, reconnect_ts):
-        """reconnected test callback"""
-        msg = "Reconnected: %s\n" % time.strftime(
-            "%a %b %d %H:%M:%S %Z %Y", reconnect_ts
-        )
-        sys.stdout.write(msg)
-
-    def callback_disconnected(self, session):
-        """disconnected test callback"""
-        if session:
-            if session.logout_seen:
-                logout_msg = "Logout received"
-            else:
-                logout_msg = "Did not see a logout"
-            msg = "Disconnected: %s %s\n" % (
-                time.strftime("%a %b %d %H:%M:%S %Z %Y", session.disconnected_ts),
-                logout_msg,
-            )
-            sys.stdout.write(msg)
-        else:
-            sys.stdout.write("dissconnect:no session\n")
-
-    def callback_transfered(self, filename, receivedsize):
-        """transfered test callback"""
-        msg = "Transfered %d bytes of %s\n" % (receivedsize, filename)
-        sys.stdout.write(msg)
-
-    def callback_received(self, filename, receivedsize):
-        """received test callback"""
-        msg = "Received file %s (%d bytes)\n" % (filename, receivedsize)
-        sys.stdout.write(msg)
-
-    # pylint: enable=R0201
-
-
-def main():
-    """main - main entry point"""
     base_opts = BaseOpts.BaseOptions(
         "Test entry for comm.log processing",
         additional_arguments={
@@ -2239,7 +2322,7 @@ def main():
     DEBUG_PDB = base_opts.debug_pdb
 
     comm_log_path = base_opts.mission_dir / "comm.log"
-    if not os.path.exists(comm_log_path):
+    if not comm_log_path.exists():
         log_error(f"{comm_log_path} does not exist")
         return 1
 
@@ -2337,7 +2420,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + Utils.ensure_basename(
                     time.strftime("%H:%M:%S %d %b %Y %Z", time.gmtime(time.time()))

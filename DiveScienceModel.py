@@ -62,11 +62,9 @@ Usage:
 The merged actions also use --group_etc (on the command line or from --config).
 """
 
-from __future__ import annotations
-
 import pathlib
 import sys
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 import plotly.graph_objects
 import yaml
@@ -194,9 +192,6 @@ def check_file(path: pathlib.Path) -> tuple[YamlValidation.LoadedYaml | None, li
         all (not yaml, or not a mapping); otherwise it holds the whole file and
         bad_plots names the plots with problems. Each problem is
         "file:line: where: message".
-
-    Raises:
-        Nothing.
     """
     try:
         data, locate = YamlValidation.load_yaml_with_lines(path)
@@ -235,9 +230,6 @@ def _where_last(loaded: list[YamlValidation.LoadedYaml], loc: tuple) -> str:
 
     Returns:
         "file:line", or "(no files)".
-
-    Raises:
-        Nothing.
     """
     for one in reversed(loaded):
         if isinstance(one.data, dict) and loc[0] in one.data:
@@ -255,9 +247,6 @@ def check_merged_plots(merged: dict, loaded: list[YamlValidation.LoadedYaml]) ->
     Returns:
         (plots, problems): plots maps each complete plot's name to its definition,
         defaults filled in; problems describes each plot dropped as incomplete.
-
-    Raises:
-        Nothing.
     """
     plots: dict[str, dict] = {}
     problems: list[str] = []
@@ -281,15 +270,7 @@ class MergeResult:
     """
 
     def __init__(self) -> None:
-        """Args:
-            None
-
-        Returns:
-            None
-
-        Raises:
-            Nothing.
-        """
+        """An empty result, filled in by load_merged."""
         self.plots: dict[str, dict] = {}
         self.problems: list[str] = []
         self.changes: list[str] = []
@@ -307,9 +288,6 @@ def load_merged(paths: list[pathlib.Path]) -> MergeResult:
 
     Returns:
         The merged plots, problems and changes.
-
-    Raises:
-        Nothing.
     """
     result = MergeResult()
     usable: list[YamlValidation.LoadedYaml] = []
@@ -332,7 +310,7 @@ def load_merged(paths: list[pathlib.Path]) -> MergeResult:
     return result
 
 
-def config_files(base_opts: Any) -> list[pathlib.Path]:
+def config_files(base_opts: BaseOpts.BaseOptions) -> list[pathlib.Path]:
     """The divescience.yml files Plotting/DiveScience.py reads, most general first.
 
     Args:
@@ -340,9 +318,6 @@ def config_files(base_opts: Any) -> list[pathlib.Path]:
 
     Returns:
         The files that exist, in merge order.
-
-    Raises:
-        Nothing.
     """
     search_dirs = [
         pathlib.Path(sd)
@@ -365,9 +340,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 if everything checked is valid, 1 if not (or the arguments are wrong).
-
-    Raises:
-        Nothing expected.
     """
     base_opts = BaseOpts.BaseOptions(
         "Check divescience.yml files",

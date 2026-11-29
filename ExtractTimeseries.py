@@ -30,16 +30,16 @@
 
 # fmt: off
 
-"""Routines for extracting profiles from dive timeseries files
-"""
+"""Routines for extracting profiles from dive timeseries files."""
 
-import dataclasses
 import json
 import pathlib
 import sys
 import warnings
+from collections.abc import Sequence
 from json import JSONEncoder
 
+import netCDF4
 import numpy
 import scipy.interpolate
 
@@ -48,38 +48,153 @@ import Utils
 from BaseLog import log_error, log_warning
 
 
-def binData(d, x, bins):
+def binData(d: numpy.ndarray, x: numpy.ndarray, bins: int | Sequence[float]) -> numpy.ndarray:
+    """Bins x by d (the mean in each bin).
+
+    Args:
+        d: The values to bin by (e.g. depth).
+        x: The values to average.
+        bins: The number of bins, or their edges.
+
+    Returns:
+        The mean of x in each bin.
+    """
     data_binned = scipy.stats.binned_statistic(d, x, statistic='mean', bins=bins)
     return numpy.transpose(data_binned.statistic)
 
 class NumpyArrayEncoder(JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, numpy.ndarray):
-            return obj.tolist()
+    """A JSON encoder that writes numpy arrays as lists."""
 
-        return JSONEncoder.default(self, obj)
+    def default(self, o: object) -> object:
+        """Encodes numpy arrays as lists, anything else as JSONEncoder does.
 
-def dumps(d):
+        Args:
+            o: The object to encode.
+
+        Returns:
+            A JSON-encodable version of o.
+        """
+        if isinstance(o, numpy.ndarray):
+            return o.tolist()
+
+        return JSONEncoder.default(self, o)
+
+def _open_timeseries(nc_filename: str | pathlib.Path | None) -> netCDF4.Dataset | None:
+    """Opens a timeseries netCDF file for reading.
+
+    Args:
+        nc_filename: The file.
+
+    Returns:
+        The open file, or None if no file was given or it couldn't be opened (logged).
+    """
+    if nc_filename is None:
+        log_error("No timeseries file or parquet data given")
+        return None
+    try:
+        return Utils.open_netcdf_file(nc_filename, "r")
+    except Exception:
+        log_error(f"Unable to open {nc_filename}")
+        return None
+
+type _DiveTimes = dict[int, tuple[float | numpy.ndarray, float | numpy.ndarray, float | numpy.ndarray]]
+
+def _dive_times_nc(nci: netCDF4.Dataset, dives: range) -> _DiveTimes:
+    """Each dive's start, deepest sample and end times from a timeseries netCDF file.
+
+    Args:
+        nci: The open timeseries netCDF file.
+        dives: The dives.
+
+    Returns:
+        Dive -> (start, deepest, end) times; (0, -1, -1) for a dive not in the file.
+    """
+    times: _DiveTimes = {}
+    dive_numbers = nci.variables['dive_number'][:]
+    for p in dives:
+        idx = numpy.where(dive_numbers == p)[0]
+        if len(idx) == 0:
+            times[p] = (0, -1, -1)
+        else:
+            times[p] = (nci.variables['start_time'][idx], nci.variables['deepest_sample_time'][idx],
+                        nci.variables['end_time'][idx])
+    return times
+
+def _dive_times_pd(pd_df_c: Utils.PandasCollection, dives: range) -> _DiveTimes | None:
+    """Each dive's start, deepest sample and end times from the parquet data.
+
+    Args:
+        pd_df_c: The mission's parquet data.
+        dives: The dives.
+
+    Returns:
+        Dive -> (start, deepest, end) times; (0, -1, -1) for a dive not in the data, and no entry for a
+        dive whose depths are all NaN. None if the data has no log_gps_time or depth (logged).
+    """
+    pq_df = pd_df_c.find_first_col("log_gps_time")
+    sg_df = pd_df_c.find_first_col("depth")
+    if pq_df is None or sg_df is None:
+        log_error("No log_gps_time or depth in the parquet data")
+        return None
+
+    times: _DiveTimes = {}
+    for p in dives:
+        if pq_df["trajectory"][pq_df["trajectory"] == p].size == 0:
+            times[p] = (0, -1, -1)
+            continue
+        log_gps = pq_df.loc[pq_df["trajectory"] == p]["log_gps_time"]
+        #t0, _, t2 = log_gps[log_gps.notna()].to_numpy()
+        t0, _, t2 = log_gps.to_numpy()
+        depth = sg_df["depth"][sg_df["trajectory"] == p]
+        #max_depth_i = numpy.nanargmax(depth[depth.notna()])
+        try:
+            max_depth_i = numpy.nanargmax(depth)
+        except ValueError:
+            continue
+        ttime = sg_df["time"][sg_df["trajectory"] == p]
+        #t1 = ttime[ttime.notna()].to_numpy()[max_depth_i]
+        times[p] = (t0, ttime.to_numpy()[max_depth_i], t2)
+    return times
+
+def dumps(d: object) -> str:
+    """Encodes d (which may hold numpy arrays) as JSON.
+
+    Args:
+        d: The object to encode.
+
+    Returns:
+        The JSON text.
+    """
     return json.dumps(d, cls=NumpyArrayEncoder)
 
-def timeSeriesToProfile(var, which,
-                        diveStart, diveStop, diveStride,
-                        binStart, binStop, binSize, ncfilename, extnci=None, x=None, pd_df_c=None):
-    
-    if pd_df_c is None and extnci is None:
-        try:
-            nci = Utils.open_netcdf_file(ncfilename, "r")
-        except Exception:
-            log_error(f"Unable to open {ncfilename}")
-            return (None, None)
-    else:
-        nci = extnci
+def timeSeriesToProfile(var: str, which: int,
+                        diveStart: int, diveStop: int, diveStride: int,
+                        binStart: float, binStop: float, binSize: float, ncfilename: str | pathlib.Path | None,
+                        extnci: netCDF4.Dataset | None = None, x: dict | None = None,
+                        pd_df_c: Utils.PandasCollection | None = None) -> tuple[dict | None, dict | None]:
+    """Bins a timeseries variable into depth profiles, one per dive (or half dive).
 
-    message = {}
-    message[var] = []
-    message['dive'] = []
-    message['which'] = []
-    message['avg_time'] = []
+    Args:
+        var: The variable.
+        which: The halves to make (a Globals.WhichHalf).
+        diveStart: The first dive.
+        diveStop: The last dive.
+        diveStride: The step between dives.
+        binStart: The top bin's depth (m).
+        binStop: The bottom bin's depth (m).
+        binSize: The bin size (m).
+        ncfilename: The timeseries netCDF file, if neither extnci nor pd_df_c is given.
+        extnci: The open timeseries netCDF file.
+        x: The variable's time/depth/values from an earlier call (extractVarTimeDepth), to reuse.
+        pd_df_c: The mission's parquet data, used in place of the netCDF file.
+
+    Returns:
+        The profiles (with their dives, halves, average times and bin depths) and the variable's
+        time/depth/values; (None, None) if the data couldn't be read.
+    """
+    out_dives: list[float] = []
+    out_which: list[int] = []
+    out_avg_time: list[float] = []
 
     # sections.yml allows float top/bottom/bin, so not range(); the same stop gives the same bins for ints
     bins = numpy.arange(binStart, binStop + int(binSize/2), binSize).tolist()
@@ -90,15 +205,21 @@ def timeSeriesToProfile(var, which,
     else:
         arr = numpy.zeros((len(bins) - 1, len(dives)))
 
-    if x is None:
-        if pd_df_c is not None:
+    if pd_df_c is not None:
+        if x is None:
             x = extractVarTimeDepth_pd(pd_df_c, var)
-        else:
+        dive_times = _dive_times_pd(pd_df_c, dives) if x else None
+    else:
+        nci = extnci if extnci is not None else _open_timeseries(ncfilename)
+        if nci is None:
+            return (None, None)
+        if x is None:
             x = extractVarTimeDepth(None, var, extnci=nci)
-
-    if x is None or not x:
-        if pd_df_c is None and extnci is None:
+        dive_times = _dive_times_nc(nci, dives) if x else None
+        if extnci is None:
             nci.close()
+
+    if not x or dive_times is None:  # x None, or an empty dict passed in
         return (None, None)
 
     nan = numpy.empty((len(bins) - 1, ))
@@ -106,42 +227,15 @@ def timeSeriesToProfile(var, which,
 
     i = 0
     for p in dives:
-        if pd_df_c is not None:
-            pq_df = pd_df_c.find_first_col("log_gps_time")
-            if pq_df["trajectory"][pq_df["trajectory"] == p].size == 0:
-                t0 = 0
-                t1 = -1
-                t2 = -1
-            else:
-                log_gps = pq_df.loc[pq_df["trajectory"] == p]["log_gps_time"]
-                #t0, _, t2 = log_gps[log_gps.notna()].to_numpy()
-                t0, _, t2 = log_gps.to_numpy()
-                sg_df = pd_df_c.find_first_col("depth")
-                depth = sg_df["depth"][sg_df["trajectory"] == p]
-                #max_depth_i = numpy.nanargmax(depth[depth.notna()])
-                try:
-                    max_depth_i = numpy.nanargmax(depth)
-                except ValueError:
-                    continue
-                ttime = sg_df["time"][sg_df["trajectory"] == p]
-                #t1 = ttime[ttime.notna()].to_numpy()[max_depth_i]
-                t1 = ttime.to_numpy()[max_depth_i]
-        else:
-            idx = numpy.where(nci.variables['dive_number'][:] == p)[0]
-            if len(idx) == 0:
-                t0 = 0
-                t1 = -1
-                t2 = -1
-            else:
-                t0 = nci.variables['start_time'][idx]
-                t1 = nci.variables['deepest_sample_time'][idx]
-                t2 = nci.variables['end_time'][idx]
+        if p not in dive_times:  # all its depths NaN
+            continue
+        t0, t1, t2 = dive_times[p]
 
         if which in (Globals.WhichHalf.down, Globals.WhichHalf.both):
             ixs = (x['time'] > t0) &(x['time'] < t1)
-            message['dive'].append(p + 0.25)
-            message['which'].append(1)
-            message['avg_time'].append(x['time'][ixs].mean())
+            out_dives.append(p + 0.25)
+            out_which.append(1)
+            out_avg_time.append(x['time'][ixs].mean())
             d = None
             valid = ixs & ~numpy.isnan(x['depth'])
             if sum(1 for x in valid if x) > 0:
@@ -160,9 +254,9 @@ def timeSeriesToProfile(var, which,
 
         if which in (Globals.WhichHalf.up, Globals.WhichHalf.both):
             ixs = (x['time'] > t1) & (x['time'] < t2)
-            message['dive'].append(p + 0.5)
-            message['which'].append(4)
-            message['avg_time'].append(x['time'][ixs].mean())
+            out_dives.append(p + 0.5)
+            out_which.append(4)
+            out_avg_time.append(x['time'][ixs].mean())
             d = None
             valid = ixs & ~numpy.isnan(x['depth'])
             if sum(1 for x in valid if x) > 0:
@@ -181,11 +275,11 @@ def timeSeriesToProfile(var, which,
 
         if which == Globals.WhichHalf.combine:
             ixs = (x['time'] > t0) & (x['time'] < t2)
-            message['dive'].append(p + 0.5)
-            message['which'].append(4)
+            out_dives.append(p + 0.5)
+            out_which.append(4)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", category=RuntimeWarning)
-                message['avg_time'].append(x['time'][ixs].mean())
+                out_avg_time.append(x['time'][ixs].mean())
             d = None
             valid = ixs & ~numpy.isnan(x['depth'])
             if sum(1 for x in valid if x) > 0:
@@ -201,16 +295,23 @@ def timeSeriesToProfile(var, which,
 
             i = i + 1
 
-    message['depth'] = bins
-    message[var] = arr[:,0:i]
-
-    if extnci is None and pd_df_c is None:
-        nci.close()
+    # the keys in the order the JSON has always had
+    message = {var: arr[:,0:i], 'dive': out_dives, 'which': out_which, 'avg_time': out_avg_time, 'depth': bins}
 
     return (message, x)
 
-def getVarNames(nc_filename, ext_nc_file=None, pd_df_c=None):
+def getVarNames(nc_filename: str | pathlib.Path | None, ext_nc_file: netCDF4.Dataset | None = None,
+                pd_df_c: Utils.PandasCollection | None = None) -> list[dict[str, str]]:
+    """Lists the timeseries variables and their dimensions.
 
+    Args:
+        nc_filename: The timeseries netCDF file, if neither ext_nc_file nor pd_df_c is given.
+        ext_nc_file: The open timeseries netCDF file.
+        pd_df_c: The mission's parquet data, used in place of the netCDF file.
+
+    Returns:
+        {"var": name, "dim": dimension} for each variable; empty if the file couldn't be opened (logged).
+    """
     if pd_df_c is not None:
         vars = []
         pq_df_dict = pd_df_c.get_all_dfs()
@@ -223,14 +324,9 @@ def getVarNames(nc_filename, ext_nc_file=None, pd_df_c=None):
                 vars.append({"var":col, "dim":dim})
         return vars
     else:
-        if ext_nc_file is None:
-            try:
-                nc_file = Utils.open_netcdf_file(nc_filename, "r")
-            except Exception:
-                log_error(f"Unable to open {nc_filename}")
-                return None
-        else:
-            nc_file = ext_nc_file
+        nc_file = ext_nc_file if ext_nc_file is not None else _open_timeseries(nc_filename)
+        if nc_file is None:
+            return []
 
         vars = []
 
@@ -274,35 +370,54 @@ def _timeseries_message(x: dict) -> dict | None:
 
     return message
 
-def extractVars(nc_filename, varNames, dive1, diveN, extnci=None, pd_df_c=None):
+def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], dive1: int, diveN: int,
+                extnci: netCDF4.Dataset | None = None, pd_df_c: Utils.PandasCollection | None = None) -> dict | None:
+    """Extracts variables over a range of dives, on a common time base.
+
+    Args:
+        nc_filename: The timeseries netCDF file, if neither extnci nor pd_df_c is given.
+        varNames: The variables.
+        dive1: The first dive.
+        diveN: The last dive (clipped to the last one there is).
+        extnci: The open timeseries netCDF file.
+        pd_df_c: The mission's parquet data, used in place of the netCDF file.
+
+    Returns:
+        The epoch and relative times and each variable's values on the time base of the best-sampled
+        one, or None if the file couldn't be opened or no variable has samples. Variables with no
+        samples in the range, or not in the data set, are left out with a warning.
+    """
     if pd_df_c is not None:
-        pq_df = pd_df_c.find_first_col("trajectory")
-        dmax = pq_df['trajectory'].max()
+        traj_df = pd_df_c.find_first_col("trajectory")
+        gps_df = pd_df_c.find_first_col("log_gps_time")
+        if traj_df is None or gps_df is None:
+            log_error("No trajectory or log_gps_time in the parquet data")
+            return None
+
+        dmax = traj_df['trajectory'].max()
         if dmax < diveN:
             diveN = dmax
 
-        pq_df = pd_df_c.find_first_col("log_gps_time")
-
-        t0 = pq_df.loc[pq_df["trajectory"] == dive1]["log_gps_time"].to_numpy()[0]
-        t2 = pq_df.loc[pq_df["trajectory"] == diveN]["log_gps_time"].to_numpy()[2]
+        t0 = gps_df.loc[gps_df["trajectory"] == dive1]["log_gps_time"].to_numpy()[0]
+        t2 = gps_df.loc[gps_df["trajectory"] == diveN]["log_gps_time"].to_numpy()[2]
 
         x = {}
         for p in varNames:
             x[p] = {}
 
-            pq_df = pd_df_c.find_first_col(p)
-            if pq_df is None:
+            var_df = pd_df_c.find_first_col(p)
+            if var_df is None:
                 continue
 
-            var = pq_df[p].to_numpy()
+            var = var_df[p].to_numpy()
 
             var_t = []
             if p.endswith("time"):
                 var_t = var
             else:
-                for col in pq_df.columns:
+                for col in var_df.columns:
                     if col.endswith("time"):
-                        var_t = pq_df[col].to_numpy()
+                        var_t = var_df[col].to_numpy()
 
             if len(var_t):
                 ixs = (var_t > t0) & (var_t < t2)
@@ -311,14 +426,9 @@ def extractVars(nc_filename, varNames, dive1, diveN, extnci=None, pd_df_c=None):
 
         return _timeseries_message(x)
     else:
-        if extnci is None:
-            try:
-                nci = Utils.open_netcdf_file(nc_filename, "r")
-            except Exception:
-                log_error(f"Unable to open {nc_filename}")
-                return None
-        else:
-            nci = extnci
+        nci = extnci if extnci is not None else _open_timeseries(nc_filename)
+        if nci is None:
+            return None
 
         dmax = max(nci.variables['dive_number'][:])
         if dmax < diveN:
@@ -360,15 +470,21 @@ def extractVars(nc_filename, varNames, dive1, diveN, extnci=None, pd_df_c=None):
 
         return message
 
-def extractVarTimeDepth(nc_filename, varname, extnci=None):
-    if extnci is None:
-        try:
-            nci = Utils.open_netcdf_file(nc_filename, "r")
-        except Exception:
-            log_error(f"Unable to open {nc_filename}")
-            return None
-    else:
-        nci = extnci
+def extractVarTimeDepth(nc_filename: str | pathlib.Path | None, varname: str,
+                        extnci: netCDF4.Dataset | None = None) -> dict | None:
+    """Extracts a variable with its time and (interpolated CTD) depth from a timeseries netCDF file.
+
+    Args:
+        nc_filename: The timeseries netCDF file, if extnci isn't given.
+        varname: The variable.
+        extnci: The open timeseries netCDF file.
+
+    Returns:
+        "time", "depth" and the variable's values, or None if the file or variable is missing.
+    """
+    nci = extnci if extnci is not None else _open_timeseries(nc_filename)
+    if nci is None:
+        return None
 
     if varname not in nci.variables:
         log_warning(f"{varname} not found")
@@ -416,7 +532,16 @@ def extractVarTimeDepth(nc_filename, varname, extnci=None):
 
     return message
 
-def extractVarTimeDepth_pd(pd_df_c, varname):
+def extractVarTimeDepth_pd(pd_df_c: Utils.PandasCollection, varname: str) -> dict | None:
+    """Extracts a variable with its time and (interpolated CTD) depth from the parquet data.
+
+    Args:
+        pd_df_c: The mission's parquet data.
+        varname: The variable.
+
+    Returns:
+        "time", "depth" and the variable's values, or None if they couldn't be extracted (logged).
+    """
     pq_dfs = pd_df_c.find_all_cols(varname)
 
     # TODO - handle this case - add code to migrate data columns
@@ -441,7 +566,7 @@ def extractVarTimeDepth_pd(pd_df_c, varname):
     ctd_df = pd_df_c.find_first_col("ctd_time")
     if ctd_df is None:
         log_warning("Could not get ctd_time/ctd_depth", "exc")
-        return {}
+        return None
 
     #ctd_idx = pq_df["ctd_time"].notna()
     #ctd_depth = pq_df["ctd_depth"][ctd_idx].to_numpy()
@@ -459,7 +584,7 @@ def extractVarTimeDepth_pd(pd_df_c, varname):
             message[varname] = pq_df[varname].to_numpy()
         except Exception:
             log_warning(f"Could not {varname}", "exc")
-            return {}
+            return None
         return message
 
     try:
@@ -478,7 +603,7 @@ def extractVarTimeDepth_pd(pd_df_c, varname):
             
         else:
             log_error(f'no time variable found for {varname}({dim})')
-            return message
+            return None
 
     except Exception:
         log_error(f"Could not extract variable {varname}", "exc")
@@ -486,22 +611,10 @@ def extractVarTimeDepth_pd(pd_df_c, varname):
 
     return message
 
-@dataclasses.dataclass
-class BaseOptsSimple:
-    mission_dir: pathlib.Path
-    parquet_directory: str
-
-
 if __name__ == "__main__":
     if sys.argv[1] == "p":
-        # Parquet
-        base_opts = BaseOptsSimple
-        base_opts.mission_dir = pathlib.Path(sys.argv[2])
-        base_opts.parquet_directory = base_opts.mission_dir / "parquet"
-        #if Utils.setup_parquet_directory(base_opts):
-        #    print("Error setting up parquet directory")
-        #    sys.exit(1)
-        pd_df_c = Utils.read_parquet_pd(base_opts.parquet_directory)
+        # Parquet: p <mission_dir>
+        pd_df_c = Utils.read_parquet_pd(pathlib.Path(sys.argv[2]) / "parquet")
         if pd_df_c is None:
             print("Error reading parquet directory")
             sys.exit(1)

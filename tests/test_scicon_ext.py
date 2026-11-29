@@ -43,7 +43,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import scicon_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import scicon_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 
 def test_process_adcp_dat_failure_with_fake_convertor(
@@ -59,7 +59,7 @@ def test_process_adcp_dat_failure_with_fake_convertor(
     convertor.chmod(0o755)
 
     class FakeBaseOpts:
-        basestation_directory = str(tmp_path)
+        basestation_directory = tmp_path
         sc2mat_convertor = "fake_sc2mat"
 
     scicon_file = str(tmp_path / "sc0000ad.eng.raw")
@@ -282,7 +282,7 @@ def test_process_adcp_dat_convertor_raises(
     convertor.chmod(0o755)
 
     class FakeBaseOpts:
-        basestation_directory = str(tmp_path)
+        basestation_directory = tmp_path
         sc2mat_convertor = "fake_sc2mat"
 
     def raises(*args: object, **kwargs: object) -> None:

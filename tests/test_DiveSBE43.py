@@ -114,7 +114,7 @@ def _assert_leg_trend(depth: np.ndarray, increasing: bool) -> None:
 
 
 @pytest.mark.parametrize("data_dir_name,dive_base,allowed_msgs", test_cases)
-def test_sbe43_dive_climb_alignment(tmp_path, caplog, data_dir_name, dive_base, allowed_msgs):
+def test_sbe43_dive_climb_alignment(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, data_dir_name: str, dive_base: str, allowed_msgs: list[str]) -> None:
     """Builds a mission to netCDF via the real pipeline and checks that
     plot_sbe43()'s dive/climb traces have matching, correctly-aligned x/y data
     for each SBE43 sensor hardware path.
@@ -167,7 +167,7 @@ def test_sbe43_dive_climb_alignment(tmp_path, caplog, data_dir_name, dive_base, 
             _assert_leg_trend(np.asarray(trace.y), increasing=deepening)
 
 
-def test_sbe43_zero_frequency_marked_unsampled(tmp_path, caplog):
+def test_sbe43_zero_frequency_marked_unsampled(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """Dive 4 of the gpctd fixture has a truncated climb-phase telemetry
     upload that leaves raw gpctd_oxygen frequency at exactly 0 Hz for most of
     the dive. Confirms Sensors/sbe43_ext.py now flags those samples

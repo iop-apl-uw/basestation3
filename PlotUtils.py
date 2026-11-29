@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Utility functions for plotting routines"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Utility functions for plotting routines."""
 
 import collections
 
@@ -39,6 +36,7 @@ import collections
 import stat
 import time
 import typing
+from collections.abc import Callable
 
 import gsw
 import netCDF4
@@ -48,6 +46,8 @@ from numpy.typing import NDArray
 
 # pylint: disable=wrong-import-position
 if typing.TYPE_CHECKING:
+    import plotly.graph_objects
+
     import BaseOpts
 
 import NetCDFUtils
@@ -59,14 +59,15 @@ from BaseLog import log_debug, log_error, log_warning
 #
 # Utility Routines
 #
-def get_mission_dive(dive_nc_file, dives_str=None):
-    """Gets common information for all plot headers
+def get_mission_dive(dive_nc_file: netCDF4.Dataset, dives_str: str | None = None) -> str:
+    """Builds a dive plot's header: glider, mission, dive and start time.
 
-    Input:
-         dive_nc_file - netcdf file object
+    Args:
+        dive_nc_file: The dive's netCDF file.
+        dives_str: Text in place of "Dive N" (e.g. for several dives).
 
     Returns:
-         String containing the mission title
+        The header text.
     """
     glider_id = 0
     dive_num = 0
@@ -101,8 +102,15 @@ def get_mission_dive(dive_nc_file, dives_str=None):
     return f"SG{glider_id:03d} {mission_title} {dive_str} Started {start_time}"
 
 
-def get_mission_str(dive_nc_file):
-    """Gets common information for all plot headers"""
+def get_mission_str(dive_nc_file: netCDF4.Dataset) -> str:
+    """Builds a mission plot's header: glider and mission title.
+
+    Args:
+        dive_nc_file: A dive (or mission) netCDF file.
+
+    Returns:
+        The header text.
+    """
     log_id = None
     mission_title = ""
     if "log_ID" in dive_nc_file.variables:
@@ -115,12 +123,14 @@ def get_mission_str(dive_nc_file):
 
 
 def setup_plot_directory(base_opts: BaseOpts.BaseOptions) -> int:
-    """Ensures plot_directory is set in base_opts and creates it if needed
+    """Ensures plot_directory is set in base_opts and creates it if needed.
+
+    Args:
+        base_opts: Options object - plot_directory defaults to <mission_dir>/plots.
 
     Returns:
         0 for success
         1 for failure
-
     """
     if not base_opts.plot_directory:
         base_opts.plot_directory = base_opts.mission_dir / "plots"
@@ -145,12 +155,21 @@ def setup_plot_directory(base_opts: BaseOpts.BaseOptions) -> int:
     return 0
 
 
-def extract_gc_moves(ncf: scipy.io._netcdf.netcdf_file) -> tuple:
-    """
+def extract_gc_moves(ncf: netCDF4.Dataset) -> tuple:
+    """Collects the GC moves and the motor positions over the dive.
+
     Motor positions returned contain positions at all times from the GC table, plus locations
     interpolated from the those positions onto the engineering file time grid.  This is a good
     for plotly based plotting code, but does not accurately where motors may have been between
     GC reported positions.
+
+    Args:
+        ncf: The dive's netCDF file.
+
+    Returns:
+        (gc_moves, roll_time, roll_pos, pitch_time, pitch_pos, vbd_time, vbd_pos, roll_pos_ad,
+        pitch_pos_ad, vbd_pos_ad, vbd_pos_pot1_ad, vbd_pos_pot2_ad); () if the file has neither
+        gc_gcphase nor gc_flags.
     """
     gc_moves = []
 
@@ -359,12 +378,19 @@ def extract_gc_moves(ncf: scipy.io._netcdf.netcdf_file) -> tuple:
 
     eng_time = ncf.variables["time"][:] - ncf.start_time
 
-    def build_dense_motor_vector(motor_pos, motor_time, eng_time):
-        """
-        Creates dense motor position and time vectors that are all gc reported
-        positions, plus interpolated values for the engieering file times
-        """
+    def build_dense_motor_vector(
+        motor_pos: np.ndarray, motor_time: np.ndarray, eng_time: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Merges a motor's GC-reported positions with ones interpolated at the eng file times.
 
+        Args:
+            motor_pos: The GC-reported positions.
+            motor_time: Their times.
+            eng_time: The eng file times.
+
+        Returns:
+            (positions, times), sorted by time.
+        """
         f = Utils.CopyInterp(
             motor_time, motor_pos, fill_value=(motor_pos[0], motor_pos[-1])
         )
@@ -405,9 +431,25 @@ def extract_gc_moves(ncf: scipy.io._netcdf.netcdf_file) -> tuple:
 
 
 def add_gc_moves(
-    fig, gc_moves, data, xaxis="x1", yaxis="y1", convert_to_mins=False, time_range=None
-):
-    """Add the gc move regions to a figure"""
+    fig: plotly.graph_objects.Figure,
+    gc_moves: list[gc_move],
+    data: NDArray | tuple[float, float],
+    xaxis: str = "x1",
+    yaxis: str = "y1",
+    convert_to_mins: bool = False,
+    time_range: np.ndarray | None = None,
+) -> None:
+    """Adds the GC move regions to a figure, as filled boxes spanning the data's range.
+
+    Args:
+        fig: The figure.
+        gc_moves: The GC moves (see extract_gc_moves).
+        data: The plotted values - the boxes span their min to max.
+        xaxis: The x axis to draw on.
+        yaxis: The y axis to draw on.
+        convert_to_mins: Whether the x axis is in minutes (else seconds).
+        time_range: If given, only moves starting or ending within its min and max are drawn.
+    """
     show_label = collections.defaultdict(lambda: True)
     max_time = min_time = None
     if time_range is not None:
@@ -455,7 +497,7 @@ def add_gc_moves(
         show_label[gc_move_colormap[gc.move_type].name] = False
 
 
-gc_move_color = collections.namedtuple("gc_movecolor", ("color", "name"))
+gc_move_color = collections.namedtuple("gc_move_color", ("color", "name"))
 gc_move_colormap = {
     1: gc_move_color("rgba(255, 0, 255, 0.25)", "VBD"),  # Magenta
     2: gc_move_color("rgba(0, 128, 0, 0.25)", "Pitch"),  # Green
@@ -474,7 +516,16 @@ gc_move_depth = collections.namedtuple(
 )
 
 
-def collect_timeouts(dive_nc_file, instr_cls):
+def collect_timeouts(dive_nc_file: netCDF4.Dataset, instr_cls: str) -> tuple[int, np.ndarray]:
+    """Totals an instrument's timeouts and collects their times, over all its profiles.
+
+    Args:
+        dive_nc_file: The dive's netCDF file.
+        instr_cls: The instrument class (the <instr_cls>_timeouts* variables' prefix).
+
+    Returns:
+        (number of timeouts, their times in epoch seconds).
+    """
     timeouts = 0
     timeouts_times = []
 
@@ -566,10 +617,27 @@ MAX_PLAUSIBLE_DEPTH_M = 12000.0
 
 
 def add_sample_range_overlay(
-    base_opts, instr_name, dive_num, time_var, max_depth_i, start_time, fig, f_depth
-):
-    """Add sample grid overlays and sample stats traces to a plot"""
+    base_opts: BaseOpts.BaseOptions,
+    instr_name: str,
+    dive_num: int | np.integer,
+    time_var: np.ndarray | None,
+    max_depth_i: int | np.integer,
+    start_time: float,
+    fig: plotly.graph_objects.Figure,
+    f_depth: Callable[[np.ndarray], np.ndarray],
+) -> None:
+    """Adds sample grid overlays and sample stats traces to a plot.
 
+    Args:
+        base_opts: Options object (for the science grid).
+        instr_name: The instrument's name.
+        dive_num: The dive number.
+        time_var: The instrument's sample times; None skips the overlay.
+        max_depth_i: The index of the deepest sample (dive/climb split).
+        start_time: The dive's start time (unused).
+        fig: The figure.
+        f_depth: Depth at a time.
+    """
     if time_var is None:
         log_warning("time_var is none - skipping range overlay")
         return
@@ -670,14 +738,14 @@ def add_sample_range_overlay(
             time_dive,
             "Dive sample grid",
             "LightGrey",
-            ScienceGrid.find_current_grid(base_opts, dive_num, "a", instr_name),
+            ScienceGrid.find_current_grid(base_opts, int(dive_num), "a", instr_name),
             "a",
         ),
         (
             time_climb,
             "Climb sample grid",
             "DarkGrey",
-            ScienceGrid.find_current_grid(base_opts, dive_num, "b", instr_name),
+            ScienceGrid.find_current_grid(base_opts, int(dive_num), "b", instr_name),
             "b",
         ),
     ):
@@ -858,18 +926,31 @@ def add_sample_range_overlay(
 
 
 def add_timeout_overlays(
-    timeout,
-    timeouts_times,
-    fig,
-    f_depth,
-    instrument_time,
-    max_depth_sample_index,
-    max_depth,
-    start_time,
-    dive_color,
-    climb_color,
-):
-    """Add timeout overlays to a plot"""
+    timeout: int,
+    timeouts_times: np.ndarray,
+    fig: plotly.graph_objects.Figure,
+    f_depth: Callable[[np.ndarray], np.ndarray],
+    instrument_time: np.ndarray,
+    max_depth_sample_index: int | np.integer,
+    max_depth: float,
+    start_time: float,
+    dive_color: str,
+    climb_color: str,
+) -> None:
+    """Adds timeout overlays to a plot, a marker at each timeout's depth.
+
+    Args:
+        timeout: The number of timeouts (unused).
+        timeouts_times: The timeouts' times (epoch seconds).
+        fig: The figure.
+        f_depth: Depth at a time.
+        instrument_time: The instrument's sample times.
+        max_depth_sample_index: The index of the deepest sample (dive/climb split).
+        max_depth: The dive's max depth (sets the markers' height).
+        start_time: The dive's start time (for the hover text).
+        dive_color: The dive markers' color.
+        climb_color: The climb markers' color.
+    """
     timeouts_times_dive = timeouts_times[
         timeouts_times < instrument_time[max_depth_sample_index]
     ]
@@ -943,7 +1024,7 @@ def add_timeout_overlays(
     )
 
 
-def missing_variables(dive_nc_file, names: list[str]) -> list[str]:
+def missing_variables(dive_nc_file: netCDF4.Dataset, names: list[str]) -> list[str]:
     """Lists the variables a plot needs that aren't in a dive file.
 
     For dives without the data a plot needs (bench and lab tests, dives with
@@ -955,14 +1036,20 @@ def missing_variables(dive_nc_file, names: list[str]) -> list[str]:
 
     Returns:
         The names not in dive_nc_file, in the order given.
-
-    Raises:
-        None.
     """
     return [name for name in names if name not in dive_nc_file.variables]
 
 
-def interp_missing_depth(sg_time, sg_depth):
+def interp_missing_depth(sg_time: np.ndarray, sg_depth: np.ndarray) -> np.ndarray:
+    """Fills NaN depths by linear interpolation from the good ones.
+
+    Args:
+        sg_time: The sample times.
+        sg_depth: The depths, possibly with NaNs.
+
+    Returns:
+        The depths with NaNs filled, or sg_depth as it was if it has fewer than 2 good points.
+    """
     sg_depth_good_b = np.logical_not(np.isnan(sg_depth))
     if np.count_nonzero(sg_depth_good_b) < 2:
         log_warning("Fewer than 2 non-nan depth points - skipping interpolation")
@@ -977,6 +1064,17 @@ def interp_missing_depth(sg_time, sg_depth):
 
 
 def Nsquared(ds: netCDF4.Dataset) -> NDArray[np.float64] | None:
+    """Computes the buoyancy frequency squared (N^2) on the dive's CTD samples.
+
+    The dive and climb are binned (5m) and N^2 computed for each, then interpolated back onto the
+    samples.
+
+    Args:
+        ds: The dive's netCDF file.
+
+    Returns:
+        N^2 at each CTD sample, or None if the variables are missing or there are too few good points.
+    """
     if not all(
         ii in ds.variables
         for ii in (

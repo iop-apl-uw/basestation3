@@ -22,24 +22,30 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-sbect basestation sensor extension
-"""
+"""sbect basestation sensor extension."""
+
+import typing
 
 import BaseNetCDF
 import Utils2
 from BaseLog import log_error
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
@@ -123,16 +129,23 @@ def init_sensor(module_name, init_dict=None):
 
 
 # pylint: disable=unused-argument
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    Asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
-    """
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
 
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
+    """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
         return -1
@@ -177,6 +190,9 @@ def asc2eng(base_opts, module_name, datafile=None):
     if sbect_condFreq is not None:
         if sbect_tempFreq is None:
             log_error("CT condFreq column without tempFreq - not converting")
+            return -1
+        if datafile.version is None:
+            log_error("No version for the CT conversion - not converting")
             return -1
         # Rev E (67.00 and later) - just divide by 1000.
         if datafile.version >= 67.0 or is_scct:

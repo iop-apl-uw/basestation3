@@ -28,20 +28,27 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Support for loading and running Sensor extensions"""
+"""Support for loading and running Sensor extensions."""
 
 import collections
 import contextlib
 import math
 import os
+import pathlib
 import re
 import shutil
+from typing import TYPE_CHECKING, Any
 
 import BaseNetCDF
 import LogFile
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error, log_info, log_warning
+
+if TYPE_CHECKING:
+    from BaseOpts import BaseOptions
+    from DataFiles import DataFile
+    from FileMgr import FileCode
 
 known_logger_dict_keys = (
     "logger_prefix",
@@ -56,36 +63,43 @@ known_sensor_dict_keys = ("logger_prefix", "netcdf_metadata_adds")
 
 
 class SensorExtensions:
-    """Object to manage calling sensor extensions"""
+    """Object to manage calling sensor extensions."""
 
     def __init__(
         self,
-        base_opts,
-        sensor_extension_subdirectory="Sensors",
-        sensor_extension_base_name=".sensors",
-    ):
+        base_opts: BaseOptions,
+        sensor_extension_subdirectory: str = "Sensors",
+        sensor_extension_base_name: str = ".sensors",
+    ) -> None:
+        """Finds the sensor extension files (basestation, group and mission).
+
+        Args:
+            base_opts: Options object.
+            sensor_extension_subdirectory: The extensions' directory, under the basestation directory.
+            sensor_extension_base_name: The extension list's file name.
+        """
         self.__base_opts = base_opts
         self.__extension_file_name = None
         self.__extension_directory = None
         self.__se_dict = collections.OrderedDict()
         basestation_directory = base_opts.basestation_directory
-        sensor_extension_directory = os.path.join(
-            basestation_directory, sensor_extension_subdirectory
+        sensor_extension_directory = (
+            pathlib.Path(basestation_directory) / sensor_extension_subdirectory
         )
-        sensor_extension_file_name = os.path.join(
-            sensor_extension_directory, sensor_extension_base_name
+        sensor_extension_file_name = (
+            sensor_extension_directory / sensor_extension_base_name
         )
-        extension_file_name = os.path.abspath(
-            os.path.expanduser(sensor_extension_file_name)
-        )
-        if not os.path.exists(extension_file_name):
+        extension_file_name = sensor_extension_file_name.expanduser().absolute()
+        if not extension_file_name.exists():
             log_info(
                 "No %s file found - skipping %s processing"
                 % (extension_file_name, extension_file_name)
             )
             return
-        if not os.path.exists(sensor_extension_directory):
-            log_error("Sensor extension directory  %s not found")
+        if not sensor_extension_directory.exists():
+            log_error(
+                f"Sensor extension directory {sensor_extension_directory} not found"
+            )
             return
 
         self.__extension_file_name = extension_file_name
@@ -108,25 +122,29 @@ class SensorExtensions:
             self.__mission_extension_file_name = None
             self.__mission_extension_directory = None
 
-    def init_sensor_extensions(self):
-        """Initializes the internal call structures
-        - this may fail, so we run this outside the constructor
+    def init_sensor_extensions(self) -> tuple[dict, int]:
+        """Initializes the internal call structures.
+
+        This may fail, so we run this outside the constructor.
 
         Returns:
-        dictionary of sensor descriptions
-        success:
-            0 - success
-            1 - failure
+            dictionary of sensor descriptions ({} if not enabled or the basestation's list failed)
+            success:
+                0 - success
+                1 - failure
         """
 
         def process_one_extension_file(
-            extension_file_name,
-            extension_directory,
-            additional_search_directory,
-            error_on_missing=False,
-        ):
+            extension_file_name: str | pathlib.Path | None,
+            extension_directory: str | pathlib.Path | None,
+            additional_search_directory: str | pathlib.Path | None,
+            error_on_missing: bool = False,
+        ) -> int:
             log_debug(f"Starting processing on {extension_file_name}")
-            if not os.path.exists(extension_file_name):
+            if (
+                extension_file_name is None
+                or not pathlib.Path(extension_file_name).exists()
+            ):
                 if error_on_missing:
                     log_error(
                         f"{extension_file_name} does not exist - skipping sensor init"
@@ -136,7 +154,7 @@ class SensorExtensions:
                     log_debug(f"{extension_file_name} does not exist - skipping")
                     return 0
             try:
-                with open(extension_file_name, "r") as extension_file:
+                with pathlib.Path(extension_file_name).open("r") as extension_file:
                     return_val = 0
                     for extension_line in extension_file:
                         extension_line = extension_line.rstrip()
@@ -156,7 +174,9 @@ class SensorExtensions:
                             ):
                                 if search_directory is None:
                                     continue
-                                extension_module_name = os.path.join(
+                                # A str: it's the extension's name, passed to every extension
+                                # call as module_name and used as its init_dict key
+                                extension_module_name = os.path.join(  # noqa: PTH118
                                     search_directory, extension_elts[0]
                                 )
                                 if extension_module_name in self.__se_dict:
@@ -164,7 +184,7 @@ class SensorExtensions:
                                         f"{extension_module_name} already loaded - skipping"
                                     )
                                     continue
-                                if not os.path.exists(extension_module_name):
+                                if not pathlib.Path(extension_module_name).exists():
                                     if error_on_missing:
                                         log_error(
                                             f"Extension {extension_module_name} does not exist - skipping"
@@ -175,8 +195,9 @@ class SensorExtensions:
                                         )
                                     continue
 
-                                _, tail = os.path.splitext(extension_module_name)
-                                temp_dict = {}
+                                tail = pathlib.Path(extension_module_name).suffix
+                                # the extension's functions, then its logger/sensor settings (logger_prefix, ...)
+                                temp_dict: dict[str, Any] = {}
                                 if tail == ".py":
                                     extension_module = Utils.loadmodule(
                                         extension_module_name
@@ -316,7 +337,7 @@ class SensorExtensions:
 
         if self.__extension_file_name is None:
             log_warning("Sensor extension not enabled - skipping processing")
-            return (None, 0)
+            return ({}, 0)
 
         ret_val = process_one_extension_file(
             self.__extension_file_name,
@@ -325,7 +346,7 @@ class SensorExtensions:
             error_on_missing=True,
         )
         if ret_val:
-            return (None, 1)
+            return ({}, 1)
 
         if self.__group_extension_file_name:
             ret_val |= process_one_extension_file(
@@ -342,9 +363,14 @@ class SensorExtensions:
 
         return (self.__se_dict, ret_val)
 
-    def process_sensor_extensions(self, processing_func, *args):
-        """Processes the instruments extension file - calling each extension configured for the
-        processing function with the supplied arguments
+    def process_sensor_extensions(self, processing_func: str, *args: object) -> int:
+        """Processes the instruments extension file.
+
+        Calls each extension configured for the processing function with the supplied arguments.
+
+        Args:
+            processing_func: The extension function's name.
+            *args: Passed to the function (after base_opts and the extension's name).
 
         Returns:
             0 - success
@@ -366,8 +392,15 @@ class SensorExtensions:
                     ret_val = 1
         return ret_val
 
-    def process_logger_func(self, logger_prefix, processing_func, *args):
-        """Process a logger function
+    def process_logger_func(
+        self, logger_prefix: str, processing_func: str, *args: object
+    ) -> int:
+        """Process a logger function.
+
+        Args:
+            logger_prefix: The logger's file prefix (e.g. "sc").
+            processing_func: The logger function's name.
+            *args: Passed to the function (after base_opts and the extension's name).
 
         Returns:
             -1 - logger does not support that function
@@ -402,7 +435,7 @@ sensor_extensions: SensorExtensions | None
 
 
 def set_globals() -> None:
-    """Allows globals to be reset externally"""
+    """Allows globals to be reset externally."""
     global sensor_extensions
 
     sensor_extensions = None
@@ -412,13 +445,21 @@ def set_globals() -> None:
 set_globals()
 
 
-def init_extensions(base_opts):
-    """Initializes sensor extensions"""
+def init_extensions(base_opts: BaseOptions) -> tuple[dict, int]:
+    """Initializes sensor extensions.
+
+    Args:
+        base_opts: Options object.
+
+    Returns:
+        The sensor descriptions ({} if none could be loaded - callers carry on without them) and
+        0 for success, 1 for failure.
+    """
     global sensor_extensions  # pylint: disable=global-statement
 
     if sensor_extensions is not None:
         log_error("init_extensions already called - internal error")
-        return (None, 1)
+        return ({}, 1)
 
     BaseNetCDF.register_sensor_dim_info(
         BaseNetCDF.nc_trajectory_info,
@@ -491,8 +532,16 @@ def init_extensions(base_opts):
     return (init_dict, init_ret_val)
 
 
-def process_sensor_extensions(processing_func, *args):
-    """Run a sensor extension function"""
+def process_sensor_extensions(processing_func: str, *args: object) -> int:
+    """Run a sensor extension function.
+
+    Args:
+        processing_func: The extension function's name.
+        *args: Passed to the function (after base_opts and the extension's name).
+
+    Returns:
+        0 for success, 1 for failure.
+    """
     #    global sensor_extensions  # pylint: disable=global-statement
 
     if sensor_extensions is None:
@@ -502,8 +551,17 @@ def process_sensor_extensions(processing_func, *args):
         return sensor_extensions.process_sensor_extensions(processing_func, *args)
 
 
-def process_logger_func(logger_prefix, processing_func, *args):
-    """Runs a logger function"""
+def process_logger_func(logger_prefix: str, processing_func: str, *args: object) -> int:
+    """Runs a logger function.
+
+    Args:
+        logger_prefix: The logger's file prefix (e.g. "sc").
+        processing_func: The logger function's name.
+        *args: Passed to the function (after base_opts and the extension's name).
+
+    Returns:
+        -1 if the logger doesn't support the function, 0 for success, 1 for failure.
+    """
     #    global sensor_extensions
 
     if sensor_extensions is None:
@@ -549,7 +607,7 @@ def cnf_columns(cnf_dict: dict, conf_file_name: str) -> dict[str, tuple[float | 
 
 
 def conf_file_eng_decimal_pts(
-    base_opts,
+    base_opts: BaseOptions | None,
     conf_file_name: str,
     eng_col_names: list[str] | None = None,
     eng_decimal_pts: dict[str, int] | None = None,
@@ -597,13 +655,20 @@ def conf_file_eng_decimal_pts(
     return ret_val
 
 
-def conf_file_asc2eng(base_opts, conf_file_name, datafile):
-    """Configuration file asc2eng processor
+def conf_file_asc2eng(
+    base_opts: BaseOptions, conf_file_name: str, datafile: DataFile
+) -> int:
+    """Configuration file asc2eng processor.
+
+    Args:
+        base_opts: Options object (unused).
+        conf_file_name: The sensor's .cnf file.
+        datafile: The dive's data - the sensor's columns are scaled into its eng columns.
 
     Returns:
-    -1 - error in processing
-     0 - success (data found, processed, and added to datafile)
-     1 - no data found to process
+        -1 - error in processing
+            0 - success (data found, processed, and added to datafile)
+            1 - no data found to process
     """
     cnf_dict, _ = Utils2.read_cnf_file(conf_file_name)
     if cnf_dict is None:
@@ -626,6 +691,9 @@ def conf_file_asc2eng(base_opts, conf_file_name, datafile):
         col_name = f"{prefix}.{col}"
         tmp_col = datafile.remove_col(col_name)
         if tmp_col is not None:
+            if not datafile.eng_dict:
+                log_error(f"No eng data to add {conf_file_name} columns to")
+                return -1
             ret_val = 0
             datafile.eng_cols.append(col_name)
             if columns[col][0] is not None:
@@ -637,16 +705,19 @@ def conf_file_asc2eng(base_opts, conf_file_name, datafile):
     return ret_val
 
 
-def conf_file_init_logger(conf_file_name, init_dict=None):
-    """Configuration file logger (logdev) initialization
+def conf_file_init_logger(conf_file_name: str, init_dict: dict | None = None) -> int:
+    """Configuration file logger (logdev) initialization.
 
     Reads conf file for variable names and populates the init dictionary for later netCDF processing
 
-    Returns:
-    -1 - error in processing
-     0 - success with additional in init_dict
-    """
+    Args:
+        conf_file_name: The .cnf file.
+        init_dict: Updated with the file's netCDF metadata.
 
+    Returns:
+        -1 - error in processing
+            0 - success with additional in init_dict
+    """
     log_debug(f"Starting processing on {conf_file_name}")
 
     ret_val = 0
@@ -660,7 +731,7 @@ def conf_file_init_logger(conf_file_name, init_dict=None):
         init_dict[conf_file_name] = {}
 
     cnf_dict, cnf_nc_meta_dict = Utils2.read_cnf_file(conf_file_name)
-    if cnf_dict is None:
+    if cnf_dict is None or cnf_nc_meta_dict is None:
         return -1
 
     try:
@@ -785,16 +856,19 @@ def conf_file_init_logger(conf_file_name, init_dict=None):
     return ret_val
 
 
-def conf_file_init_sensor(conf_file_name, init_dict=None):
-    """Configuration file sensor initialization
+def conf_file_init_sensor(conf_file_name: str, init_dict: dict | None = None) -> int:
+    """Configuration file sensor initialization.
 
     Reads conf file for variable names and populates the init dictionary for later netCDF processing
 
-    Returns:
-    -1 - error in processing
-     0 - success with additional in init_dict
-    """
+    Args:
+        conf_file_name: The .cnf file.
+        init_dict: Updated with the file's netCDF metadata.
 
+    Returns:
+        -1 - error in processing
+            0 - success with additional in init_dict
+    """
     if init_dict is None:
         log_error("No init_dict supplied for init_sensors - version mismatch?")
         return -1
@@ -804,7 +878,7 @@ def conf_file_init_sensor(conf_file_name, init_dict=None):
         init_dict[conf_file_name] = {}
 
     cnf_dict, cnf_nc_meta_dict = Utils2.read_cnf_file(conf_file_name)
-    if cnf_dict is None:
+    if cnf_dict is None or cnf_nc_meta_dict is None:
         return -1
 
     # log_info("cnf_nc_meta_dict % s" % cnf_nc_meta_dict)
@@ -834,7 +908,7 @@ def conf_file_init_sensor(conf_file_name, init_dict=None):
     if prefix:
         init_dict[conf_file_name]["logger_prefix"] = prefix
         instrument_name = Utils.ensure_basename(
-            name.lower()
+            (name or prefix).lower()
         )  # ensure it looks like a variable name
         # log_info("instrument_name:%s" % instrument_name)
         nc_metadata = {}
@@ -899,9 +973,20 @@ def conf_file_init_sensor(conf_file_name, init_dict=None):
 
 # pytlint: disable=unused-argument
 def conf_file_process_data_files(
-    base_opts, module_name, fc, processed_eng_files, processed_other_files
-):
-    """Processes other files associated with a conf_file
+    base_opts: BaseOptions,
+    module_name: str,
+    fc: FileCode,
+    processed_eng_files: list,
+    processed_other_files: list,
+) -> int:
+    """Processes other files associated with a conf_file.
+
+    Args:
+        base_opts: Options object (unused).
+        module_name: The extension's name (unused).
+        fc: The file to process.
+        processed_eng_files: Eng files made (unused).
+        processed_other_files: The .dat file made is appended here.
 
     Returns:
         0 - success
@@ -917,19 +1002,24 @@ def conf_file_process_data_files(
         return 1
 
 
-def conf_file_add_netcdf_meta(conf_file_name, init_dict=None):
-    """Configuration file sensor initialization
+def conf_file_add_netcdf_meta(
+    conf_file_name: str, init_dict: dict | None = None
+) -> int:
+    """Configuration file sensor initialization.
 
     Reads conf file for variable names and populates the init dictionary for later netCDF processing
 
     This function is mainly for the scicion to add needed meta data for instruments that don't otherwise have
     sensor extensions to define metadata
 
-    Returns:
-    -1 - error in processing
-     0 - success with additional in init_dict
-    """
+    Args:
+        conf_file_name: The .cnf file.
+        init_dict: Updated with the file's netCDF metadata.
 
+    Returns:
+        -1 - error in processing
+            0 - success with additional in init_dict
+    """
     # log_info("In conf_file_add_netcdf_meta")
     if init_dict is None:
         log_error("No init_dict supplied for init_sensors - version mismatch?")

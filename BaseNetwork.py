@@ -28,9 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Processes network files
-"""
+"""Processes network files."""
 
 import calendar
 import collections
@@ -68,7 +66,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -544,7 +542,7 @@ var_template = {
 
 # TODO: Keep this until its clear the template will not be housed in a json file
 def fix_ints(data_type: type, attrs: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """Convert int values from LL (json format) to appropriate size per gliderdac specs
+    """Convert int values from LL (json format) to appropriate size per gliderdac specs.
 
     Args:
         data_type: Numpy scalar type to cast int-valued attributes to.
@@ -568,10 +566,10 @@ def create_ds_var(
     dso: xr.Dataset,
     template: dict[str, typing.Any],
     var_name: str,
-    data: typing.Any,
+    data: typing.Any,  # noqa: ANN401 - scalar, string or array, dispatched on below
     row_coord: np.ndarray | None = None,
 ) -> xr.DataArray:
-    """Creates a DataSet variable with metadata
+    """Creates a DataSet variable with metadata.
 
     Args:
         dso: Output dataset.
@@ -646,8 +644,16 @@ def create_ds_var(
 
 
 def _sglog_pythonpath_env(base_opts: BaseOpts.BaseOptions) -> dict[str, str] | None:
-    """Builds an env with PYTHONPATH set for an sglog checkout under
-    base_opts.basestation_directory/log/src, if one is present."""
+    """Builds an env with PYTHONPATH set for an sglog checkout, if one is present.
+
+    The checkout is under base_opts.basestation_directory/log/src.
+
+    Args:
+        base_opts: Options object.
+
+    Returns:
+        The environment, or None if there's no checkout.
+    """
     sglog_src = base_opts.basestation_directory / "log" / "src"
     if not (sglog_src / "sglog" / "cli.py").is_file():
         return None
@@ -664,7 +670,7 @@ def convert_network_logfile(
     in_file_name: pathlib.Path,
     out_file_name: pathlib.Path | None,
 ) -> pathlib.Path | None:
-    """Converts a network log/eng file to text output
+    """Converts a network log/eng file to text output.
 
     Args:
         base_opts: Basestation options object.
@@ -676,7 +682,6 @@ def convert_network_logfile(
     Returns:
         Path to the converted output file, or None on failure.
     """
-
     env: dict[str, str] | None = None
 
     if base_opts.network_log_decompressor:
@@ -788,7 +793,7 @@ def convert_network_profile(
     in_file_name: pathlib.Path,
     out_file_name: pathlib.Path | None,
 ) -> list[pathlib.Path] | None:
-    """Converts a network ct profile plain text output
+    """Converts a network ct profile plain text output.
 
     The decompressor's output naming depends on the compressed file's
     header style: old-style (single ct data set) files are written to
@@ -810,7 +815,6 @@ def convert_network_profile(
         "_<instrument>.dat" siblings), or None on failure or if the
         decompressor produced no output.
     """
-
     convertor = base_opts.network_profile_decompressor or pathlib.Path(
         "/usr/local/bin/x3decode_ts"
     )
@@ -892,7 +896,7 @@ def convert_network_profile(
 
 
 class log_parser:
-    """Machinery for parsing a network log file"""
+    """Machinery for parsing a network log file."""
 
     # pylint: disable=no-self-use
 
@@ -995,7 +999,7 @@ class log_parser:
         return np.array([np.float64(y) for y in x])
 
     # Adders
-    def add_to_global_table(self, param_name: str, val: typing.Any) -> None:
+    def add_to_global_table(self, param_name: str, val: typing.Any) -> None:  # noqa: ANN401 - each tag's converter
         """Records a scalar parameter value under its tag name.
 
         Args:
@@ -1142,7 +1146,7 @@ class log_parser:
     }
 
     def parse_log_line(self, rs: str) -> None:
-        """Parses a log file line and adds the results to the correct table
+        """Parses a log file line and adds the results to the correct table.
 
         Args:
             rs: A single comma-separated "$TAG,val1,val2,..." log line.
@@ -1222,7 +1226,7 @@ def make_netcdf_network_file(
     network_profile_wl: pathlib.Path | None = None,
     ts_outputfile: bool = False,
 ) -> pathlib.Path | None:
-    """Creates a network netcdf file, from any of the arguments
+    """Creates a network netcdf file, from any of the arguments.
 
     Args:
         network_logfile: Path to the plain-text network logfile.
@@ -1616,10 +1620,7 @@ def check_nlog(
         max_scan_lines: How many leading lines to scan for $ID.
 
     Returns:
-        None if the file looks good, otherwise the problem.
-
-    Raises:
-        Nothing - an unreadable file is a problem.
+        None if the file looks good, otherwise the problem (an unreadable file is one).
     """
     try:
         with network_logfile.open("rb") as f:
@@ -1680,9 +1681,6 @@ def check_nlog_sanity(
 
     Returns:
         None if the file looks sane, otherwise a short reason it doesn't.
-
-    Raises:
-        Nothing.
     """
     problem = check_nlog(network_logfile, expected_sgid, max_scan_lines)
     return None if problem is None else problem.reason
@@ -1691,7 +1689,7 @@ def check_nlog_sanity(
 def make_netcdf_network_files(
     network_files: list[pathlib.Path], processed_files_list: list[pathlib.Path]
 ) -> int:
-    """Takes a list of network files and produces netcdf output files
+    """Takes a list of network files and produces netcdf output files.
 
     Args:
         network_files: List of network files to process (need not have
@@ -1702,7 +1700,6 @@ def make_netcdf_network_files(
     Returns:
         0 on success, non-zero on failure.
     """
-
     ret_val = 0
 
     # Classify each file by role and group by dive number. A dive can have
@@ -1776,7 +1773,7 @@ def make_netcdf_network_files(
 def make_netcdf_network_file_from_perdive(
     ncf_filename: pathlib.Path, ts_outputfile: bool = False
 ) -> pathlib.Path | None:
-    """Processes a per-dive glider netcdf file into a network ncf file
+    """Processes a per-dive glider netcdf file into a network ncf file.
 
     Args:
         ncf_filename: Path to the per-dive glider netcdf file.
@@ -1787,7 +1784,6 @@ def make_netcdf_network_file_from_perdive(
         Path to the created network ncf file, or None if the input file
         lacks the CTD variables needed to build one.
     """
-
     # These match the current on-board binning routine
     # TODO - make these configurable
     bin_width = 5.0
@@ -1981,7 +1977,7 @@ def make_netcdf_network_file_from_perdive_files(
     ncf_filenames: list[pathlib.Path],
     processed_files_list: list[pathlib.Path] | None = None,
 ) -> int:
-    """Processes a list of glider per-dive netcdf files to network ncf file format
+    """Processes a list of glider per-dive netcdf files to network ncf file format.
 
     Args:
         ncf_filenames: List of per-dive glider netcdf files to process.
@@ -2018,7 +2014,7 @@ def main(
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
 ) -> int:
-    """cli test/utility for network file processing and limited basestation extension
+    """Cli test/utility for network file processing and limited basestation extension.
 
     Args:
         instrument_id: Glider instrument id (basestation extension call path only).
@@ -2037,9 +2033,6 @@ def main(
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     # pylint: disable=unused-argument
     if base_opts is None:

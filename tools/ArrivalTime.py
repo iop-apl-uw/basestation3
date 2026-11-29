@@ -27,12 +27,11 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Esitmate time of arrival at target based on past N days run
-"""
+"""Estimates the time of arrival at the current target from the last N days' progress."""
+
 import argparse
-import glob
 import math
-import os
+import pathlib
 import pdb
 import sys
 import time
@@ -46,19 +45,24 @@ from shapely.geometry import LineString, Point
 DEBUG_PDB = False
 
 
-def ddmm2dd(x):
-    """Converts a lat/long from ddmm.mmm to dd.dddd
+def ddmm2dd(x: float) -> float:
+    """Converts a lat/long from ddmm.mmm to dd.dddd.
 
-    Input: x - float in ddmm.mm format
+    Args:
+        x: The position in ddmm.mm format.
 
-    Returns: dd.ddd format of input
-
-    Raises:
+    Returns:
+        The position in decimal degrees.
     """
     return float(int(x / 100.0) + math.fmod(x, 100.0) / 60.0)
 
 
 def main() -> int:
+    """Prints the distance covered over the last days_back days and the estimated arrival at the target.
+
+    Returns:
+        0 on success, 1 if the mission directory is missing or has fewer than two dives.
+    """
     ap = argparse.ArgumentParser(
         "Esitmate time of arrival at target based on past N days run",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -76,17 +80,13 @@ def main() -> int:
     args = vars(ap.parse_args())
 
     days_back = args["days_back"]
-    mission_dir = os.path.expanduser(args["mission_dir"])
+    mission_dir = pathlib.Path(args["mission_dir"]).expanduser()
 
-    if not os.path.exists(mission_dir):
+    if not mission_dir.exists():
         print(f"Dir {mission_dir} does not exists")
         return 1
 
-    cdfs = []
-    for m in glob.glob(os.path.join(f"{mission_dir}/p???????.nc")):
-        cdfs.append(m)
-
-    cdfs = sorted(cdfs)[::-1]
+    cdfs = sorted(mission_dir.glob("p???????.nc"))[::-1]
 
     latest_fix = None
     first_fix = None

@@ -29,23 +29,26 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ##
 
-# To support rebuilding a deployment from scratch, ensure raw data files
-# are lower-cased (see globs in FileMgr), and that required files are present.
-import glob
-import os
+"""Prepares a mission directory rebuilt from a flash card dump.
+
+To support rebuilding a deployment from scratch, ensures raw data files are lower-cased (see globs in
+FileMgr) with an .x extension, and that the required files are present. Run in the mission directory.
+"""
+
+import pathlib
 import shutil
 import sys
 
 if __name__ == "__main__":
     # to rebuild the world
     for required_file in ["comm.log", "sg_calib_constants.m"]:
-        if not os.path.exists(required_file):
+        if not pathlib.Path(required_file).exists():
             print(f"Missing required file: {required_file}")
             sys.exit(1)
 
     report_files_moved = False
     num_files_moved = 0
-    # glob is case-sensitive so we find the upper-cased versions of transmitted files
+    # The glob is case-sensitive so we find the upper-cased versions of transmitted files
     # rename archive (A) files that can from a flash card dump rather than transmitted
     for g in [
         "[A-Z][A-Z][0-9][0-9][0-9][0-9][LDKP][UZTG].[XA]",
@@ -53,8 +56,8 @@ if __name__ == "__main__":
         "[a-z][a-z][0-9][0-9][0-9][0-9][ldkp][uztg].[xa]",
         "[a-z][a-z][0-9][0-9][0-9][0-9][ab][uztg].[xa]",
     ]:
-        for fn in glob.glob(g):
-            fnx = fn.lower()
+        for fn in pathlib.Path().glob(g, case_sensitive=True):
+            fnx = fn.name.lower()
             fnx = fnx[:-1] + "x"  # esnure x extension
             if report_files_moved:
                 print(f"{fn} -> {fnx}")

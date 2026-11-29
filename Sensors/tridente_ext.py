@@ -21,19 +21,22 @@
 ## ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
-"""
-Tridente Sensor extension
-"""
+"""Tridente Sensor extension."""
 
 # For the Tridente, all calibrations are applied on the instrument, so this
 # extension simply generates metadata
 
 import collections
 import re
+import typing
 
 import BaseNetCDF
 import Utils2
 from BaseLog import log_debug, log_error, log_warning
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
 scale_off_pts = collections.namedtuple("scale_off_pts", ("scale", "off", "pts"))
 
@@ -151,9 +154,6 @@ def expand_truck_name(name: str) -> str | None:
     Returns:
         The full instrument name or None if name is not a truck tridente name
         for a known channel combination.
-
-    Raises:
-        None
     """
     m = truck_name_re.match(name)
     if m is None:
@@ -177,8 +177,12 @@ def expand_truck_name(name: str) -> str | None:
     return f"tridente{instnum}{full_chan_str}"
 
 
-def asc2eng(base_opts, module_name, datafile=None) -> int:
-    """Converts truck tridente columns to engineering units and the full instrument name
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts truck tridente columns to engineering units and the full instrument name.
 
     Args:
         base_opts: Command line options
@@ -189,9 +193,6 @@ def asc2eng(base_opts, module_name, datafile=None) -> int:
         -1 - error in processing
          0 - success (data found and processed)
          1 - no data found to process
-
-    Raises:
-        None
     """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")
@@ -222,9 +223,12 @@ def asc2eng(base_opts, module_name, datafile=None) -> int:
 # Needed even though asc2eng renames the data columns - truck timeout class
 # names (from the .dat file) only pass through this hook (see DataFiles.py)
 def remap_engfile_columns_netcdf(
-    base_opts, module, calib_consts=None, column_names=None
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_consts: dict | None = None,
+    column_names: list[str] | None = None,
 ) -> int:
-    """Remaps compressed truck tridente names to the full instrument name space
+    """Remaps compressed truck tridente names to the full instrument name space.
 
     Handles both bare instrument names (timeout class names) and instrument_column
     names (from previously generated .eng files)
@@ -239,9 +243,6 @@ def remap_engfile_columns_netcdf(
         -1 - error in processing
          0 - match found and processed
          1 - no match found
-
-    Raises:
-        None
     """
     if column_names is None:
         log_error(
@@ -259,9 +260,12 @@ def remap_engfile_columns_netcdf(
     return ret_val
 
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
@@ -369,18 +373,23 @@ def init_sensor(module_name, init_dict=None):
 
 
 def eng_decimal_pts(
-    base_opts,
-    module_name,
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
     eng_col_names: list[str] | None = None,
     eng_decimal_pts: dict[str, int] | None = None,
 ) -> int:
-    """
-    eng_decimal_pts mapper
+    """Sets the number of decimal places written for the tridente eng file columns.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        eng_col_names: The eng file's column names.
+        eng_decimal_pts: Updated with each tridente column's decimal places.
+
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
     """
     if eng_col_names is None:
         log_error(

@@ -28,8 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Shared site-registry types and sites.yaml loader for BaseRunnerMulti and
-BaseRunnerPrivExec.
+"""Shared site-registry types and sites.yaml loader for BaseRunnerMulti and BaseRunnerPrivExec.
 
 Both processes load their own SiteConfig table independently, from the same
 sites.yaml, at their own startup - this module is what guarantees they can
@@ -39,8 +38,6 @@ Check a sites.yaml before (re)starting the services:
     python SiteConfig.py check sites.yaml [--no-resolve_users]
     python SiteConfig.py dump sites.yaml        the resolved sites, defaults filled in
 """
-
-from __future__ import annotations
 
 import dataclasses
 import pathlib
@@ -164,11 +161,10 @@ def lookup_user(name: str) -> pwd.struct_passwd:
     Args:
         name: Account name to resolve.
 
+    pwd.getpwnam raises KeyError if name is not a known account on this system.
+
     Returns:
         The pwd database entry for name.
-
-    Raises:
-        KeyError: If name is not a known account on this system.
     """
     return pwd.getpwnam(name)
 
@@ -183,9 +179,6 @@ def resolve_ids(site: SiteConfig) -> bool:
     Returns:
         True if runner_user resolved to a real account, False otherwise
         (logged as an error; site is left unmodified).
-
-    Raises:
-        No exceptions are raised.
     """
     try:
         pw = lookup_user(site.runner_user)
@@ -343,12 +336,10 @@ def _build_site(name: str, entry: dict) -> SiteConfig:
         name: Site name (the entry's key in sites.yaml).
         entry: The site's raw mapping, as loaded from YAML.
 
+    It raises nothing for an entry SiteEntry has validated (check_sites only calls it for those).
+
     Returns:
         The constructed SiteConfig (runner_uid/runner_gid still unresolved).
-
-    Raises:
-        Nothing for an entry SiteEntry has validated (check_sites only calls it
-        for those).
     """
     jail_root = _resolve_path(entry, "jail_root")
     # SiteEntry has already checked the entry (incl. jailed needing jail_root)
@@ -386,9 +377,6 @@ def check_sites(sites_config_path: pathlib.Path, resolve_users: bool = True) -> 
     Returns:
         (sites, problems): sites maps each name to its SiteConfig, or is None if
         there was any problem (fail closed). Each problem is "file:line: where: message".
-
-    Raises:
-        No exceptions are raised.
     """
     path = sites_config_path
     try:
@@ -412,6 +400,7 @@ def check_sites(sites_config_path: pathlib.Path, resolve_users: bool = True) -> 
         except ValidationError as e:
             problems += YamlValidation.format_validation_errors(path, locate, e, prefix=(name,))
             continue
+        assert isinstance(entry, dict)  # SiteEntry only validates a mapping
         site = _build_site(name, entry)
         if resolve_users:
             try:
@@ -444,9 +433,6 @@ def load_sites_config(sites_config_path: pathlib.Path) -> dict[str, SiteConfig] 
         A dict mapping site name to its resolved SiteConfig, or None if the
         file could not be read, was empty/malformed, or any entry failed
         to resolve (already logged via log_error in every such case).
-
-    Raises:
-        No exceptions are raised.
     """
     sites, problems = check_sites(sites_config_path)
     for problem in problems:
@@ -464,9 +450,6 @@ def _site_as_dict(site: SiteConfig) -> dict[str, Any]:
 
     Returns:
         Its fields (paths as strings), without the name.
-
-    Raises:
-        Nothing.
     """
     out = {}
     for field in dataclasses.fields(site):
@@ -485,9 +468,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     Returns:
         0 if the file is valid, 1 if not.
-
-    Raises:
-        Nothing expected.
     """
     import argparse  # noqa: PLC0415 - only the CLI needs these (the services import this module)
 

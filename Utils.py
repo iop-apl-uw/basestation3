@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Misc utility routines"""
+"""Misc utility routines."""
 
 # Important note - due to the wide spread use of Utils in other modules, no routines
 # included in this file should rely on other basestation modules that include other
@@ -36,9 +36,6 @@
 #
 # Utils2.py is the place to put routines that depend on other infrastructure (such as
 # BaseNetCDF)
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
 
 import bz2
 import calendar
@@ -63,7 +60,7 @@ import time
 import types
 import typing
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, Literal
 
 import aiofiles
@@ -82,13 +79,14 @@ import zmq
 import zmq.asyncio
 from numpy.typing import NDArray
 
-import DataFiles
+import BaseOpts
 import Globals
-import LogFile
 
-# Avoid circular input for type checking
+# Only needed for annotations; importing them at load would pull most of basestation into
+# Utils' import (DataFiles -> CalibConst -> BaseNetCDF -> QC -> Utils, half-loaded)
 if typing.TYPE_CHECKING:
-    import BaseOpts
+    import DataFiles
+    import LogFile
 
 from BaseLog import (
     log_alerts,
@@ -98,7 +96,6 @@ from BaseLog import (
     log_info,
     log_warning,
 )
-from BaseType import DT, KT, VT
 
 netcdf4_datatypes_nonchar = (
     # (NC_BYTE)
@@ -136,15 +133,25 @@ netcdf4_datatypes = ("S1", "c") + netcdf4_datatypes_nonchar
 
 
 def open_netcdf_file(
-    filename: str,
+    filename: str | pathlib.Path,
     mode: Literal["r", "w", "r+", "a", "x", "rs", "ws", "r+s", "as"] = "r",
     mask_results: bool = False,
 ) -> netCDF4.Dataset:
+    """Opens a netCDF file (netCDF4.Dataset), removing an existing file first when writing.
+
+    Args:
+        filename: The file.
+        mode: netCDF4's open mode.
+        mask_results: Return masked arrays for missing values (netCDF4's auto mask).
+
+    Returns:
+        The open dataset.
+    """
     # netCDF4 tries to open with a write exclusive, which will fail if some other process has
     # the file open for read.
     if "w" in mode:
         try:
-            os.remove(filename)
+            pathlib.Path(filename).unlink()
         except FileNotFoundError:
             pass
         except Exception:
@@ -154,11 +161,35 @@ def open_netcdf_file(
     return ds
 
 
-def unique(s: list[Any]) -> list[Any]:
+def require[T](value: T | None, name: str) -> T:
+    """The value, for a use where it must be set and returning a failure doesn't work.
+
+    Args:
+        value: The value.
+        name: What it's called, for the error.
+
+    Returns:
+        The value.
+
+    Raises:
+        RuntimeError: The value is None.
+    """
+    if value is None:
+        raise RuntimeError(f"{name} not set")
+    return value
+
+
+def unique(s: Iterable[Any]) -> list[Any]:
     """Return a sorted list of the elements in s, without duplicates.
 
     Sorted, so the order is the same from run to run (a set's order changes with str hash randomization).
     The elements must be hashable and comparable with each other.
+
+    Args:
+        s: The elements.
+
+    Returns:
+        The distinct elements, sorted.
     """
     return sorted(set(s))
 
@@ -236,7 +267,16 @@ def flatten(
     ltype: type | tuple[type, ...] = (list, tuple),
     maxint: int = sys.maxsize,
 ) -> list:
-    """Flatten out a list."""
+    """Flatten out a list, in place.
+
+    Args:
+        inlist: The list - nested elements of ltype are expanded into it.
+        ltype: The types that count as nested lists.
+        maxint: How many leading elements to flatten.
+
+    Returns:
+        inlist, flattened.
+    """
     try:
         # for every possible index
         for ind in range(maxint):
@@ -251,6 +291,14 @@ def flatten(
 
 
 def mod360(degrees: float) -> float:
+    """An angle in degrees, wrapped into [0, 360].
+
+    Args:
+        degrees: The angle.
+
+    Returns:
+        The same angle, 0 to 360 (360 itself is kept).
+    """
     if degrees > 360:
         degrees = math.fmod(degrees, 360)
     if degrees < 0:
@@ -262,6 +310,17 @@ def mod360(degrees: float) -> float:
 def rangeBearing(
     latDeg0: float, longDeg0: float, latDeg1: float, longDeg1: float
 ) -> tuple[float, float, float, float]:
+    """Range and bearing from one position to another, on a flat-earth approximation.
+
+    Args:
+        latDeg0: Start latitude (decimal degrees).
+        longDeg0: Start longitude.
+        latDeg1: End latitude.
+        longDeg1: End longitude.
+
+    Returns:
+        (range m, bearing degrees true, east m, north m).
+    """
     METERS_PER_DEG = 111120.0
 
     diff = METERS_PER_DEG * math.cos(latDeg1 * math.pi / 180)
@@ -302,37 +361,56 @@ def haversine(lat0: float, lon0: float, lat1: float, lon1: float) -> float:
 
 
 def ddmm2dd(x: float) -> float:
-    """Converts a lat/long from ddmm.mmm to dd.dddd
+    """Converts a lat/long from ddmm.mmm to dd.dddd.
 
-    Input: x - float in ddmm.mm format
+    Args:
+        x: The position in ddmm.mm format.
 
-    Returns: dd.ddd format of input
-
-    Raises:
+    Returns:
+        The position in dd.ddd format.
     """
     return float(int(x / 100.0) + math.fmod(x, 100.0) / 60.0)
 
 
 def dd2ddmm(x: float) -> float:
-    """Converts a lat/long from dd.dddd to ddmm.mmm
+    """Converts a lat/long from dd.dddd to ddmm.mmm.
 
-    Input: x - float in dd.ddd format
+    Args:
+        x: The position in dd.ddd format.
 
-    Returns: ddmm.mm format of input
-
-    Raises:
+    Returns:
+        The position in ddmm.mm format.
     """
     dd = int(x)
     return dd * 100.0 + (x - dd) * 60.0
 
 
 def format_lat_lon_dd(lat_lon_dd: float, fmt: str, is_lat: bool) -> str:
-    """Formats a dd.dd lat or lon to a better output format"""
+    """Formats a dd.dd lat or lon to a better output format.
+
+    Args:
+        lat_lon_dd: The position, decimal degrees.
+        fmt: The output format (see format_lat_lon).
+        is_lat: True for a latitude, False for a longitude.
+
+    Returns:
+        The formatted position.
+    """
     return format_lat_lon(dd2ddmm(lat_lon_dd), fmt, is_lat)
 
 
 def format_lat_lon(lat_lon: float, fmt: str, is_lat: bool) -> str:
-    """Formats a ddmm.mm lat or lon to a better output format"""
+    """Formats a ddmm.mm lat or lon to a better output format.
+
+    Args:
+        lat_lon: The position, ddmm.mm.
+        fmt: "ddmm" (N47 39.1234), "nmea" (4739.1234,N), "ddmmss" (N47 39 7.40), "dd" (N47.652057);
+            anything else gives the plain ddmm.mm number.
+        is_lat: True for a latitude (N/S), False for a longitude (E/W).
+
+    Returns:
+        The formatted position.
+    """
     if is_lat:
         prefix = "N" if lat_lon > 0 else "S"
     else:
@@ -371,17 +449,18 @@ def format_lat_lon(lat_lon: float, fmt: str, is_lat: bool) -> str:
 # Lock file primitives
 #
 def create_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) -> int:
-    """Creates a lock file, with the process id as the contents
+    """Creates a lock file, with the process id as the contents.
+
+    Args:
+        base_opts: The options (mission_dir).
+        base_lockfile_name: The lock file's name, in the mission directory.
 
     Returns:
-        0 - success
-        -1 - failure
-    Raises:
-        No exceptions are raised
+        0 for success, -1 for failure (logged).
     """
     lock_file_name = base_opts.mission_dir / base_lockfile_name
     try:
-        with open(lock_file_name, "w") as fo:
+        with lock_file_name.open("w") as fo:
             fo.write("%d" % os.getpid())
     except Exception:
         log_error("Could not create %s" % lock_file_name, "exc")
@@ -391,21 +470,21 @@ def create_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) -
 
 
 def cleanup_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) -> int:
-    """Removes the lock file
+    """Removes the lock file.
+
+    Args:
+        base_opts: The options (mission_dir).
+        base_lockfile_name: The lock file's name, in the mission directory.
 
     Returns:
-        0 - success
-        -1 - failure
-
-    Raises:
-        No excpetions are raised
+        0 for success (or no lock file), -1 for failure (logged).
     """
     lock_file_name = base_opts.mission_dir / base_lockfile_name
-    if not os.path.exists(lock_file_name):
+    if not lock_file_name.exists():
         log_info(f"lock_file {lock_file_name} does not exist - no removal needed")
         return 0
     try:
-        os.remove(lock_file_name)
+        lock_file_name.unlink()
     except Exception:
         log_error("Could not remove %s" % lock_file_name, "exc")
         return -1
@@ -414,7 +493,10 @@ def cleanup_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) 
 
 
 def check_for_pid(pid: int) -> int:
-    """Checks for a pid on the system
+    """Checks for a pid on the system.
+
+    Args:
+        pid: The process id.
 
     Returns:
         True - PID exists
@@ -428,7 +510,11 @@ def check_for_pid(pid: int) -> int:
 
 
 def wait_for_pid(pid: int, timeout: float) -> bool:
-    """Waits for a pid to disappear from the system, bounded by the timeout
+    """Waits for a pid to disappear from the system, bounded by the timeout.
+
+    Args:
+        pid: The process id.
+        timeout: How long to wait, in seconds.
 
     Returns:
         True - PID still exists at the end of the timeout
@@ -445,7 +531,11 @@ def wait_for_pid(pid: int, timeout: float) -> bool:
 
 
 def check_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) -> int:
-    """Check the lock files contents and if exists, check to see if the pid in the lockfile still exists in the system
+    """Check the lock files contents and if exists, check to see if the pid in the lockfile still exists in the system.
+
+    Args:
+        base_opts: Command-line options (mission_dir, ignore_lock).
+        base_lockfile_name: The lock file's name, in mission_dir.
 
     Returns:
         0 - lock file did not exist, or lock file is orphaned
@@ -457,9 +547,9 @@ def check_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) ->
         return 0
     else:
         lock_file_name = base_opts.mission_dir / base_lockfile_name
-        if os.path.exists(lock_file_name):
+        if lock_file_name.exists():
             try:
-                fi = open(lock_file_name, "r")  # noqa: SIM115
+                fi = lock_file_name.open("r")  # noqa: SIM115
             except Exception:
                 log_error(
                     "Could not open the log file to check PID - ignoring PID check"
@@ -486,17 +576,23 @@ def check_lock_file(base_opts: BaseOpts.BaseOptions, base_lockfile_name: str) ->
 
 
 def bzip_decompress(input_file_name: str, output_file_name: str) -> int:
-    """Decompess the input name to the output name
-    Return 0 for success, 1 for failure
+    """Decompresses a bzip2 file.
+
+    Args:
+        input_file_name: The compressed file.
+        output_file_name: Where the decompressed data goes.
+
+    Returns:
+        0 for success, 1 for failure (logged).
     """
     try:
-        input_file = open(input_file_name, "rb")  # noqa: SIM115
+        input_file = pathlib.Path(input_file_name).open("rb")  # noqa: SIM115
     except OSError as exception:
         log_error("Could not open %s (%s)" % (input_file_name, exception.args))
         return 1
 
     try:
-        output_file = open(output_file_name, "wb")  # noqa: SIM115
+        output_file = pathlib.Path(output_file_name).open("wb")  # noqa: SIM115
     except OSError as exception:
         log_error("Could not open %s (%s)" % (output_file_name, exception.args))
         return 1
@@ -525,19 +621,26 @@ def bzip_decompress(input_file_name: str, output_file_name: str) -> int:
 
 
 class Timeout(Exception):
-    """Defines an exception for timeout"""
+    """Defines an exception for timeout."""
 
 
 def _timeout(signum: int, frame: types.FrameType | None) -> None:
-    """Raises the timeout exception"""
+    """Raises the timeout exception."""
     raise Timeout()
 
 
 def which(program: str) -> str | None:
-    """Searches PATH for a program"""
+    """Searches PATH for a program.
+
+    Args:
+        program: The program - a bare name is searched for on PATH, a path is checked as is.
+
+    Returns:
+        The executable's path, or None if not found.
+    """
 
     def is_exe(fpath: str) -> bool:
-        return os.path.isfile(fpath) and os.access(fpath, os.X_OK)
+        return pathlib.Path(fpath).is_file() and os.access(fpath, os.X_OK)
 
     fpath, _ = os.path.split(program)
     if fpath:
@@ -545,7 +648,7 @@ def which(program: str) -> str | None:
             return program
     else:
         for path in os.environ["PATH"].split(os.pathsep):
-            exe_file = os.path.join(path, program)
+            exe_file = str(pathlib.Path(path) / program)
             if is_exe(exe_file):
                 return exe_file
 
@@ -553,19 +656,20 @@ def which(program: str) -> str | None:
 
 
 def read_from_process(p: subprocess.Popen[bytes]) -> io.BytesIO:
-    """Reads stdout and stdeerr from a running process until complete
+    """Reads stdout and stderr from a running process until it exits.
+
     Args:
-        p: open process (from subprocess.Popen)
+        p: The open process (from subprocess.Popen).
 
     Returns:
-        Byte stream of stdout and stderr output from the process
-
+        Byte stream of stdout and stderr output from the process.
     """
     outf = io.BytesIO()
+    streams = [s for s in (p.stdout, p.stderr) if s is not None]  # both, with stdout/stderr=PIPE
     while p.returncode is None:
         p.poll()
 
-        ready = select.select([p.stdout, p.stderr], [], [], 0.1)
+        ready = select.select(streams, [], [], 0.1)
 
         if p.stderr and p.stderr in ready[0]:
             data = p.stderr.read(1024)
@@ -588,8 +692,16 @@ def read_from_process(p: subprocess.Popen[bytes]) -> io.BytesIO:
 def run_cmd_shell(
     cmd: str, timeout: int = 0, env: dict[str, str] | None = None
 ) -> tuple[int | None, io.BytesIO | None]:
-    """Runs a program with arguments in a shell context"""
+    """Runs a program with arguments in a shell context.
 
+    Args:
+        cmd: The command line.
+        timeout: Seconds to wait before giving up; 0 waits for it to finish.
+        env: The environment to run it in (default: this process's).
+
+    Returns:
+        (exit status - None on a timeout, the combined stdout/stderr output).
+    """
     p = subprocess.Popen(
         cmd,
         env=env,
@@ -622,8 +734,18 @@ def run_cmd_shell(
 
 
 # TODO - create a single type here for the eng file return
-def read_eng_file(eng_file_name: str | pathlib.Path) -> dict[str, dict | list] | None:
-    """Reads and eng file, returning the column headers and data in a dictionary
+class EngFileContents(typing.TypedDict):
+    """What read_eng_file returns."""
+
+    file_header: list[str]
+    data: dict[str, NDArray]
+
+
+def read_eng_file(eng_file_name: str | pathlib.Path) -> EngFileContents | None:
+    """Reads and eng file, returning the column headers and data in a dictionary.
+
+    Args:
+        eng_file_name: The eng file.
 
     Returns:
         Dictionary with eng file headers and data if successful
@@ -635,7 +757,7 @@ def read_eng_file(eng_file_name: str | pathlib.Path) -> dict[str, dict | list] |
     columns_header_pattern = re.compile(r"^%columns:\s*(?P<value>.*)")
 
     try:
-        eng_file = open(eng_file_name, "r")  # noqa: SIM115
+        eng_file = pathlib.Path(eng_file_name).open("r")  # noqa: SIM115
     except OSError:
         log_error("Could not open %s for reading" % (eng_file_name))
         return None
@@ -707,21 +829,20 @@ def read_eng_file(eng_file_name: str | pathlib.Path) -> dict[str, dict | list] |
 
 
 def ctr_1st_diff(y: NDArray, x: NDArray) -> NDArray:
-    """Compute centered first-difference approximation to the
-    first derivative of y with respect to x.
+    """Centered first-difference approximation to the first derivative of y with respect to x.
 
-    Usage: ctr_1st_diff(y, x)
+    This was called ctr1stdiffderiv in the original MATLAB code.
 
-    Input: two scalar arrays of equal length
+    Args:
+        y: The values.
+        x: Where they are (same length as y).
 
-    Returns: dy/dx
+    Returns:
+        dy/dx.
 
     Raises:
-      Any exceptions raised are considered critical errors and not expected
-    Note:
-      This was called ctr1stdiffderiv in the original MATLAB code
+        ValueError: y and x are different lengths.
     """
-
     # Check for equal length of scalar arrays
     if len(y) != len(x):
         # log_error("Lengths of scalar arrays are unequal -- bailing out of ctr_1st_diff")
@@ -736,14 +857,32 @@ def ctr_1st_diff(y: NDArray, x: NDArray) -> NDArray:
     return dydx
 
 
-def pol2cart(theta: NDArray, r: NDArray) -> tuple[NDArray, NDArray]:
-    """theta in radians"""
+def pol2cart(
+    theta: NDArray | float, r: NDArray | float
+) -> tuple[NDArray | float, NDArray | float]:
+    """Converts polar coordinates to cartesian.
+
+    Args:
+        theta: The angle, radians.
+        r: The radius.
+
+    Returns:
+        (x, y).
+    """
     z = r * np.exp(1j * theta)  # convert to complex
     return np.real(z), np.imag(z)
 
 
 def cart2pol(x: NDArray, y: NDArray) -> tuple[NDArray, NDArray]:
-    """returns theta (radians), r"""
+    """Converts cartesian coordinates to polar.
+
+    Args:
+        x: The x values.
+        y: The y values.
+
+    Returns:
+        (theta in radians, r).
+    """
     z = x + 1j * y  # convert to complex
     return np.angle(z), np.abs(z)
 
@@ -751,8 +890,7 @@ def cart2pol(x: NDArray, y: NDArray) -> tuple[NDArray, NDArray]:
 # http://staff.washington.edu/bdjwww/medfilt.py
 # def medfilt1(x=None, L=None):
 def medfilt1(x: NDArray, L: int) -> NDArray | None:
-    """
-    A simple median filter for 1d numpy arrays.
+    """A simple median filter for 1d numpy arrays.
 
     Performs a discrete one-dimensional median filter with window
     length L to input vector x. produces a vector the same size
@@ -760,15 +898,15 @@ def medfilt1(x: NDArray, L: int) -> NDArray | None:
     outside of x used in producing the median filtered output.
     (upon error or exception, returns None.)
 
-    inputs:
-        x, Python 1d list or tuple or Numpy array
-        L, median filter window length
-    output:
-        xout, Numpy 1d array of median filtered result; same size as x
-
     bdj, 5-jun-2009
-    """
 
+    Args:
+        x: Python 1d list or tuple or Numpy array.
+        L: Median filter window length.
+
+    Returns:
+        Numpy 1d array of median filtered result, the same size as x; None on an error.
+    """
     # input checks and adjustments --------------------------------------------
     try:
         N = len(x)
@@ -947,97 +1085,83 @@ def fit_pressure_slope(
     return float(slope)
 
 
-def intersect(list1: list, list2: list) -> list:
-    """Return the intersection of two lists
-    Inputs:
-    list1,list2 - the lists
+def intersect(list1: Iterable, list2: Iterable) -> list:
+    """The intersection of two lists.
+
+    Args:
+        list1: A list.
+        list2: Another.
 
     Returns:
-    their set intersection
-
-    Raises:
-    None
+        Their set intersection, sorted.
     """
     return np.intersect1d(np.array(list1, object), np.array(list2, object)).tolist()
 
 
-def union(list1: list, list2: list) -> list:
-    """Return the union of two lists
-    Inputs:
-    list1,list2 - the lists
+def union(list1: Iterable, list2: Iterable) -> list:
+    """The union of two lists.
+
+    Args:
+        list1: A list.
+        list2: Another.
 
     Returns:
-    their set union
-
-    Raises:
-    None
+        Their set union, sorted.
     """
     # ensures unique()
     return np.union1d(np.array(list1, object), np.array(list2, object)).tolist()
     # return union1d(array(list1), array(list2)).tolist()
 
 
-def setdiff(list1: list, list2: list) -> list:
-    """Return the set difference of two lists
-    Inputs:
-    list1,list2 - the lists
+def setdiff(list1: Iterable, list2: Iterable) -> list:
+    """The set difference (list1 - list2) of two lists.
+
+    Args:
+        list1: A list.
+        list2: Another.
 
     Returns:
-    their set difference
-
-    Raises:
-    None
+        Their set difference, sorted.
     """
-
     # return  np.setdiff1d(np.array(list1, object), np.array(list2, object)).tolist()
     return sorted(list(set(list1) - set(list2)))
 
 
 def sort_i(list1: list) -> list:
-    """Sort a list of indices, returning a list
-    Handles arrays
+    """Sorts a list (or array) of indices, returning a list.
 
-    Inputs:
-    list1 - the list or array
+    Args:
+        list1: The list or array.
 
     Returns:
-    a list, sorted ascending
-
-    Raises:
-    None
+        A list, sorted ascending.
     """
     t_list1 = np.sort(list1)
     return t_list1.tolist()
 
 
-def index_i(list1: list, list_i: list[int] | NDArray[np.intp]) -> list:
-    """Return a list of elements of list1 selected by indicices in list_i
-    E.g., under numpy list1[list_i] but handles lists and returns lists...
+def index_i(list1: Iterable, list_i: list[int] | NDArray[np.intp]) -> list:
+    """The elements of list1 at the indices in list_i - numpy's list1[list_i], for lists too.
 
-    Inputs:
-    list1 - the list or array
-    list_i - the list or array of indices
+    Args:
+        list1: The list or array.
+        list_i: The list or array of indices.
 
     Returns:
-    a list of elements
-
-    Raises:
-    None
+        A list of the elements.
     """
     return np.array(list1)[list_i].tolist()
 
 
-def succinct_elts(elts: list, matlab_offset: int = 1) -> str:
-    """Return a string of elts, succinctly showing runs of consecutive values, if any
-    Inputs:
-    elts - a set of integers
-    matlab_offset - offset to use if these are NOT indices
+def succinct_elts(elts: Iterable, matlab_offset: int = 1) -> str:
+    """A string of integers that shows runs of consecutive values succinctly (e.g. "1:4 7").
+
+    Args:
+        elts: A set of integers.
+        matlab_offset: Added to each value (1 shows indices MATLAB style).
 
     Returns:
-    selts - a succinct string
-
-    Raises:
-    None
+        The succinct string.
     """
     t_elts = np.sort(unique(elts))
     t_elts = t_elts + matlab_offset
@@ -1062,8 +1186,17 @@ def succinct_elts(elts: list, matlab_offset: int = 1) -> str:
     return selts
 
 
-def get_key(dict_d: dict[KT, VT], key: KT, default: DT | None = None) -> VT | DT | None:
-    """Looks for key in dict_d, returns that value otherwise returns default (like getattr but for dicts)"""
+def get_key[KT, VT, DT](dict_d: dict[KT, VT], key: KT, default: DT | None = None) -> VT | DT | None:
+    """Looks for key in dict_d, returns that value otherwise returns default (like getattr but for dicts).
+
+    Args:
+        dict_d: The dictionary.
+        key: The key.
+        default: What to return if key isn't in dict_d.
+
+    Returns:
+        dict_d[key], or default.
+    """
     try:
         return dict_d[key]
     except KeyError:
@@ -1071,7 +1204,15 @@ def get_key(dict_d: dict[KT, VT], key: KT, default: DT | None = None) -> VT | DT
 
 
 def Oxford_comma(strings: list[str], connector: str = "and") -> str:
-    """Returns a string of string elements, in given order, serial comma-separated according to the Oxford rule."""
+    """Returns a string of string elements, in given order, serial comma-separated according to the Oxford rule.
+
+    Args:
+        strings: The elements.
+        connector: The word before the last element.
+
+    Returns:
+        The joined string ("" for no elements).
+    """
     n = len(strings)
     if n == 0:
         return ""
@@ -1090,16 +1231,13 @@ def Oxford_comma(strings: list[str], connector: str = "and") -> str:
 
 
 def ensure_basename(basename: str) -> str:
-    """Returns basename with problematic filename characters replaced
+    """Returns basename with problematic filename characters replaced.
 
-    Inputs:
-    basename - string
+    Args:
+        basename: The name.
 
     Returns:
-    basename possibly modified
-
-    Raises:
-    None
+        The name, possibly modified.
     """
     return (
         basename.replace(" ", "_").replace(",", "_").replace("/", "_").replace("&", "_")
@@ -1119,9 +1257,6 @@ def mission_title_basename(calib_consts: dict | None) -> str:
     Returns:
         The mission title with problematic filename characters replaced, or
         "UNKNOWN" if there is no usable title.
-
-    Raises:
-        None.
     """
     mission_title = calib_consts.get("mission_title") if calib_consts else None
     if not isinstance(mission_title, str) or not mission_title:
@@ -1168,10 +1303,7 @@ def get_commit_id(basestation_directory: pathlib.Path | str) -> tuple[str | None
         characters (matching `git describe --always` on an untagged
         checkout), or `(None, reason)` if it can't be determined - e.g. no
         `.git` at all when installed from a release tarball, or `.git`
-        unreadable by the running account.
-
-    Raises:
-        Nothing - all errors are reported through `reason`.
+        unreadable by the running account. All errors are reported through `reason`.
     """
     dot_git = pathlib.Path(basestation_directory) / ".git"
     try:
@@ -1234,9 +1366,6 @@ def log_version_banner(base_opts: BaseOpts.BaseOptions) -> None:
 
     Returns:
         None.
-
-    Raises:
-        Nothing.
     """
     log_info(
         "Basestation version: %s; QC version: %s"
@@ -1251,7 +1380,14 @@ def log_version_banner(base_opts: BaseOpts.BaseOptions) -> None:
 
 
 def check_versions(base_opts: BaseOpts.BaseOptions) -> None:
-    """Checks and reports versions of various libraries"""
+    """Checks and reports versions of various libraries.
+
+    Args:
+        base_opts: Command-line options (for the version banner).
+
+    Raises:
+        RuntimeError: Python, numpy, scipy or seawater is older than the required version.
+    """
     log_version_banner(base_opts)
 
     # Check python version
@@ -1336,7 +1472,14 @@ def check_versions(base_opts: BaseOpts.BaseOptions) -> None:
 
 
 def normalize_version(v: str | float | int) -> list[int]:
-    """Normalizes version stamps"""
+    """Normalizes version stamps, for comparing.
+
+    Args:
+        v: The version ("2.13.0", or the float some very old versions were stored as).
+
+    Returns:
+        Its parts as ints, trailing zero parts dropped.
+    """
     if not isinstance(v, str):
         v = str(
             v
@@ -1345,7 +1488,14 @@ def normalize_version(v: str | float | int) -> list[int]:
 
 
 def is_integer(s: str) -> bool:
-    """Test a string to see if converts to an integer"""
+    """Test a string to see if converts to an integer.
+
+    Args:
+        s: The string.
+
+    Returns:
+        True if int(s) works.
+    """
     try:
         int(s)
         return True
@@ -1354,7 +1504,14 @@ def is_integer(s: str) -> bool:
 
 
 def is_float(s: str) -> bool:
-    """Test a string to see if converts to an float"""
+    """Test a string to see if converts to an float.
+
+    Args:
+        s: The string.
+
+    Returns:
+        True if float(s) works.
+    """
     try:
         float(s)
         return True
@@ -1365,14 +1522,16 @@ def is_float(s: str) -> bool:
 def remap_column_names(
     replace_dict: dict[str, str], column_names: list[str] | None = None
 ) -> int:
-    """
-    Called from various sensor extensions to remap column headers from older .eng files to
-    current naming standards for netCDF output.  Updates column_names by side-effect and
-    preserves order of names.
+    """Remaps older .eng column names to the current netCDF naming (for the sensor extensions).
+
+    Updates column_names in place, keeping their order.
+
+    Args:
+        replace_dict: Old name -> new name.
+        column_names: The column names.
 
     Returns:
-    0 - at least one column name replaced
-    1 - no replacements made
+        0 if at least one name was replaced, 1 if none, -1 if there were no names.
     """
     if column_names is None:
         log_error(
@@ -1390,17 +1549,24 @@ def remap_column_names(
 
 def remap_dict_from_sg_calib(
     calib_consts: dict[str, str | int | float], remap_str: str
-) -> dict[str, str | int | float] | None:
-    """
-    Retries a remap dictionary from the sg_calib_constants.m variable remap_eng_cols.
-    This variable is of the form remap_eng_cols='oldname:newname,oldname,newname';
+) -> dict[str, str]:
+    """Retrieves a remap dictionary from an sg_calib_constants.m variable such as remap_eng_cols.
+
+    The variable is of the form remap_eng_cols='oldname:newname,oldname,newname';
+
+    Args:
+        calib_consts: The calibration constants.
+        remap_str: The variable's name.
+
+    Returns:
+        Old name -> new name; empty if the variable isn't set or can't be parsed (logged).
     """
     if remap_str not in calib_consts:
-        return None
+        return {}
     remap_val = calib_consts[remap_str]
     if not isinstance(remap_val, str):
         log_error(f"{remap_str}={remap_val} must be a string value")
-        return None
+        return {}
     remap_dict = {}
     try:
         splits = remap_val.split(",")
@@ -1412,15 +1578,24 @@ def remap_dict_from_sg_calib(
         log_error(
             "Could not process remap_eng_cols from sg_calib_contants.m (%s)", "exc"
         )
-        return None
+        return {}
 
 
 def nearest_indices(
     first_values_v: NDArray, second_values_v: NDArray
 ) -> tuple[list, list]:
-    """For each entry in first_values_v, find the index of the nearest second_values_v
-    Assumes both values_v arrays increase monotonically
-    NOTE: It is possible for indices to be duplicated; return indices where that occurred
+    """For each entry in first_values_v, finds the index of the nearest entry in second_values_v.
+
+    Both arrays must increase monotonically. An index can come up more than once; where it does is
+    returned too.
+
+    Args:
+        first_values_v: The values to look up.
+        second_values_v: The values to find the nearest of.
+
+    Returns:
+        (indices, duplicates): an index into second_values_v for each first value, and the positions
+        where an index was repeated.
     """
     first_np = len(first_values_v)
     second_np = len(second_values_v)
@@ -1450,10 +1625,19 @@ def interp1d(
     second_epoch_time_s_v: NDArray,
     kind: str = "linear",
 ) -> NDArray:
-    """For each data point data_v at first_epoch_time_s_v, determine the value at second_epoch_time_s_v
-    Interpolate according to type
-    Assumes both epoch_time_s_v arrays increase monotonically
-    Ensures first_epoch_time_s_v and data_v cover second_epoch_time_s_v using 'nearest' values
+    """Interpolates data_v, sampled at first_epoch_time_s_v, onto second_epoch_time_s_v.
+
+    Both time arrays must increase monotonically. Where second_epoch_time_s_v goes beyond the first,
+    the nearest data value is used.
+
+    Args:
+        first_epoch_time_s_v: The data's times.
+        data_v: The data.
+        second_epoch_time_s_v: The times wanted.
+        kind: scipy.interpolate.interp1d's kind.
+
+    Returns:
+        The data at second_epoch_time_s_v.
     """
     # add 'nearest' data item to the ends of data and first_epoch_time_s_v
     if second_epoch_time_s_v[0] < first_epoch_time_s_v[0]:
@@ -1484,9 +1668,18 @@ def invert_sparton_correction(
     coef2: float,
     coef3: float,
 ) -> NDArray:
-    """Given corrected angles (pitch or roll) and the alternative (roll or pitch)
-    corrected angles, plus the correction coefficients (for pitch or roll)
-    compute the originally measured angles from the compass
+    """Recovers the compass's measured angles from Sparton-corrected ones (Newton-Raphson).
+
+    Args:
+        corrected_angle_degrees_v: The corrected angles (pitch or roll).
+        prc_degrees_v: The other corrected angles (roll or pitch).
+        coef0: Correction coefficient 0 (for the angle being inverted).
+        coef1: Correction coefficient 1.
+        coef2: Correction coefficient 2.
+        coef3: Correction coefficient 3.
+
+    Returns:
+        The measured angles (degrees).
     """
     # Newton-Raphson on our pitch/roll eqn
     corrected_angle_radians_v = np.radians(corrected_angle_degrees_v)
@@ -1508,12 +1701,18 @@ def invert_sparton_correction(
 def compute_oxygen_saturation(
     temp_cor_v: NDArray, salin_cor_v: NDArray | float
 ) -> tuple[NDArray, NDArray, NDArray]:
-    """Compute (max) oxygen saturation (solubility) (uM/L)
-    at standard air and pressure (1013hPa) for fresh and seawater at given temperature and salinity
+    """Computes (max) oxygen saturation (solubility, uM/L) at standard air and pressure (1013hPa).
 
-    Garcia and Gordon, 'Oxygen solubility in seawater: Better fitting equations'
-    Limnol. Oceanogr. 37(6), 1992 1307-1312
-    Equation (8) page 1310
+    For fresh and seawater at the given temperature and salinity. Garcia and Gordon, 'Oxygen solubility
+    in seawater: Better fitting equations', Limnol. Oceanogr. 37(6), 1992 1307-1312, Equation (8) page 1310.
+
+    Args:
+        temp_cor_v: Temperature (degrees C).
+        salin_cor_v: Salinity (PSU).
+
+    Returns:
+        (oxygen_sat_seawater_um_kg_v, oxygen_sat_fresh_water_um_kg_v, oxygen_sat_salinity_adjustment_v):
+        the solubility in seawater and in fresh water, and their ratio (a scale factor).
     """
     # Constants for calculation of Oxygen saturation,
     # which depends on temperature and salinity only
@@ -1577,41 +1776,43 @@ def nan_helper(
 ) -> tuple[NDArray[np.bool_], Callable[[NDArray[np.bool_]], NDArray[np.intp]]]:
     """Helper to handle indices and logical indices of NaNs.
 
-    Input:
-        - y, 1d numpy array with possible NaNs
-    Output:
-        - nans, logical indices of NaNs
-        - index, a function, with signature indices= index(logical_indices),
-          to convert logical indices of NaNs to 'equivalent' indices
     Example:
         >>> # linear interpolation of NaNs
         >>> nans, x= nan_helper(y)
         >>> y[nans]= np.interp(x(nans), x(~nans), y[~nans])
+
+    Args:
+        y: 1d numpy array with possible NaNs.
+
+    Returns:
+        (nans, index): the logical indices of the NaNs, and a function, indices = index(logical_indices),
+        converting logical indices to 'equivalent' indices.
     """
     return np.isnan(y), lambda z: z.nonzero()[0]
 
 
 def basestation_cmp_function(a: pathlib.Path, b: pathlib.Path) -> Literal[-1, 0, 1]:
-    """Compares two archived targets files, sorting in reverse chronilogical order (most recent one first)
-    based on standard basesation back command file naming convention
+    """Compares two archived input files for a most-recent-first sort.
 
-    Input:
-       a, b - strings containing basestation back input file names
-              Note: these name must contain at least the dive postfix
+    Uses the basestation's backup naming for input files (cmdfile.<dive> or cmdfile.<dive>.<counter>);
+    the names must have at least the dive suffix.
+
+    Args:
+        a: A backup file.
+        b: Another.
 
     Returns:
-        -1 if a > b
-        0 if a == b
-        1 if a < b
+        -1 if a is more recent, 0 if the same, 1 if b is.
     """
 
     def find_dive_counter(file_name: pathlib.Path) -> int:
-        """
-        Input:
-            filename of the form base.XXX or base.XXX.YYY where XXX and YYY are digits
-        Return:
-            key_value = dive_num * 1000 + counter
+        """A backup file's sort key: dive * 1000 + counter, from base.XXX or base.XXX.YYY.
 
+        Args:
+            file_name: The backup file.
+
+        Returns:
+            The key (0 for a name with no dive suffix).
         """
         base = file_name.name
         splits = base.split(".")
@@ -1637,16 +1838,16 @@ def basestation_cmp_function(a: pathlib.Path, b: pathlib.Path) -> Literal[-1, 0,
 def find_recent_basestation_file(
     mission_dir: pathlib.Path, root_name: str, root_first: bool = False
 ) -> pathlib.Path | None:
-    """
-    Finds the most recent input file, using the basestations back file naming convention
+    """Finds the most recent input file, using the basestation's backup file naming.
 
-    Input:
-        mission_dir - directory to search
-        root_name - root patterns to look for - cmdfile for example
-        root_first - Flag to indicate if the root_name should be first or last
+    Args:
+        mission_dir: The directory to search.
+        root_name: The file's root name, e.g. cmdfile.
+        root_first: Prefer the root file itself when it exists; if False, the newest backup is preferred
+            and the root file is the fallback.
 
     Returns:
-        Fully qualified file name, or None
+        The file, or None.
     """
 
     def find_root(mission_dir: pathlib.Path, root_name: str) -> pathlib.Path | None:
@@ -1681,7 +1882,14 @@ def find_recent_basestation_file(
 
 
 def fix_gps_rollover(struct_time: time.struct_time) -> time.struct_time:
-    """Fixes time stamps set from GPS units with the epoch rollover bug"""
+    """Fixes time stamps set from GPS units with the epoch rollover bug.
+
+    Args:
+        struct_time: The time stamp.
+
+    Returns:
+        The time, moved on 1024 weeks if it fell in 1999-2001; otherwise unchanged.
+    """
     if struct_time.tm_year >= 1999 and struct_time.tm_year <= 2001:
         # A struct_time is a tuple, so it can't be the lone % argument (TypeError until 2026-11)
         log_warning(
@@ -1699,10 +1907,21 @@ def density(
     salinity: NDArray,
     temperature: NDArray,
     pressure: NDArray,
-    longitude: NDArray,
-    latitude: NDArray,
+    longitude: NDArray | float,
+    latitude: NDArray | float,
 ) -> NDArray:
-    """Computes density using the gsw toolbox"""
+    """Computes density using the gsw toolbox.
+
+    Args:
+        salinity: Practical salinity.
+        temperature: In-situ temperature, degC.
+        pressure: Pressure, dbar.
+        longitude: Longitude, decimal degrees.
+        latitude: Latitude, decimal degrees.
+
+    Returns:
+        In-situ density at zero pressure, kg/m^3.
+    """
     salinity_absolute = gsw.SA_from_SP(salinity, pressure, longitude, latitude)
     dens = gsw.rho_t_exact(
         salinity_absolute,
@@ -1716,9 +1935,21 @@ def pdensity(
     salinity: NDArray,
     temperature: NDArray,
     pressure: NDArray,
-    longitude: NDArray,
-    latitude: NDArray,
+    longitude: NDArray | float,
+    latitude: NDArray | float,
 ) -> NDArray:
+    """Computes potential density (sigma0 + 1000) using the gsw toolbox.
+
+    Args:
+        salinity: Practical salinity.
+        temperature: In-situ temperature, degC.
+        pressure: Pressure, dbar.
+        longitude: Longitude, decimal degrees.
+        latitude: Latitude, decimal degrees.
+
+    Returns:
+        Potential density, kg/m^3.
+    """
     salinity_absolute = gsw.SA_from_SP(salinity, pressure, longitude, latitude)
     cons_temp = gsw.CT_from_t(salinity_absolute, temperature, pressure)
     dens = 1000 + gsw.density.sigma0(salinity_absolute, cons_temp)
@@ -1729,11 +1960,23 @@ def ptemp(
     salinity: NDArray,
     temperature: NDArray,
     pressure: NDArray,
-    longitude: NDArray,
-    latitude: NDArray,
+    longitude: NDArray | float,
+    latitude: NDArray | float,
     pref: float = 0.0,
 ) -> NDArray:
-    """Computes potential temperature using the gsw toolbox"""
+    """Computes potential temperature using the gsw toolbox.
+
+    Args:
+        salinity: Practical salinity.
+        temperature: In-situ temperature, degC.
+        pressure: Pressure, dbar.
+        longitude: Longitude, decimal degrees.
+        latitude: Latitude, decimal degrees.
+        pref: Reference pressure, dbar.
+
+    Returns:
+        Potential temperature, degC.
+    """
     salinity_absolute = gsw.SA_from_SP(salinity, pressure, longitude, latitude)
     l_ptemp = gsw.pt_from_t(salinity_absolute, temperature, pressure, pref)
     return l_ptemp
@@ -1743,19 +1986,40 @@ def svel(
     salinity: NDArray,
     temperature: NDArray,
     pressure: NDArray,
-    longitude: NDArray,
-    latitude: NDArray,
+    longitude: NDArray | float,
+    latitude: NDArray | float,
 ) -> NDArray:
-    """Computes sound velocity using the gsw toolbox"""
+    """Computes sound velocity using the gsw toolbox.
+
+    Args:
+        salinity: Practical salinity.
+        temperature: In-situ temperature, degC.
+        pressure: Pressure, dbar.
+        longitude: Longitude, decimal degrees.
+        latitude: Latitude, decimal degrees.
+
+    Returns:
+        Sound speed, m/s.
+    """
     salinity_absolute = gsw.SA_from_SP(salinity, pressure, longitude, latitude)
     l_svel = gsw.sound_speed(salinity_absolute, temperature, pressure)
     return l_svel
 
 
 def fp(
-    salinity: NDArray, pressure: NDArray, longitude: NDArray, latitude: NDArray
+    salinity: NDArray, pressure: NDArray, longitude: NDArray | float, latitude: NDArray | float
 ) -> NDArray:
-    """Calulates seawater freezing point using the gsw toolbox"""
+    """Calulates seawater freezing point using the gsw toolbox.
+
+    Args:
+        salinity: Practical salinity.
+        pressure: Pressure, dbar.
+        longitude: Longitude, decimal degrees.
+        latitude: Latitude, decimal degrees.
+
+    Returns:
+        Freezing point (in-situ temperature, air-free water), degC.
+    """
     salinity_absolute = gsw.SA_from_SP(salinity, pressure, longitude, latitude)
     freeze_pt = gsw.t_freezing(
         salinity_absolute, pressure, np.zeros(len(salinity_absolute))
@@ -1764,7 +2028,15 @@ def fp(
 
 
 def parse_time(ts: str, f_gps_rollover: bool = False) -> float:
-    """Parse a standard time stamp from file header, returning time in epoch seconds"""
+    """Parse a standard time stamp from file header, returning time in epoch seconds.
+
+    Args:
+        ts: The time stamp ("mm dd yy HH MM SS[.mmm]" or with a separate milliseconds field).
+        f_gps_rollover: Apply the GPS epoch rollover fix.
+
+    Returns:
+        The time, epoch seconds.
+    """
     time_parts = ts.split()
     if int(time_parts[2]) - 100 < 0:
         year_part = int(time_parts[2])
@@ -1797,7 +2069,14 @@ def parse_time(ts: str, f_gps_rollover: bool = False) -> float:
 
 
 def format_time(t: float) -> str:
-    """Formats time for output files"""
+    """Formats time for output files.
+
+    Args:
+        t: The time, epoch seconds.
+
+    Returns:
+        "mm dd yy HH MM SS mmm" (years since 1900), local time.
+    """
     milli, sec = math.modf(t)
     st = time.localtime(sec)
 
@@ -1821,17 +2100,16 @@ METERS_PER_DEG = 111120.0  # 60*METERS_PER_N
 
 
 def bearing(lat0: float, lon0: float, lat1: float, lon1: float) -> tuple[float, float]:
-    """Returns the bearing and range from current_pos
-    target_pos
+    """The range and bearing from one position to another.
 
-    Input:
-      lat0, lon0 - current position (decimal degrees)
-      lat1, lon1 - target position (decimal degrees)
+    Args:
+        lat0: Current latitude (decimal degrees).
+        lon0: Current longitude.
+        lat1: Target latitude.
+        lon1: Target longitude.
 
     Returns:
-      (rng, bear) where:
-      rng - range in meters
-      bear - bearning in degrees true
+        (range km, bearing degrees true).
     """
     diff = METERS_PER_DEG * math.cos(lat1 * DTR)
     x = -(lon0 - lon1) * diff
@@ -1852,15 +2130,16 @@ def bearing(lat0: float, lon0: float, lat1: float, lon1: float) -> tuple[float, 
 def synthesize_lat_lon(
     lat: float, lon: float, bear: float, rng: float
 ) -> tuple[float, float]:
-    """Generate a new lat/lon
+    """A position at a given bearing and range from another.
 
-    Input:
-        lat, lon - starting position
-        bear - heading to new position in degrees
-        rng - distance to new position in meters
+    Args:
+        lat: Starting latitude (decimal degrees).
+        lon: Starting longitude.
+        bear: Bearing to the new position (degrees).
+        rng: Distance to the new position (m).
 
     Returns:
-        new position as (lat,lon) tuple in decimal degress
+        (lat, lon) of the new position, decimal degrees.
     """
     range_deg = rng / METERS_PER_DEG
 
@@ -1893,8 +2172,16 @@ def synthesize_lat_lon(
 def average_position(
     gps_a_lat: float, gps_a_lon: float, gps_b_lat: float, gps_b_lon: float
 ) -> tuple[float, float]:
-    """Given two gps positions in D.D format,
-    calculate the mean position between them, based on the great cicle route
+    """The midpoint of two positions, along the great circle route.
+
+    Args:
+        gps_a_lat: First latitude (decimal degrees).
+        gps_a_lon: First longitude.
+        gps_b_lat: Second latitude.
+        gps_b_lon: Second longitude.
+
+    Returns:
+        (lat, lon) of the midpoint.
     """
     gps_a_lat_rad = math.radians(gps_a_lat)
     gps_a_lon_rad = math.radians(gps_a_lon)
@@ -1916,26 +2203,26 @@ def average_position(
     return (math.degrees(gps_mean_lat), math.degrees(gps_mean_lon))
 
 
-def loadmodule(pathname: str) -> types.ModuleType | None:
-    """Loads a module and returns a module handle
+def loadmodule(pathname: str | pathlib.Path) -> types.ModuleType | None:
+    """Loads a module from a file (once - a second call returns the loaded module).
 
-    pathname - fully qualified path to the module to be loaded
+    Args:
+        pathname: Full path to the module.
 
-    Return:
-       None - error
-       Module object - success
-
+    Returns:
+        The module, or None on error (logged).
     """
     # Fast path: see if the module has already been imported.
-    directory, name = os.path.split(pathname)
-    name, _ = os.path.splitext(name)
+    pathname = pathlib.Path(pathname)
+    directory = str(pathname.parent)  # sys.path holds strs
+    name = pathname.stem
 
     try:
         return sys.modules[name]
     except Exception:
         pass
 
-    if not os.path.exists(pathname):
+    if not pathname.exists():
         log_error(f"Module {pathname} does not exist - skipping")
         return None
 
@@ -1966,7 +2253,14 @@ def loadmodule(pathname: str) -> types.ModuleType | None:
 
 
 def mission_database_filename(base_opts: BaseOpts.BaseOptions) -> pathlib.Path | None:
-    """Opens a mission database file"""
+    """The mission's database file name.
+
+    Args:
+        base_opts: Command-line options (mission_dir, instrument_id).
+
+    Returns:
+        mission_dir/sgNNN.db, or None if mission_dir or instrument_id isn't set.
+    """
     if not base_opts.mission_dir:
         log_error("mission_dir is not set")
         return None
@@ -1980,20 +2274,28 @@ def mission_database_filename(base_opts: BaseOpts.BaseOptions) -> pathlib.Path |
 def open_mission_database(
     base_opts: BaseOpts.BaseOptions, ro: bool = False
 ) -> sqlite3.Connection | None:
+    """Opens the mission's sqlite database, creating it if it doesn't exist.
+
+    Args:
+        base_opts: The options (mission_dir, instrument_id).
+        ro: Open read-only.
+
+    Returns:
+        The connection, or None if it can't be opened (logged).
+    """
     import BaseDB
 
     db = mission_database_filename(base_opts)
     if db is None:
         return None
 
-    if not os.path.exists(db):
+    if not db.exists():
         try:
             log_info(f"{db} does not exist - creating")
             BaseDB.createDB(base_opts)
 
             try:
-                os.chmod(
-                    db,
+                db.chmod(
                     stat.S_IRUSR
                     | stat.S_IWUSR
                     | stat.S_IRGRP
@@ -2025,8 +2327,16 @@ def open_mission_database(
 def dive_var_trend(
     base_opts: BaseOpts.BaseOptions, dive_col: NDArray, y_col: NDArray
 ) -> tuple[float, float]:
-    """Get the trend (dive over dive slope) of a dive variable"""
+    """Get the trend (dive over dive slope) of a dive variable.
 
+    Args:
+        base_opts: Command-line options (mission_trends_dives_back).
+        dive_col: The dive numbers.
+        y_col: The variable, per dive.
+
+    Returns:
+        (slope, intercept) of a line fit over the last dives.
+    """
     p_dives_back = (
         base_opts.mission_trends_dives_back
         if dive_col[-1] >= base_opts.mission_trends_dives_back
@@ -2048,7 +2358,18 @@ def estimate_endurance(
     dive_times: NDArray,
     dive_end: NDArray,
 ) -> tuple[float, float, str]:
-    """Estimate endurace from normalized remaining battery capacity"""
+    """Estimate endurace from normalized remaining battery capacity.
+
+    Args:
+        base_opts: Command-line options (mission_energy_dives_back, mission_energy_reserve_percent).
+        dive_col: The dive numbers.
+        gauge_col: Remaining battery capacity, percent, per dive.
+        dive_times: Each dive's duration, seconds.
+        dive_end: Each dive's end time, epoch seconds.
+
+    Returns:
+        (dives remaining, days remaining, the estimated end date - "unknown" if it can't be estimated).
+    """
     # print(dive_col)
 
     p_dives_back = (
@@ -2102,12 +2423,13 @@ def estimate_endurance(
 
 
 def notifyVis(glider: int, topic: str, body: str) -> None:
-    """
-    Check for vis.py processes to notify - each main process
-    creates a socket in /tmp so we just glob through there and
-    send notices via zmq
-    """
+    """Notifies the running vis.py processes of an event, through their zmq sockets in /tmp.
 
+    Args:
+        glider: The glider's number.
+        topic: The event, e.g. "urls".
+        body: The message.
+    """
     p = pathlib.Path("/tmp")
     topic = f"{glider:03d}-{topic}"
     ctx = zmq.Context()
@@ -2123,6 +2445,13 @@ def notifyVis(glider: int, topic: str, body: str) -> None:
 
 
 async def notifyVisAsync(glider: int, topic: str, body: str) -> None:
+    """notifyVis, for async callers.
+
+    Args:
+        glider: The glider's number.
+        topic: The event.
+        body: The message.
+    """
     p = anyio.Path("/tmp")
     topic = f"{glider:03d}-{topic}"
     ctx = zmq.asyncio.Context()
@@ -2138,6 +2467,7 @@ async def notifyVisAsync(glider: int, topic: str, body: str) -> None:
 
 
 def cleanupZombieVisSockets() -> None:
+    """Removes the /tmp sockets of vis.py processes that are no longer running."""
     p = pathlib.Path("/tmp")
     running_pids = []
     for f in p.glob("sanic-*-*.ipc"):
@@ -2145,7 +2475,7 @@ def cleanupZombieVisSockets() -> None:
         if pid not in running_pids:
             if not check_for_pid(pid):
                 try:
-                    os.remove(f)
+                    f.unlink()
                     print(f"removed {f}")
                 except Exception as e:
                     print(f"error removing {f}: {e}")
@@ -2155,17 +2485,30 @@ def cleanupZombieVisSockets() -> None:
 
 
 def logDB(msg: str) -> None:
-    pass
+    """Debug logging for database access - off.
+
+    Args:
+        msg: The message.
+    """
     # f = open("/home/seaglider/home/db.log", "a")
     # f.write(f"{time.time()} {msg}\n")
     # f.close()
 
 
 async def readResponseStackFile(
-    name: str, keys: list[str]
-) -> list[dict[str, str | list[str]]] | None:
+    name: str | pathlib.Path, keys: list[str]
+) -> list[dict[str, str | list[str]]]:
+    """Reads a glider response-stack file (targets, science): one entry per line, name then key=value pairs.
+
+    Args:
+        name: The file.
+        keys: The keys to keep.
+
+    Returns:
+        One dict per entry ("name" and the kept keys); empty if there's no file.
+    """
     if not await aiofiles.os.path.exists(name):
-        return None
+        return []
 
     async with aiofiles.open(name, "r") as file:
         a = []
@@ -2192,7 +2535,15 @@ async def readResponseStackFile(
         return a
 
 
-async def readTargetsFile(name: str) -> list[dict[str, str | list[str]]] | None:
+async def readTargetsFile(name: str) -> list[dict[str, str | list[str]]]:
+    """Reads a targets file (see readResponseStackFile).
+
+    Args:
+        name: The file.
+
+    Returns:
+        One dict per target; empty if there's no file.
+    """
     return await readResponseStackFile(
         name,
         [
@@ -2218,7 +2569,15 @@ async def readTargetsFile(name: str) -> list[dict[str, str | list[str]]] | None:
     )
 
 
-async def readScienceFile(name: str) -> list[dict[str, str | list[str]]] | None:
+async def readScienceFile(name: str | pathlib.Path) -> list[dict[str, str | list[str]]]:
+    """Reads a science file (see readResponseStackFile).
+
+    Args:
+        name: The file.
+
+    Returns:
+        One dict per science entry; empty if there's no file.
+    """
     d = await readResponseStackFile(
         name,
         [
@@ -2233,9 +2592,6 @@ async def readScienceFile(name: str) -> list[dict[str, str | list[str]]] | None:
             "timeout",
         ],
     )
-    if d is None:
-        return d
-
     for b in d:
         for k in ["sensors", "profiles", "dives"]:
             if k in b:
@@ -2262,7 +2618,6 @@ def whole_mission_cfg(
     Returns:
         profile and timeseries config dictionaries.
     """
-
     if cfg_file is None:
         return ({}, {})
 
@@ -2286,16 +2641,12 @@ def whole_mission_cfg(
 
 
 def dump_mission_cfg(stream: typing.TextIO, meta_data_d: dict[str, Any]) -> None:
-    """Dumps a sample config file the output stream (typically stdout)
+    """Dumps a sample config file the output stream (typically stdout).
 
     Args:
-        stream : io stream to write output to
+        stream: io stream to write output to
         meta_data_d: current meta data dictionry
-
-    Returns:
-        profile and timeseries config dictionaries.
     """
-
     for section in whole_mission_cfg_sections:
         stream.write(f"{section}:\n")
         for k, v in meta_data_d.items():
@@ -2305,13 +2656,12 @@ def dump_mission_cfg(stream: typing.TextIO, meta_data_d: dict[str, Any]) -> None
 def strip_vars(
     dsi: netCDF4.Dataset, dso: netCDF4.Dataset, strip_names: list[str]
 ) -> None:
-    """Copies dsi to dso, excliding any varables in the var_meta dict
+    """Copies dsi to dso, leaving out the named variables (and dimensions only they use).
 
     Args:
-        dsi: dataset opened for reading
-        dso: dataset opened for writing
-        strip_vars: list of variable names to not copy over
-
+        dsi: Dataset opened for reading.
+        dso: Dataset opened for writing.
+        strip_names: Names of the variables not to copy.
     """
     strip_dims = []
     for name, var in dsi.variables.items():
@@ -2351,9 +2701,14 @@ def strip_vars(
 
 
 class RedirStdout:
-    """Context manager for redirecting stdout"""
+    """Context manager for redirecting stdout."""
 
     def __enter__(self) -> io.StringIO:
+        """Starts capturing stdout.
+
+        Returns:
+            The capture.
+        """
         self._redirected_output = io.StringIO()
         self._prev_stdout = sys.stdout
         sys.stdout = self._redirected_output
@@ -2365,11 +2720,24 @@ class RedirStdout:
         exc_val: BaseException | None,
         exc_tb: types.TracebackType | None,
     ) -> None:
+        """Restores stdout and rewinds the capture.
+
+        Args:
+            exc_type: The exception's type, if the block raised one.
+            exc_val: The exception.
+            exc_tb: Its traceback.
+        """
         sys.stdout = self._prev_stdout
         self._redirected_output.seek(0)
 
 
 def fix_TC_times(log_f: LogFile.LogFile, eng_f: DataFiles.DataFile) -> None:
+    """Fixes the TC (turn controller) data's times in the log file to the eng file's time base.
+
+    Args:
+        log_f: The dive's log file (its tc_data is updated).
+        eng_f: The dive's eng file.
+    """
     try:
         tc_start_time_est = log_f.tc_data["start_time_est"]
         tc_secs = log_f.tc_data["sec"]
@@ -2378,6 +2746,9 @@ def fix_TC_times(log_f: LogFile.LogFile, eng_f: DataFiles.DataFile) -> None:
         else:
             eng_file_start_time = time.mktime(eng_f.start_ts)
         elapsed_time_s_v = eng_f.get_col("elaps_t")
+        if elapsed_time_s_v is None:
+            log_error("Failed to generate updated start_times for TC data - no elaps_t column")
+            return
         # First attempt - nearest time
         sg_epoch_time_s_v = eng_file_start_time + elapsed_time_s_v
 
@@ -2408,7 +2779,7 @@ def fix_TC_times(log_f: LogFile.LogFile, eng_f: DataFiles.DataFile) -> None:
 
 
 class CopyInterp:
-    """Interpolation routine that uses the previous known value for the interpolation value
+    """Interpolation routine that uses the previous known value for the interpolation value.
 
     Note: assumes x is monotonically increasing
     """
@@ -2416,6 +2787,16 @@ class CopyInterp:
     def __init__(
         self, x: NDArray, y: NDArray, fill_value: tuple[float, float] | None = None
     ) -> None:
+        """An interpolator.
+
+        Args:
+            x: The sample points (monotonically increasing).
+            y: The values.
+            fill_value: (below, above) for points outside x, or None to raise on them.
+
+        Raises:
+            ValueError: fill_value isn't None or a pair.
+        """
         self._y = y
         self._x = x
         self._fill_value: tuple[float, float] | None = None  # None: raise on points outside x
@@ -2429,6 +2810,17 @@ class CopyInterp:
             raise ValueError("fill_value must be None or valid Collection of len 2")
 
     def __call__(self, new_x: NDArray) -> NDArray:
+        """The value at each new point: the last sample at or before it (fill_value outside the range).
+
+        Args:
+            new_x: The points.
+
+        Returns:
+            The values, one per point (NaN for a point that matches no sample, e.g. a NaN).
+
+        Raises:
+            ValueError: A point is outside the samples and there's no fill_value.
+        """
         new_y = []
         for val in new_x:
             if val < self._x[0] or val > self._x[-1]:
@@ -2453,12 +2845,14 @@ class CopyInterp:
 
 
 def setup_parquet_directory(base_opts: BaseOpts.BaseOptions) -> int:
-    """Ensures parquet is set in base_opts and creates it if needed
+    """Ensures parquet is set in base_opts and creates it if needed.
+
+    Args:
+        base_opts: Command-line options (parquet_directory, mission_dir).
 
     Returns:
         0 for success
         1 for failure
-
     """
     if not hasattr(base_opts, "parquet_directory") or not base_opts.parquet_directory:
         base_opts.parquet_directory = base_opts.mission_dir / "parquet"
@@ -2507,34 +2901,48 @@ def setup_parquet_directory(base_opts: BaseOpts.BaseOptions) -> int:
 
 
 class PandasCollection:
-    """
-    A class to manage a list of Pandas DataFrames.
-    """
+    """A class to manage a list of Pandas DataFrames."""
 
     def __init__(self, dataframes: dict[str, pd.DataFrame]) -> None:
-        """
-        Initializes the PandasCollection with a dict of Pandas DataFrames with dimensions as keys.
+        """Initializes the PandasCollection with a dict of Pandas DataFrames with dimensions as keys.
 
         Args:
             dataframes: Dict of Pandas DataFrames
+
+        Raises:
+            TypeError: An element of dataframes isn't a DataFrame.
         """
         if not all(isinstance(df, pd.DataFrame) for _, df in dataframes.items()):
             raise TypeError("All elements in 'dataframes' must be Pandas DataFrames.")
         self.dataframes: dict[str, pd.DataFrame] = dataframes
 
     def __contains__(self, item: str) -> bool:
-        """
-        Implements the 'in' operator
+        """Implements the 'in' operator.
+
+        Args:
+            item: A column name.
+
+        Returns:
+            True if any dataframe has the column.
         """
         return any(item in pl_df.columns for _, pl_df in self.dataframes.items())
 
     def __bool__(self) -> bool:
-        # Define the condition for truthiness
+        """Whether the collection holds any dataframes.
+
+        Returns:
+            True if it holds at least one.
+        """
         return bool(self.dataframes)
 
     def find_first_col(self, col: str) -> pd.DataFrame | None:
-        """
-        Find the first dataframe the contains the column
+        """Find the first dataframe the contains the column.
+
+        Args:
+            col: The column name.
+
+        Returns:
+            The dataframe, or None if none has it.
         """
         for _, df in self.dataframes.items():
             if col in df:
@@ -2543,8 +2951,13 @@ class PandasCollection:
             return None
 
     def find_all_cols(self, col: str) -> dict[str, pd.DataFrame]:
-        """
-        Find all the dataframes the contains the column, returing a dict of dimname/columns
+        """Find all the dataframes the contains the column, returing a dict of dimname/columns.
+
+        Args:
+            col: The column name.
+
+        Returns:
+            Dimension name -> dataframe, for those with the column (empty if none).
         """
         results = {}
         for dimname, df in self.dataframes.items():
@@ -2553,9 +2966,13 @@ class PandasCollection:
         return results
 
     def find_dimension(self, dimension: str) -> pd.DataFrame | None:
-        """
-        Find the dataframe for the dimension name
+        """Find the dataframe for the dimension name.
 
+        Args:
+            dimension: The dimension name.
+
+        Returns:
+            The dataframe, or None if there's none for it.
         """
         if dimension in self.dataframes:
             return self.dataframes[dimension]
@@ -2563,10 +2980,23 @@ class PandasCollection:
             return None
 
     def get_all_dfs(self) -> dict[str, pd.DataFrame]:
+        """All the dataframes, by dimension name.
+
+        Returns:
+            A copy of the dimension name -> dataframe dict.
+        """
         return dict(self.dataframes)
 
 
 def find_common_dimensions(pq_dir: pathlib.Path) -> dict[str, list[pathlib.Path]]:
+    """Groups a parquet directory's files by the dimension in their names (<root>_<dimension>.parquet).
+
+    Args:
+        pq_dir: The directory.
+
+    Returns:
+        Dimension -> its files, sorted.
+    """
     files_by_dimension = collections.defaultdict(list)
 
     for ff in pq_dir.iterdir():
@@ -2581,6 +3011,15 @@ def find_common_dimensions(pq_dir: pathlib.Path) -> dict[str, list[pathlib.Path]
 def read_parquet_pd(
     pq_dir: pathlib.Path, expected_schema: pa.lib.Schema | None = None
 ) -> PandasCollection | None:
+    """Reads a parquet directory into one dataframe per dimension.
+
+    Args:
+        pq_dir: The directory.
+        expected_schema: Columns to include even if no file has them, or None.
+
+    Returns:
+        The dataframes, or None if the directory doesn't exist or can't be read (logged).
+    """
     pd_dfs = {}
     if not pq_dir.exists():
         print(f"{pq_dir} does not exist - cannot generate dataframe")
@@ -2619,7 +3058,15 @@ def read_parquet_pd(
 def expand_dive_spec(
     base_opts: BaseOpts.BaseOptions,
 ) -> tuple[list[pathlib.Path], list[int]]:
+    """Expands --dive_specs (dive numbers and first:last ranges) into the dives' files.
 
+    Args:
+        base_opts: The options (dive_specs, mission_dir).
+
+    Returns:
+        (dive files, dive numbers): each dive's p<glider><dive> path (no extension) that has a .log, .eng or
+        .nc, and every dive number asked for.
+    """
     dive_list: list[pathlib.Path] = []
     expanded_dive_nums: list[int] = []
 

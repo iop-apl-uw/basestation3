@@ -40,7 +40,7 @@ import FlightModelCLI
 
 
 @pytest.mark.parametrize("fm_plot_engine", ["matplotlib", "plotly"])
-def test_fmcli(tmp_path, caplog, fm_plot_engine):
+def test_fmcli(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, fm_plot_engine: str) -> None:
     """Tests that the mission with completes a FMS run"""
     data_dir = pathlib.Path("testdata/sg561_provolo_lofoten_may2016_dive2on")
     mission_dir = tmp_path / "mission_dir"
@@ -84,7 +84,7 @@ def test_fmcli(tmp_path, caplog, fm_plot_engine):
 
 
 @pytest.mark.parametrize("fm_plot_engine", ["matplotlib", "plotly"])
-def test_fmcli_replot_and_dac_dives(tmp_path, caplog, fm_plot_engine):
+def test_fmcli_replot_and_dac_dives(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, fm_plot_engine: str) -> None:
     """Tests --replot (Phase 2) and dive_specs-driven DAC plot generation
     (Phase 3) against an already-processed flight/ directory"""
     data_dir = pathlib.Path("testdata/sg561_provolo_lofoten_may2016_dive2on")
@@ -139,7 +139,7 @@ def test_fmcli_replot_and_dac_dives(tmp_path, caplog, fm_plot_engine):
 
 
 @pytest.mark.parametrize("fm_plot_engine", ["matplotlib"])
-def test_fmcli_after_sgx_mission_in_same_process(tmp_path, caplog, fm_plot_engine):
+def test_fmcli_after_sgx_mission_in_same_process(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, fm_plot_engine: str) -> None:
     """Regression (2026-09-29): FlightModel built its a/b contour mesh
     (HD_A/HD_B) once per process. After an SGX mission (25-point drag grid)
     ran in the same process, a standard Seaglider mission (17-point grid) -
@@ -162,7 +162,7 @@ def test_fmcli_after_sgx_mission_in_same_process(tmp_path, caplog, fm_plot_engin
         [""],  # this fixture's known transfer errors don't matter here
     )
     # hd_b_grid only exists once set_globals()/FlightModel.main() has run
-    hd_b_grid = FlightModel.hd_b_grid  # ty: ignore[unresolved-attribute]
+    hd_b_grid = FlightModel.hd_b_grid
     assert hd_b_grid is not None and len(hd_b_grid) == 25  # SGX drag grid
 
     # 2. A standard Seaglider mission (17-point drag grid) in the same process
@@ -177,27 +177,28 @@ def test_fmcli_after_sgx_mission_in_same_process(tmp_path, caplog, fm_plot_engin
         caplog,
         [],
     )
-    hd_a_grid = FlightModel.hd_a_grid  # ty: ignore[unresolved-attribute]
-    hd_b_grid = FlightModel.hd_b_grid  # ty: ignore[unresolved-attribute]
-    assert hd_b_grid is not None and len(hd_b_grid) == 17
+    hd_a_grid = FlightModel.hd_a_grid
+    hd_b_grid = FlightModel.hd_b_grid
+    assert hd_a_grid is not None and hd_b_grid is not None and len(hd_b_grid) == 17
     assert FlightModel.HD_A is not None and FlightModel.HD_A.shape == (17, len(hd_a_grid))
     for basename in ("eng_FM_vbdbias", "eng_FM_abs_compress", "eng_FM_ab_dives"):
         assert (mission_dir / "flight" / f"{basename}.webp").exists()
 
 
-def _flight_db(mission_dir):
-    with open(mission_dir / "flight" / "flight.pkl", "rb") as fi:
-        return pickle.load(fi)
+def _flight_db(mission_dir: pathlib.Path) -> dict:
+    return pickle.loads((mission_dir / "flight" / "flight.pkl").read_bytes())
 
 
-def _set_sgc_mass(mission_dir, mass):
+def _set_sgc_mass(mission_dir: pathlib.Path, mass: float) -> None:
     sgc = mission_dir / "sg_calib_constants.m"
     sgc.write_text(
         re.sub(r"^(\s*mass\s*=\s*)[0-9.]+", rf"\g<1>{mass}", sgc.read_text(), flags=re.M)
     )
 
 
-def test_fmcli_rebuilds_when_assumptions_change(tmp_path, caplog):
+def test_fmcli_rebuilds_when_assumptions_change(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """A changed assumption (mass) in sg_calib_constants rebuilds the flight db
     - through glider type setup, so the initial volmax has a max_density - and
     an unchanged one, or the same mass in grams, doesn't."""
@@ -209,7 +210,7 @@ def test_fmcli_rebuilds_when_assumptions_change(tmp_path, caplog):
     )
     assert _flight_db(mission_dir)["mass"] == pytest.approx(53.959)
 
-    def rerun():
+    def rerun() -> bool:
         caplog.clear()
         FlightModel.set_globals()
         assert FlightModelCLI.main(cmd_line) == 0
@@ -229,7 +230,7 @@ def test_fmcli_rebuilds_when_assumptions_change(tmp_path, caplog):
     assert not rerun()
 
 
-def test_fmcli_dive_before_every_known_dive(tmp_path, caplog):
+def test_fmcli_dive_before_every_known_dive(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """A dive earlier than every dive in the flight db starts from the defaults and the later
     dives are recomputed (sg175 TasmanX 2026-11: dive 1 arrived after dive 2).
 
@@ -285,7 +286,7 @@ def test_fmcli_dive_before_every_known_dive(tmp_path, caplog):
         ({"min_stall_angle": 5.0, "max_stall_speed": 80.0}, ["max_stall_speed"]),
     ],
 )
-def test_changed_assumptions(sgc, changed):
+def test_changed_assumptions(sgc: dict, changed: list[str]) -> None:
     db = {
         "mass": 53.959,
         "mass_comp": 4.0,

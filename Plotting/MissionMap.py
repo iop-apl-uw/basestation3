@@ -28,13 +28,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots glider track over entire mission"""
+"""Plots glider track over entire mission."""
 
 # fmt: off
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
 
-import os
 import pathlib
 import typing
 import warnings
@@ -47,6 +44,7 @@ import matplotlib.patches as patches
 import matplotlib.path as mpath
 import matplotlib.pyplot as plt
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 import pyproj
 import xarray as xr
@@ -63,6 +61,7 @@ if typing.TYPE_CHECKING:
 
     import BaseOpts
 
+from cartopy.mpl.geoaxes import GeoAxes
 from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
 
 import Utils
@@ -71,7 +70,9 @@ from Plotting import plotmissionsingle
 
 
 class MyLatFormatter(LatitudeFormatter):
-    def _get_dms(self, x):
+    """Latitude ticks in degrees and decimal minutes (no seconds)."""
+
+    def _get_dms(self, x: npt.ArrayLike) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray, int]:
         self._precision = 6
         x = np.asarray(x, 'd')
         degs = np.round(x, self._precision).astype('i')
@@ -80,7 +81,7 @@ class MyLatFormatter(LatitudeFormatter):
         secs = 0
         return x, degs, mins, secs
 
-    def _format_minutes(self, mn):
+    def _format_minutes(self, mn: float) -> str:
         out = f'{mn:05.2f}'
         if out[3:5] == '00':
             out = out[0:2]
@@ -88,11 +89,13 @@ class MyLatFormatter(LatitudeFormatter):
             out = out[0:4]
         return f'{out}{self._minute_symbol}'
 
-    def _format_seconds(self, sec):
+    def _format_seconds(self, sec: float) -> str:
         return ''
 
 class MyLonFormatter(LongitudeFormatter):
-    def _get_dms(self, x):
+    """Longitude ticks in degrees and decimal minutes (no seconds)."""
+
+    def _get_dms(self, x: npt.ArrayLike) -> tuple[npt.NDArray, npt.NDArray, npt.NDArray, int]:
         self._precision = 6
         x = np.asarray(x, 'd')
         degs = np.round(x, self._precision).astype('i')
@@ -101,7 +104,7 @@ class MyLonFormatter(LongitudeFormatter):
         secs = 0
         return x, degs, mins, secs
 
-    def _format_minutes(self, mn):
+    def _format_minutes(self, mn: float) -> str:
         out = f'{mn:05.2f}'
         if out[3:5] == '00':
             out = out[0:2]
@@ -109,10 +112,23 @@ class MyLonFormatter(LongitudeFormatter):
             out = out[0:4]
         return f'{out}{self._minute_symbol}'
 
-    def _format_seconds(self, sec):
+    def _format_seconds(self, sec: float) -> str:
         return ''
 
-def truncate_colormap(cmap, minval=0.0, maxval=1.0, n=-1):
+def truncate_colormap(
+    cmap: mcolors.Colormap, minval: float = 0.0, maxval: float = 1.0, n: int = -1
+) -> mcolors.LinearSegmentedColormap:
+    """Makes a colormap from part of another.
+
+    Args:
+        cmap: The colormap.
+        minval: Where the part starts (0-1).
+        maxval: Where the part ends (0-1).
+        n: The number of colors; -1 for cmap's.
+
+    Returns:
+        The truncated colormap.
+    """
     if n == -1:
         n = cmap.N
     new_cmap = mcolors.LinearSegmentedColormap.from_list(
@@ -129,8 +145,18 @@ def mission_map(
         generate_plots: bool = True,
         dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots mission map"""
+    """Plots mission map.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
@@ -166,16 +192,14 @@ def mission_map(
 
     tail = 20
 
-    sg_plot_consts_file_name = os.path.join(
-        base_opts.mission_dir, "sg_plot_constants.m"
-    )
-    if os.path.exists(sg_plot_consts_file_name):
+    sg_plot_consts_file_name = base_opts.mission_dir / "sg_plot_constants.m"
+    if sg_plot_consts_file_name.exists():
         plot_constants = getSGCalibrationConstants(
             sg_plot_consts_file_name, suppress_required_error=True
         )
         plot_limit_set = {"lat_south", "lat_north", "lon_west", "lon_east"}
         plot_limits_found = plot_limit_set & set(plot_constants)
-        if plot_limit_set == plot_limits_found and not plot_constants["lat_south"] < plot_constants["lat_north"]:
+        if plot_limit_set == plot_limits_found and not float(plot_constants["lat_south"]) < float(plot_constants["lat_north"]):
             # Swapped limits left an empty bathymetry subset, and pcolormesh
             # raised (sg261 BBOS_Sep26, 2026-08-31)
             log_warning(
@@ -183,10 +207,10 @@ def mission_map(
                 f"({plot_constants['lat_north']}) in {sg_plot_consts_file_name} - ignoring the plot limits"
             )
         elif plot_limit_set == plot_limits_found:
-            pc_ll_lon = plot_constants["lon_west"]
-            pc_ur_lon = plot_constants["lon_east"]
-            pc_ll_lat = plot_constants["lat_south"]
-            pc_ur_lat = plot_constants["lat_north"]
+            pc_ll_lon = float(plot_constants["lon_west"])
+            pc_ur_lon = float(plot_constants["lon_east"])
+            pc_ll_lat = float(plot_constants["lat_south"])
+            pc_ur_lat = float(plot_constants["lat_north"])
 
             # Check for containment
             if all(np.logical_not(np.isnan([ll_lon, ur_lon, ll_lat, ur_lat]))):
@@ -212,7 +236,7 @@ def mission_map(
 
             
         if "tail" in plot_constants:
-            tail = plot_constants["tail"]
+            tail = int(plot_constants["tail"])
     else:
         log_info("no sg_plot_constants.m found - using bounding box")
 
@@ -245,8 +269,8 @@ def mission_map(
     bathy_lon_max = extent[1] + 1
 
     bathy = None
-    bathy_db = f'{base_opts.basestation_directory}/data/ETOPO2v2g_f4.nc'
-    if not os.path.exists(bathy_db):
+    bathy_db = base_opts.basestation_directory / "data" / "ETOPO2v2g_f4.nc"
+    if not bathy_db.exists():
         log_warning(f"{bathy_db} does not exist - skipping bathy in plots")
     else:
         bathy = xr.load_dataset(bathy_db)
@@ -271,7 +295,8 @@ def mission_map(
             bathy = None
 
     fig = plt.figure(dpi=200, layout='constrained') # figsize=(8,12), dpi=200)
-    ax = fig.add_subplot(1, 1, 1, projection=myProj)
+    # A cartopy projection makes it a GeoAxes
+    ax = typing.cast(GeoAxes, fig.add_subplot(1, 1, 1, projection=myProj))
 
     fudgex = 0.12*(extent[1] - extent[0])
     fudgey = 0.12*(extent[3] - extent[2])
@@ -318,7 +343,7 @@ def mission_map(
     # 4: Left edge: Top - Bottom
     
     [ax_hdl] = ax.plot(xp, yp, color='black', linewidth=0.5, transform=noProj)
-    tx_path = ax_hdl._get_transformed_path()
+    tx_path = ax_hdl._get_transformed_path()  # ty: ignore[unresolved-attribute] # private, not in the stubs
     path_in_data_coords, _ = tx_path.get_transformed_path_and_affine()
     polygon1s = mpath.Path( path_in_data_coords.vertices)
     vcode = xp

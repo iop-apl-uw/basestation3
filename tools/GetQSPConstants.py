@@ -187,7 +187,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
             if key not in settings:
                 log_warning(f"QSP2150 setting {key} not found in {base_opts.capture} - left out")
         mode = str(settings.get("mode", "")).upper()
-        if "immersion" in settings and float(settings["immersion"]) == 1.0:
+        immersion = settings.get("immersion")  # a str; only the model is a (model, serial) pair
+        if isinstance(immersion, str) and float(immersion) == 1.0:
             if mode in ("A", "B", "D"):
                 log_warning(
                     f"Mode {mode} with immersion factor 1.0: qsp_PAR will be in-air values - "

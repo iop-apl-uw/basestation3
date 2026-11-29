@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots raw legato data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots raw legato data."""
 
 import pathlib
 import typing
@@ -40,7 +37,7 @@ import gsw
 import numpy as np
 import plotly.graph_objects
 import scipy
-import seawater
+import seawater.constants
 
 if typing.TYPE_CHECKING:
     import sqlite3
@@ -60,8 +57,17 @@ def plot_legato_data(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots raw legato columns along with optode temp (if available)"""
+    """Plots raw legato columns along with optode temp (if available).
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if (
         "legato_temp" not in dive_nc_file.variables
         and "eng_rbr_temp" not in dive_nc_file.variables

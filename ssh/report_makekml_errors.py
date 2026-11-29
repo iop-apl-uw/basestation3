@@ -24,8 +24,6 @@ Example:
     python3 report_makekml_errors.py --since -2days --only-if-errors
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -90,9 +88,10 @@ DEFAULT_JOBS: tuple[JobSpec, ...] = (
 
 @dataclass
 class TriggerRefusal:
-    """One systemd-logged failure of a trigger unit -- normally because
-    `--job-mode=fail` refused to start the worker while a previous run was
-    still active (see e.g. aviso-fetch-trigger.service).
+    """One systemd-logged failure of a trigger unit.
+
+    Normally because `--job-mode=fail` refused to start the worker while a
+    previous run was still active (see e.g. aviso-fetch-trigger.service).
     """
 
     timestamp: datetime
@@ -101,8 +100,9 @@ class TriggerRefusal:
 
 @dataclass
 class ErrorEntry:
-    """One matched error block: a header line plus any raw lines
-    (tracebacks, chained exceptions) that followed it before the next
+    """One matched error block: a header line plus the raw lines after it.
+
+    The raw lines (tracebacks, chained exceptions) are those before the next
     header line.
     """
 
@@ -121,11 +121,10 @@ def parse_timestamp(raw: str) -> datetime:
         raw: Timestamp text matched by `_TIMESTAMP_LINE_RE`'s `ts` group,
             e.g. "22:10:06 23 Aug 2023".
 
+    strptime raises ValueError if `raw` doesn't match the expected format.
+
     Returns:
         A timezone-aware UTC datetime.
-
-    Raises:
-        ValueError: If `raw` doesn't match the expected format.
     """
     return datetime.strptime(raw, "%H:%M:%S %d %b %Y").replace(tzinfo=UTC)
 
@@ -139,9 +138,6 @@ def _representative_exception(block_lines: list[str]) -> str | None:
     Returns:
         `"<ExceptionClass>: <message>"` (or just `"<ExceptionClass>"` if it
         had no message), or None if no exception line was found.
-
-    Raises:
-        None.
     """
     last: str | None = None
     for line in block_lines:
@@ -165,9 +161,6 @@ def _classify_header(line: str) -> tuple[datetime | None, str, str] | None:
         `(timestamp, level, message)` if `line` is a record header (`None`
         for `timestamp` when the header has no timestamp), or None if
         `line` is not a record header at all (e.g. traceback body text).
-
-    Raises:
-        None.
     """
     match = _TIMESTAMP_LINE_RE.match(line)
     if match is not None:
@@ -179,8 +172,9 @@ def _classify_header(line: str) -> tuple[datetime | None, str, str] | None:
 
 
 def _consume_block(lines: list[str], start: int, seed_is_traceback: bool = False) -> tuple[list[str], int]:
-    """Collects the lines following a block's header line, up to the next
-    record header, an unchained Traceback header, or end of input.
+    """Collects the lines following a block's header line.
+
+    It stops at the next record header, an unchained Traceback header, or end of input.
 
     Args:
         lines: All lines of the journal text stream.
@@ -191,9 +185,6 @@ def _consume_block(lines: list[str], start: int, seed_is_traceback: bool = False
     Returns:
         `(block_lines, next_index)`: the collected lines and the index to
         resume top-level scanning from.
-
-    Raises:
-        None.
     """
     n = len(lines)
     j = start
@@ -217,8 +208,7 @@ def _consume_block(lines: list[str], start: int, seed_is_traceback: bool = False
 
 
 def parse_entries(text: str) -> list[ErrorEntry]:
-    """Extracts ERROR/WARNING/CRITICAL blocks (plus orphaned tracebacks)
-    from a block of worker journal text.
+    """Extracts ERROR/WARNING/CRITICAL blocks (plus orphaned tracebacks) from worker journal text.
 
     Args:
         text: Journal text, one physical log line per line (as produced by
@@ -226,9 +216,6 @@ def parse_entries(text: str) -> list[ErrorEntry]:
 
     Returns:
         Matched error entries, in the order they appeared in `text`.
-
-    Raises:
-        None.
     """
     entries: list[ErrorEntry] = []
     lines = text.split("\n")
@@ -297,9 +284,6 @@ def _format_utc(dt: datetime | None) -> str:
 
     Returns:
         E.g. "2026-08-09T20:01:48Z", or "unknown" if `dt` is None.
-
-    Raises:
-        None.
     """
     if dt is None:
         return "unknown"
@@ -315,9 +299,6 @@ def _signature(entry: ErrorEntry) -> str:
     Returns:
         `entry.summary` with digit runs replaced by "N" so repeats of "the
         same" failure with different incidental numbers collapse together.
-
-    Raises:
-        None.
     """
     return re.sub(r"\d+", "N", entry.summary)[:100]
 
@@ -337,9 +318,6 @@ def format_job_section(
 
     Returns:
         Report lines for this job's section (no trailing blank line).
-
-    Raises:
-        None.
     """
     lines: list[str] = [f"== {job.name} ({job.unit}) =="]
 
@@ -370,8 +348,7 @@ def format_report(
     since: str,
     top: int = 20,
 ) -> str:
-    """Builds the plain-text email body summarizing every job's matched
-    error entries and trigger refusals.
+    """Builds the plain-text email body summarizing every job's matched error entries and trigger refusals.
 
     Args:
         entries_by_job: Matched error entries per job, in journal order.
@@ -383,9 +360,6 @@ def format_report(
 
     Returns:
         The full report text, ready to use as an email body.
-
-    Raises:
-        None.
     """
     lines: list[str] = [f"MakeKML SSH jobs error report (journalctl --since {since})", ""]
 
@@ -431,6 +405,8 @@ def format_report(
 def fetch_journal(unit: str, since: str) -> str:
     """Fetches journal message text for a systemd unit.
 
+    journalctl exiting non-zero raises subprocess.CalledProcessError.
+
     Args:
         unit: Systemd unit name, e.g. "aviso-fetch-worker.service".
         since: A journalctl `--since` value, e.g. "-1days" or "yesterday".
@@ -438,9 +414,6 @@ def fetch_journal(unit: str, since: str) -> str:
     Returns:
         The unit's journal MESSAGE fields for the window, one per line, in
         chronological order (journalctl's default `-o cat` behavior).
-
-    Raises:
-        subprocess.CalledProcessError: If journalctl exits non-zero.
     """
     result = subprocess.run(
         ["journalctl", "-u", unit, "--since", since, "-o", "cat", "--no-pager"],
@@ -460,7 +433,7 @@ def fetch_trigger_refusals(unit: str, since: str) -> list[TriggerRefusal]:
     priority or higher against the trigger unit -- not written by any of
     our own code -- so this reads `-o json` records directly rather than
     the BaseLog-style text parsing `parse_entries` does for a worker's own
-    output.
+    output. journalctl exiting non-zero raises subprocess.CalledProcessError.
 
     Args:
         unit: The trigger systemd unit to scan, e.g.
@@ -469,9 +442,6 @@ def fetch_trigger_refusals(unit: str, since: str) -> list[TriggerRefusal]:
 
     Returns:
         Matched refusals/failures, in chronological order.
-
-    Raises:
-        subprocess.CalledProcessError: If journalctl exits non-zero.
     """
     result = subprocess.run(
         ["journalctl", "-u", unit, "--since", since, "-p", "warning", "-o", "json", "--no-pager"],
@@ -495,29 +465,21 @@ def fetch_trigger_refusals(unit: str, since: str) -> list[TriggerRefusal]:
 def send_report(to_addr: str, subject: str, body: str) -> None:
     """Emails a report via the local `mail` command.
 
+    `mail` exiting non-zero raises subprocess.CalledProcessError.
+
     Args:
         to_addr: Destination email address.
         subject: Email subject line.
         body: Email body text.
-
-    Returns:
-        None.
-
-    Raises:
-        subprocess.CalledProcessError: If `mail` exits non-zero.
     """
     subprocess.run(["mail", "-s", subject, to_addr], input=body, text=True, check=True)
 
 
 def main() -> int:
-    """Parses CLI args, scans each job's journal, and emails (or prints)
-    the combined report.
+    """Parses CLI args, scans each job's journal, and emails (or prints) the combined report.
 
     Returns:
-        Process exit code (always 0; journalctl/mail failures raise).
-
-    Raises:
-        subprocess.CalledProcessError: If journalctl or `mail` fails.
+        Process exit code (always 0; journalctl/mail failures raise subprocess.CalledProcessError).
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(

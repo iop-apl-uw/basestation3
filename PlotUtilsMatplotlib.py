@@ -50,8 +50,6 @@ render shows - not a faithful reproduction. The goal is a recognizable preview,
 not full visual fidelity with the full-size kaleido render.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
@@ -266,7 +264,7 @@ def _to_mpl_color(
     return None
 
 
-def _to_mpl_cmap(colorscale: Any) -> str | matplotlib.colors.Colormap:
+def _to_mpl_cmap(colorscale: Any) -> str | matplotlib.colors.Colormap:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Converts a Plotly colorscale to a matplotlib colormap.
 
     Args:
@@ -303,7 +301,7 @@ def _to_mpl_cmap(colorscale: Any) -> str | matplotlib.colors.Colormap:
     return "viridis"
 
 
-def _line_style(line: Any) -> str:
+def _line_style(line: Any) -> str:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Maps a Plotly Line object's `dash` value to a matplotlib linestyle.
 
     Args:
@@ -370,7 +368,7 @@ def _clean_title_text(text: str | None) -> str | None:
     return cleaned
 
 
-def _resolve_bgcolors(layout: Any) -> tuple[_MplColor, _MplColor]:
+def _resolve_bgcolors(layout: Any) -> tuple[_MplColor, _MplColor]:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Resolves a figure's paper/plot background colors, including Plotly's un-set template default.
 
     Args:
@@ -410,7 +408,7 @@ def _render_markers(
     ax: matplotlib.axes.Axes,
     x: np.ndarray,
     y: np.ndarray,
-    marker: Any,
+    marker: Any,  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     fallback_color: _MplColor | None,
 ) -> None:
     """Draws a Scatter trace's markers, resolving either a scalar color or a per-point colorscale.
@@ -484,7 +482,7 @@ def _render_markers(
     ax.scatter(x, y, color=scalar_color, s=marker_area)
 
 
-def _render_scatter(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
+def _render_scatter(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Draws one Scatter/Scattergl trace's lines/markers/fill onto an Axes.
 
     Args:
@@ -555,7 +553,7 @@ def _render_scatter(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
 
 
 def _resolve_color_range(
-    trace: Any, layout: Any
+    trace: Any, layout: Any  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
 ) -> tuple[str | matplotlib.colors.Colormap, float | None, float | None]:
     """Resolves the colormap and value range for a Heatmap/Contour trace.
 
@@ -620,7 +618,7 @@ def _ordered_color_range(
     return vmin, vmax
 
 
-def _render_heatmap(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
+def _render_heatmap(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Draws one Heatmap trace as a matplotlib `pcolormesh`.
 
     Args:
@@ -642,7 +640,7 @@ def _render_heatmap(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
         ax.pcolormesh(z, cmap=cmap, vmin=vmin, vmax=vmax, shading="auto")
 
 
-def _render_contour(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
+def _render_contour(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Draws one Contour trace as a matplotlib `contourf`/`contour`.
 
     Args:
@@ -674,7 +672,7 @@ def _render_contour(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
         ax.contour(x, y, z, colors=color or "black", linewidths=linewidth)
 
 
-def _render_cone(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:
+def _render_cone(ax: matplotlib.axes.Axes, trace: Any, layout: Any) -> None:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Draws a 3D `cone` (vector-field) trace as a 2D matplotlib `quiver` depth profile.
 
     Not a 3D rendering - projects the trace's horizontal velocity
@@ -732,7 +730,7 @@ class _AxesResolver:
     """
 
     def __init__(
-        self, mpl_fig: matplotlib.figure.Figure, layout: Any, plot_bgcolor: _MplColor
+        self, mpl_fig: matplotlib.figure.Figure, layout: Any, plot_bgcolor: _MplColor  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     ) -> None:
         """Initializes the resolver against one matplotlib Figure/Plotly layout pair.
 
@@ -745,9 +743,6 @@ class _AxesResolver:
                 `twinx()` secondary_y Axes, which stays transparent so the
                 primary Axes' own background shows through instead of a
                 second, redundantly-painted rectangle on top of it.
-
-        Returns:
-            None.
         """
         self._mpl_fig = mpl_fig
         self._layout = layout
@@ -994,7 +989,7 @@ class _AxesResolver:
         return (float(domain[0]), float(domain[1])) if domain else (0.0, 1.0)
 
 
-def _render_shapes(resolver: _AxesResolver, layout: Any) -> None:
+def _render_shapes(resolver: _AxesResolver, layout: Any) -> None:  # noqa: ANN401 - a Plotly graph_objects value (see _line_style)
     """Draws every `layout.shapes` entry this converter supports onto its resolved subplot.
 
     Args:

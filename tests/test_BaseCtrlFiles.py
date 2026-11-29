@@ -30,6 +30,7 @@
 import json
 import logging
 import pathlib
+from collections.abc import Callable, Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -43,7 +44,7 @@ HOOK = f"https://sahale.example.edu/mattermost/hooks/{SECRET}"
 
 
 @pytest.fixture(autouse=True)
-def debug_log_level():
+def debug_log_level() -> Iterator[None]:
     """BaseLog gates levels itself; let INFO/DEBUG through to caplog."""
     saved = BaseLog.BaseLogger.log_level
     BaseLog.BaseLogger.log_level = logging.DEBUG
@@ -76,7 +77,7 @@ CONNECTION_ERROR = requests.exceptions.ConnectionError(
     ],
 )
 def test_send_funcs_never_log_secrets(
-    caplog: pytest.LogCaptureFixture, send_func, endpoint: dict, post_kwargs: dict
+    caplog: pytest.LogCaptureFixture, send_func: Callable[..., object], endpoint: dict, post_kwargs: dict
 ) -> None:
     """Hooks, post urls and ntfy topics are secrets; so is requests' error text.
 
@@ -100,7 +101,7 @@ def test_send_funcs_never_log_secrets(
     ],
 )
 def test_send_funcs_strip_control_characters(
-    caplog: pytest.LogCaptureFixture, send_func, endpoint: dict
+    caplog: pytest.LogCaptureFixture, send_func: Callable[..., object], endpoint: dict
 ) -> None:
     """sg238 2026-10-30: a tar header's NUL padding, echoed into the errors post, got it rejected
     by Mattermost (HTTP 500 - it can't store \\u0000). No control characters reach the service or the log."""
@@ -210,7 +211,7 @@ def test_check_pagers_file_repairs_keys_without_a_space(tmp_path: pathlib.Path) 
         f"  ntfy: [ {{ topic:{SECRET}, priority: [ \"critical\": 5, \"gps\": 1] }} ]\n",
     )
     contents, errors, warnings = BaseCtrlFiles.check_pagers_file(f)
-    assert not errors
+    assert contents is not None and not errors
     assert contents["pilot"]["email"] == [{"address": "a@b.c", "format": "html"}, {"address": "q@r.s"}]
     assert contents["pilot"]["ntfy"] == [{"topic": SECRET, "priority": {"critical": 5, "gps": 1}}]
     assert any("'format:html' read as format: 'html' - add a space after the colon" in w for w in warnings)
@@ -252,7 +253,8 @@ def test_check_pagers_file_dddd_warns(tmp_path: pathlib.Path) -> None:
     contents, errors, warnings = BaseCtrlFiles.check_pagers_file(
         _pagers(tmp_path, "pilot: {latlon: dddd, email: {address: a@b.c}}\n")
     )
-    assert contents["pilot"]["latlon"] == "dddd" and not errors
+    assert contents is not None and not errors
+    assert contents["pilot"]["latlon"] == "dddd"
     assert any("latlon dddd is not a position format" in w for w in warnings)
 
 
@@ -267,6 +269,7 @@ def test_load_ctrl_yml_skips_bad_file_and_merges_the_rest(tmp_path: pathlib.Path
     merged = BaseCtrlFiles.load_ctrl_yml(
         base_opts, "pagers.yml", {m: [] for m in BaseCtrlFiles.pagers_msgs}, BaseCtrlFiles.validate_pagers_file
     )
+    assert merged is not None
     assert merged["critical"] == ["ops"]
     assert merged["ops"] == {"email": [{"address": "ops@example.com"}]}
 
@@ -279,7 +282,7 @@ def test_load_ctrl_yml_skips_bad_file_and_merges_the_rest(tmp_path: pathlib.Path
         ("{gps: 2}", {"critical": 5, "gps": 2}),  # mapping, merged over the defaults
     ],
 )
-def test_send_ntfy_applies_priorities(priority, expected: dict) -> None:
+def test_send_ntfy_applies_priorities(priority: str | None, expected: dict) -> None:
     """The documented list form never matched: every message (critical too) went at 3."""
     import yaml
 

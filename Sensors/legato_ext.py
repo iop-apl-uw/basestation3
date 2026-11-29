@@ -22,25 +22,31 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-rbr legato basestation sensor extension
-"""
+"""rbr legato basestation sensor extension."""
+
+import typing
 
 import BaseNetCDF
 import Utils
 import Utils2
 from BaseLog import log_error
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
 
-def init_sensor(module_name, init_dict=None):
-    """
-    init_sensor
+
+def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the sensor's netCDF metadata.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this sensor's netCDF metadata and settings.
 
     Returns:
         -1 - error in processing
          0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
@@ -230,14 +236,25 @@ def init_sensor(module_name, init_dict=None):
 
 
 # pylint: disable=unused-argument
-def remap_engfile_columns_netcdf(base_opts, module, calib_constants, column_names=None):
-    """
-    Called from MakeDiveProfiles.py to remap column headers from older .eng files to
-    current naming standards for netCDF output
+def remap_engfile_columns_netcdf(
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    calib_constants: dict,
+    column_names: list[str] | None = None,
+) -> int:
+    """Remaps column headers from older .eng files to the current names for netCDF output.
+
+    Called from MakeDiveProfiles.py.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        calib_constants: The calibration constants.
+        column_names: The eng file's column names (renamed in place).
 
     Returns:
-    0 - match found and processed
-    1 - no match found
+        0 - match found and processed
+        1 - no match found
     """
     replace_dict = {
         "legatoPoll_time": "legato_time",
@@ -289,13 +306,22 @@ instruments_d = {
 }
 
 
-def remap_instrument_names(base_opts, module, current_names=None):
-    """Given a list of instrument names, map into the canonical names
+def remap_instrument_names(
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    current_names: list[str] | None = None,
+) -> int:
+    """Given a list of instrument names, map into the canonical names.
+
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        current_names: The instrument names (renamed in place).
 
     Returns:
-    -1 - error in processing
-     0 - data found and processed
-     1 - no appropriate data found
+        -1 - error in processing
+         0 - data found and processed
+         1 - no appropriate data found
 
     """
     if current_names is None:
@@ -314,14 +340,22 @@ def remap_instrument_names(base_opts, module, current_names=None):
     return ret_val
 
 
-def asc2eng(base_opts, module_name, datafile=None):
-    """
-    Asc2eng processor
+def asc2eng(
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    datafile: DataFiles.DataFile | None = None,
+) -> int:
+    """Converts the sensor's columns in the dive's data file to engineering units.
 
-    returns:
-    -1 - error in processing
-     0 - success (data found and processed)
-     1 - no data found to process
+    Returns:
+        -1 - error in processing
+         0 - success (data found and processed)
+         1 - no data found to process
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        datafile: The dive's data file (updated).
     """
     if datafile is None:
         log_error("No datafile supplied for asc2eng conversion - version mismatch?")

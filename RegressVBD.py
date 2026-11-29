@@ -477,7 +477,7 @@ def regress(path, glider, dives, depthlims, init_bias, mass, doplot, plot_dives,
 
     figs.append(fig)
 
-    imgs = None
+    imgs = []
 
     if doplot == 'png':
         try:

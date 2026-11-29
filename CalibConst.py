@@ -28,9 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-CalibConst.py: seaglider calibration constants (matlab file) parser
-"""
+"""CalibConst.py: seaglider calibration constants (matlab file) parser."""
 
 import os
 import pathlib
@@ -56,7 +54,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -77,21 +75,19 @@ def getSGCalibrationConstants(
 
     Args:
         calib_filename: A pathlib.Path object pointing to the MATLAB calibration
-          file.
+            file.
         suppress_required_error: Optional; if True, missing required calibration
-          values (`id_str`, `mission_title`, `mass`) will not trigger an error
-          log. Defaults to False.
+            values (`id_str`, `mission_title`, `mass`) will not trigger an error
+            log. Defaults to False.
         ignore_fm_tags: Optional; if True, skips parsing specific fault
-          management tags based on the comment metadata and logs warnings for
-          unmarked targets. Defaults to True.
+            management tags based on the comment metadata and logs warnings for
+            unmarked targets. Defaults to True.
 
     Returns:
         A dictionary mapping the cleaned constant names as strings to their
         parsed values, which can be strings, floats, or integers. Required keys
-        not found in the file (or not numbers, for mass) are left out.
-
-    Raises:
-        FileNotFoundError: If the specified calib_filename does not exist.
+        not found in the file (or not numbers, for mass) are left out. A missing
+        calib_filename raises FileNotFoundError (from open).
     """
     # constants
     required_keys = [
@@ -112,7 +108,7 @@ def getSGCalibrationConstants(
     # e.g., override.RHO
 
     # open filename
-    with open(calib_filename, "r") as calib_file:
+    with pathlib.Path(calib_filename).open("r") as calib_file:
         # parse file : expect .m with  "name = value; %comment \n" lines
         eval_locals: dict[
             str, str | float | int
@@ -200,7 +196,7 @@ def getSGCalibrationConstants(
 
     # Log an error if any of the required keys is missing
 
-    missingKeys = [key for key in required_keys if key not in calib_consts]
+    missingKeys: list[str] = [key for key in required_keys if key not in calib_consts]
 
     if missingKeys and suppress_required_error is False:
         log_error(
@@ -212,7 +208,11 @@ def getSGCalibrationConstants(
 
 
 def dump(in_filename: pathlib.Path) -> None:
-    """Dumps out the calib_consts dictionary constructed from a calibration constants matlab file"""
+    """Dumps out the calib_consts dictionary constructed from a calibration constants matlab file.
+
+    Args:
+        in_filename: The calibration constants file.
+    """
     log_info(f"Calibration constants extracted from: {in_filename}")
 
     calib_consts = getSGCalibrationConstants(in_filename)
@@ -223,17 +223,15 @@ def dump(in_filename: pathlib.Path) -> None:
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
-    """Processes seaglider data files from dat to asc
+    """Test entry: dumps the mission's sg_calib_constants.m values.
 
-    returns:
+    Args:
+        cmdline_args: The command line arguments.
+
+    Returns:
         0 for success
         1 for failure
-
-    raises:
-        Any exceptions raised are considered critical errors and not expected
-
     """
-
     base_opts = BaseOpts.BaseOptions(
         "Test entry for sg_calib_constants.m processing",
         cmdline_args=cmdline_args,

@@ -28,6 +28,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import pathlib
+from collections.abc import Callable
 
 import pytest
 import testutils
@@ -83,7 +84,7 @@ test_cases = (
     "entry_point,extra_args,required_msgs,allowed_msgs",
     test_cases,
 )
-def test_lowlevelcli(tmp_path, caplog, entry_point, extra_args, required_msgs, allowed_msgs):
+def test_lowlevelcli(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, entry_point: Callable[[list[str]], int], extra_args: str, required_msgs: list[str], allowed_msgs: list[str]) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_lowlevelcli")
     mission_dir = tmp_path / "mission_dir"
     mission_dir_opt = f"--mission_dir {mission_dir}"
@@ -106,7 +107,7 @@ strip_sizes = (0, 2048, 4096)
     "strip_size",
     strip_sizes,
 )
-def test_strip1a(tmp_path, caplog, strip_size):
+def test_strip1a(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, strip_size: int) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_lowlevelcli")
     mission_dir = tmp_path / "mission_dir"
     inp_file = mission_dir / "sc0002ag.x"
@@ -128,7 +129,7 @@ def test_strip1a(tmp_path, caplog, strip_size):
         assert out_file.stat().st_size == strip_size
 
 
-def test_pagers_yml(tmp_path, caplog):
+def test_pagers_yml(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_lowlevelcli")
     mission_dir = tmp_path / "mission_dir"
     group_etc = mission_dir / "etc"

@@ -28,15 +28,15 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-Bogue.py: Pass unstripped file segments (log, data, etc.) to detect and remove Bogue's syndrome,
-     duplicated sector data transmitted by the glider.
+"""Bogue.py: detects and removes Bogue's syndrome in unstripped file segments (log, data, etc.).
 
-     *** Use at your own risk, partially tested ***
+Bogue's syndrome is duplicated sector data transmitted by the glider.
+
+*** Use at your own risk, partially tested ***
 """
 
 import os
-import stat
+import pathlib
 import sys
 import time
 
@@ -45,28 +45,30 @@ import BaseOptsType
 from BaseLog import BaseLogger, log_critical, log_debug, log_error, log_info
 
 
-def Bogue(in_filename):
-    """Pass unstripped segments to detect and remove Bogue's syndrome.
+def Bogue(in_filename: str) -> str:
+    """Detects and removes Bogue's syndrome in an unstripped segment.
 
-    Looks for and removes any duplicated sector data transmitted by a glider
+    Looks for and removes any duplicated sector data transmitted by a glider.
     If found, creates a new file in_filename.b.ext, leving original untouched.
+    Low-level exceptions are let through, or re-raised.
+
+    Args:
+        in_filename: The segment.
 
     Returns:
         Name of bogue-syndrom-free file.
 
     Raises:
-        All low level exception are let through, or re-raised
-
+        OSError: The segment can't be stat'ed, read or written (logged, then re-raised).
     """
-
     return_filename = in_filename
 
-    in_filename = os.path.abspath(in_filename)
+    in_filename = str(pathlib.Path(in_filename).absolute())  # the result is a str name, like the input
     log_debug("Checking for Bogue syndrome on file: %s" % in_filename)
 
     try:
-        filesize = os.stat(in_filename)[stat.ST_SIZE]
-    except:
+        filesize = pathlib.Path(in_filename).stat().st_size
+    except OSError:
         log_error("Error stat %s" % in_filename)
         raise
 
@@ -89,7 +91,7 @@ def Bogue(in_filename):
 
     try:
         log_debug("Opening file for reading")
-        in_file = open(in_filename, "rb")
+        in_file = pathlib.Path(in_filename).open("rb")
         in_file_contents = in_file.read()
 
         if len(in_file_contents) != filesize:
@@ -99,9 +101,10 @@ def Bogue(in_filename):
                 % (in_filename, read_size, filesize)
             )
 
-        root, ext = os.path.splitext(in_filename)
+        # The .b. name is built as a str - it goes back to the caller as the file's (FileMgr) name
+        root, ext = os.path.splitext(in_filename)  # noqa: PTH122
         temp_filename = root + ".b" + ext
-        temp_file = open(temp_filename, "wb")
+        temp_file = pathlib.Path(temp_filename).open("wb")
 
         start = 0
         last_block = filesize - 128
@@ -194,7 +197,7 @@ def Bogue(in_filename):
         else:
             log_debug("No duplicates or padding found in %s" % in_filename)
             log_debug("Deleting tempfile: %s" % temp_filename)
-            os.remove(temp_filename)
+            pathlib.Path(temp_filename).unlink()
 
     except:
         log_error("Error in Bogue processing")
@@ -209,16 +212,14 @@ def Bogue(in_filename):
     return return_filename
 
 
-def main():
-    """Processes gliders files for Bogue syndrome
+def main() -> int:
+    """Processes gliders files for Bogue syndrome.
+
+    Any exception is a critical error, not expected.
 
     Returns:
         0 for success (although there may have been individual errors in
-            file processing).
-        Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
+        file processing), non-zero for critical problems.
     """
     base_opts = BaseOpts.BaseOptions(
         "Processes gliders files for Bogue syndrome",

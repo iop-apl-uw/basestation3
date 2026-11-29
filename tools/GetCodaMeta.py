@@ -27,14 +27,16 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+"""Prints the Coda channels' calib comm strings and c0 coefficients from a selftest capture, for sg_calib_constants.m."""
+
 import collections
-import os
+import pathlib
 import pdb
 import sys
 import time
 import traceback
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import BaseOpts
 from BaseLog import BaseLogger, log_error, log_info
@@ -46,6 +48,14 @@ known_typs = ("temp15", "doxy21", "doxy24", "opt_05", "opt05")
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
+    """Prints a capture's Coda calibration lines for sg_calib_constants.m.
+
+    Args:
+        cmdline_args: The command line arguments.
+
+    Returns:
+        0 for success, 1 for an error.
+    """
     base_opts = BaseOpts.BaseOptions(
         "Get coda calib comm str and cal coefficient from a Seaglider selftest capture file",
         cmdline_args=cmdline_args,
@@ -76,7 +86,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     model = serial_num = None
     f_in_coda = False
     try:
-        with open(base_opts.capture, "rb") as fi:
+        with base_opts.capture.open("rb") as fi:
             for raw_line in fi:
                 line_count += 1
                 try:

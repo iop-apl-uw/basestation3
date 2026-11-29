@@ -29,7 +29,8 @@
 
 """DataFiles: the TIMEOUT alert threshold on a glider .dat file's sensor timeouts."""
 
-from collections.abc import Iterator
+import collections
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -37,6 +38,7 @@ import pytest
 
 import BaseOpts
 import DataFiles
+import LogFile
 from BaseLog import BaseLogger, log_alerts
 
 
@@ -136,6 +138,64 @@ def test_asc_to_eng_missing_required_column(tmp_path: Path, caplog: pytest.LogCa
     log_file = MagicMock()
     assert data_file.asc_to_eng(log_file) == 1
     assert f"Missing column(s) ['{gone}']" in caplog.text
+
+
+def _log_file() -> LogFile.LogFile:
+    """A log file with what asc_to_eng reads before the sensors.
+
+    Returns:
+        The log file.
+    """
+    log_file = LogFile.LogFile()
+    log_file.data = collections.defaultdict(float)
+    return log_file
+
+
+@pytest.mark.parametrize("gone", ["AD_roll", "AD_vbd", "GC_phase"])
+def test_asc_to_eng_missing_older_column(tmp_path: Path, caplog: pytest.LogCaptureFixture, gone: str) -> None:
+    """With AD_pitch present (before 67.00), its companion columns are required too."""
+    older = [*TRUCK, "AD_pitch", "AD_roll", "AD_vbd", "GC_phase"]
+    data_file = DataFiles.process_data_file(_asc(tmp_path, [c for c in older if c != gone]), "asc", {})
+    assert data_file is not None
+    assert data_file.asc_to_eng(_log_file()) == 1
+    assert f"Missing column(s) ['{gone}']" in caplog.text
+
+
+def test_asc_to_eng_pressure_without_counts(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """pressure needs press_counts."""
+    data_file = DataFiles.process_data_file(_asc(tmp_path, [*TRUCK, "pressure"]), "asc", {})
+    assert data_file is not None
+    assert data_file.asc_to_eng(_log_file()) == 1
+    assert "pressure column with no press_counts" in caplog.text
+
+
+def test_asc_to_eng_no_start_time(caplog: pytest.LogCaptureFixture) -> None:
+    """A data file that was never read has no start time to convert with."""
+    assert DataFiles.DataFile("asc", {}).asc_to_eng(MagicMock()) == 1
+    assert "No start time" in caplog.text
+
+
+def test_unread_data_file_has_no_columns() -> None:
+    """Before a file is read, there's no such column rather than an error."""
+    data_file = DataFiles.DataFile("eng", {})
+    assert data_file.get_col("depth") is None
+    assert data_file.remove_col("depth") is None
+    assert data_file.find_col(["depth"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        lambda f: f.dat_to_asc(),
+        lambda f: f.update_col("depth", None),
+        lambda f: f.dump(),
+    ],
+    ids=["dat_to_asc", "update_col", "dump"],
+)
+def test_unread_data_file_names_what_is_missing(use: Callable[[DataFiles.DataFile], None]) -> None:
+    """Uses that can't report a failure raise, naming the value."""
+    with pytest.raises(RuntimeError, match="not set"):
+        use(DataFiles.DataFile("dat", {}))
 
 
 def test_process_data_file_no_start_line(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

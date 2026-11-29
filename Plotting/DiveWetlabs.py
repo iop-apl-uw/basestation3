@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots wetlabs data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots wetlabs data."""
 
 import collections
 import pathlib
@@ -60,8 +57,17 @@ def plot_wetlabs(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots raw or calibrated output for wetlabs pucks"""
+    """Plots raw or calibrated output for wetlabs pucks.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
@@ -92,7 +98,6 @@ def plot_wetlabs(
 
     for wetlabs_type, is_scicon in wetlabs_types:
         try:
-            sg_depth = None
             try:
                 sg_depth = dive_nc_file.variables["depth"][:]
             except KeyError:
@@ -100,6 +105,7 @@ def plot_wetlabs(
                     sg_depth = dive_nc_file.variables["eng_depth"][:] / 100.0
                 except KeyError:
                     log_warning("No depth variable found")
+                    continue
             sg_time = dive_nc_file.variables["time"][:]
             # Interpolate around missing depth observations
             sg_depth = PlotUtils.interp_missing_depth(sg_time, sg_depth)
@@ -163,15 +169,15 @@ def plot_wetlabs(
         # Make this one plot for each channel
 
         # Find the fluoresence channels
-        fc = collections.namedtuple("fluor_chan", ["name", "units"])
+        fluor_chan = collections.namedtuple("fluor_chan", ["name", "units"])
         fluor_chans = collections.OrderedDict(
             (
-                ("sig460nm", fc("CDOM fluorescence", "1e-9")),
-                ("sig530nm", fc("Uranine fluorescence", "1e-9")),
-                ("sig570nm", fc("Phycoerythrin/Rhodamine fluorescence", "1e-9")),
-                ("sig595nm", fc("Phycoerythrin fluorescence", "1e-9")),
-                ("sig680nm", fc("Phycocyanin fluorescence", "1e-9")),
-                ("sig695nm", fc("Chlorophyll fluorescence", "ug/l")),
+                ("sig460nm", fluor_chan("CDOM fluorescence", "1e-9")),
+                ("sig530nm", fluor_chan("Uranine fluorescence", "1e-9")),
+                ("sig570nm", fluor_chan("Phycoerythrin/Rhodamine fluorescence", "1e-9")),
+                ("sig595nm", fluor_chan("Phycoerythrin fluorescence", "1e-9")),
+                ("sig680nm", fluor_chan("Phycocyanin fluorescence", "1e-9")),
+                ("sig695nm", fluor_chan("Chlorophyll fluorescence", "ug/l")),
             )
         )
 
@@ -358,13 +364,13 @@ def plot_wetlabs(
 
         # Plot backscatter vs depth
         # Find the backscatter channels
-        bs = collections.namedtuple("bs_chan", ["name", "dive_color", "climb_color"])
+        bs_chan = collections.namedtuple("bs_chan", ["name", "dive_color", "climb_color"])
         bs_chans = collections.OrderedDict(
             (
-                ("sig470nm", bs("Blue scattering", "Blue", "DarkBlue")),
-                ("sig532nm", bs("Green scattering", "GreenYellow", "DarkGreen")),
-                ("sig700nm", bs("Red scattering", "Red", "DarkRed")),
-                ("sig880nm", bs("Infrared scattering", "Yellow", "Gold")),
+                ("sig470nm", bs_chan("Blue scattering", "Blue", "DarkBlue")),
+                ("sig532nm", bs_chan("Green scattering", "GreenYellow", "DarkGreen")),
+                ("sig700nm", bs_chan("Red scattering", "Red", "DarkRed")),
+                ("sig880nm", bs_chan("Infrared scattering", "Yellow", "Gold")),
             )
         )
 
@@ -446,8 +452,8 @@ def plot_wetlabs(
                     )
                     break
 
-        # If we didn't find backscatter, we're done.
-        if not fig:
+        # If we didn't find backscatter, we're done (the colors are set with the first trace)
+        if fig is None or last_dive_color is None or last_climb_color is None:
             return (ret_figs, ret_plots)
 
         # Only for time series plots

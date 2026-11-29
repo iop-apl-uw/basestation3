@@ -88,15 +88,37 @@ class _Endpoint(BaseModel):
 
 
 class EmailEndpoint(_Endpoint):
+    """An email endpoint (send_email).
+
+    Attributes:
+        address: The address to send to.
+        format: html or text (the default).
+    """
+
     address: str
     format: Literal["html", "text"] | None = None
 
 
 class SlackEndpoint(_Endpoint):
+    """A Slack endpoint (send_slack).
+
+    Attributes:
+        hook: The incoming webhook URL.
+    """
+
     hook: str
 
 
 class MattermostEndpoint(_Endpoint):
+    """A Mattermost endpoint (send_mattermost).
+
+    Attributes:
+        hook: The incoming webhook URL.
+        mention: Who to mention (@name) at the start of each message - one or a list.
+        username: The name to post as.
+        channel: The channel to post to (else the webhook's own).
+    """
+
     hook: str
     mention: str | list[str] | None = None
     username: str | None = None
@@ -104,6 +126,12 @@ class MattermostEndpoint(_Endpoint):
 
 
 class PostEndpoint(_Endpoint):
+    """An HTTP POST endpoint (send_post).
+
+    Attributes:
+        url: Where to post the message.
+    """
+
     url: str
 
 
@@ -114,16 +142,31 @@ def ntfy_priorities(value: object) -> object:
     one-entry mappings, which send_ntfy's lookup never matched: every message went at
     the default priority, critical included. Merge such a list into one mapping;
     anything else is returned unchanged (and validated as a mapping).
+
+    Args:
+        value: The priority setting as loaded.
+
+    Returns:
+        The merged mapping, or value unchanged.
     """
-    if isinstance(value, list) and all(isinstance(x, dict) and len(x) == 1 for x in value):
-        merged: dict = {}
-        for item in value:
-            merged.update(item)
-        return merged
+    if isinstance(value, list):
+        entries = [x for x in value if isinstance(x, dict) and len(x) == 1]
+        if len(entries) == len(value):
+            merged: dict = {}
+            for entry in entries:
+                merged.update(entry)
+            return merged
     return value
 
 
 class NtfyEndpoint(_Endpoint):
+    """An ntfy endpoint (send_ntfy).
+
+    Attributes:
+        topic: The ntfy topic.
+        priority: Message type -> ntfy priority (1-5); others go at ntfy's default.
+    """
+
     topic: str
     priority: Annotated[
         dict[Subscription, Annotated[int, Field(ge=1, le=5)]] | None, BeforeValidator(ntfy_priorities)
@@ -131,6 +174,14 @@ class NtfyEndpoint(_Endpoint):
 
 
 class InreachEndpoint(_Endpoint):
+    """A Garmin inReach endpoint (send_inreach).
+
+    Attributes:
+        imei: The inReach device's IMEI.
+        usr: The inReach enterprise account user.
+        pwd: Its password.
+    """
+
     imei: str | int
     usr: str
     pwd: str

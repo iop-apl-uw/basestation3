@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Plots CTD data"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots CTD data."""
 
 import argparse
 import pathlib
@@ -61,7 +58,7 @@ from Plotting import add_arguments, plotdivesingle
 
 @dataclass
 class CTDVars:
-    """Class for returning CTD vars for plotting routines"""
+    """Class for returning CTD vars for plotting routines."""
 
     binned_profile: bool = False
     ctd_depth_m_v: npt.NDArray[np.float64] | None = None
@@ -72,6 +69,8 @@ class CTDVars:
     optode_name: str | None = None
     aa4831_depth_dive: npt.NDArray[np.float64] | None = None
     aa4831_depth_climb: npt.NDArray[np.float64] | None = None
+    aa4831_time_dive: npt.NDArray[np.float64] | None = None
+    aa4831_time_climb: npt.NDArray[np.float64] | None = None
     point_num_aa4831_dive: npt.NDArray[np.int64] | None = None
     point_num_aa4831_climb: npt.NDArray[np.int64] | None = None
     qc_tag: str = ""
@@ -117,7 +116,17 @@ def load_ctd_vars(
     salinity_name: str,
     conductivity_name: str,
 ) -> CTDVars | None:
-    """Loads CTD vars for plotting routines"""
+    """Loads CTD vars for plotting routines.
+
+    Args:
+        dive_nc_file: The dive's netCDF file.
+        temp_name: The temperature variable's name.
+        salinity_name: The salinity variable's name.
+        conductivity_name: The conductivity variable's name.
+
+    Returns:
+        The CTD vars, or None if the file lacks the depth/time or CTD variables (logged).
+    """
     ctd_vars = CTDVars()
 
     ctd_vars.binned_profile = "profile_data_point" in dive_nc_file.dimensions
@@ -481,8 +490,17 @@ def plot_CTD(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots CTD data and Optode Temp (if present)"""
+    """Plots CTD data and Optode Temp (if present).
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if "temperature" not in dive_nc_file.variables or not generate_plots:
         return ([], [])
 
@@ -761,9 +779,16 @@ def plot_CTD(
                 }
             )
 
-        # Only for time series plots
+        # Only for time series plots, and only when the sampled range is known (the QC variables were there)
         timeouts = None
-        if not ctd_vars.binned_profile:
+        if (
+            not ctd_vars.binned_profile
+            and ctd_vars.f_depth is not None
+            and ctd_vars.ctd_time_sampled is not None
+            and ctd_vars.max_depth_sampled_i is not None
+            and ctd_vars.max_depth_sampled is not None
+            and ctd_vars.start_time is not None
+        ):
             if ctd_vars.is_legato:
                 ctd_type = "legato"
             elif ctd_vars.is_gpctd:
@@ -1000,8 +1025,17 @@ def plot_CTD_series(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots CTD data and Optode Temp (if present) as a annimation"""
+    """Plots CTD data and Optode Temp (if present) as a annimation.
 
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if (
         "temperature" not in dive_nc_file.variables
         or not generate_plots
@@ -1335,7 +1369,8 @@ def plot_CTD_series(
             dives_str = ""
 
         # This addresses the corner case where we failed to load the ctd_vars from the netcdf file - exit cleanly
-        if ctd_vars is None:
+        # (a load that works makes the figure and sets the depths)
+        if ctd_vars is None or fig is None or ctd_vars.depth_dive is None or ctd_vars.depth_climb is None:
             return (ret_figs, ret_plots)
 
         mission_dive_str = PlotUtils.get_mission_dive(dive_nc_file, dives_str=dives_str)

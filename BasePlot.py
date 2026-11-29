@@ -28,10 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines for driving the individual plotting routines"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Routines for driving the individual plotting routines."""
 
 import collections
 import cProfile
@@ -85,7 +82,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -93,12 +90,26 @@ def DEBUG_PDB_F() -> None:
 
 
 def get_dive_plots(base_opts: BaseOpts.BaseOptions) -> dict:
-    """Loads up the dictionary of selected dive plots"""
+    """Loads up the dictionary of selected dive plots.
+
+    Args:
+        base_opts: Options object (its dive_plots names the plots).
+
+    Returns:
+        The plot functions, keyed by plot name.
+    """
     return {x: Plotting.dive_plot_funcs[x] for x in base_opts.dive_plots}
 
 
 def get_mission_plots(base_opts: BaseOpts.BaseOptions) -> dict:
-    """Loads up the dictionary of selected mission plots"""
+    """Loads up the dictionary of selected mission plots.
+
+    Args:
+        base_opts: Options object (its mission_plots names the plots).
+
+    Returns:
+        The plot functions, keyed by plot name.
+    """
     return {x: Plotting.mission_plot_funcs[x] for x in base_opts.mission_plots}
 
 
@@ -119,11 +130,7 @@ def _commit_plot_writes(con: sqlite3.Connection | None, where: str) -> None:
             None if the db couldn't be opened (nothing to commit).
         where: Label for the error message.
 
-    Returns:
-        None.
-
-    Raises:
-        Nothing - a failed commit is rolled back and logged.
+    A failed commit is rolled back and logged.
     """
     if con is None:
         return
@@ -138,21 +145,21 @@ def plot_dives(
     base_opts: BaseOpts.BaseOptions,
     dive_plot_dict: dict,
     dive_nc_file_names: list,
-    generate_plots=True,
-    dbcon=None,
+    generate_plots: bool = True,
+    dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """
-    Create per-dive related plots
+    """Create per-dive related plots.
 
-    Input:
-        base_opts - basestation options object
-        dive_plot_dict - dictionary of plot names and functions to apply
-        dive_nc_file_name - list of fully qualified pathnames to the dive ncfs
+    Args:
+        base_opts: Options object.
+        dive_plot_dict: Plot names and the plot functions to apply.
+        dive_nc_file_names: The dive netCDF files.
+        generate_plots: False to compute (and store in the db) without writing plot files.
+        dbcon: An open mission db connection to use (the caller owns its transaction), or None
+            to open (and commit and close) one here.
+
     Returns:
-        tuple
-            list of figures created
-
-            list of filenames created
+        (the figures created, the files written).
     """
     figs: list[plotly.graph_objects.Figure] = []
     output_files: list[pathlib.Path] = []
@@ -223,20 +230,23 @@ def plot_mission(
     base_opts: BaseOpts.BaseOptions,
     mission_plot_dict: dict,
     mission_str: str,
-    dive=None,
-    generate_plots=True,
-    dbcon=None,
+    dive: int | None = None,
+    generate_plots: bool = True,
+    dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """
-    Create per-dive related plots
+    """Create whole-mission plots.
 
-    Input:
-        base_opts - basestation options object
-        mission_plot_dict - dictionary of plot names and functions to apply
+    Args:
+        base_opts: Options object.
+        mission_plot_dict: Plot names and the plot functions to apply.
+        mission_str: The mission title for the plots.
+        dive: Plot through this dive, or None for the whole mission so far.
+        generate_plots: False to compute (and store in the db) without writing plot files.
+        dbcon: An open mission db connection to use (the caller owns its transaction), or None
+            to open (and commit and close) one here.
+
     Returns:
-        tuple
-            list of figures created
-            list of filenames created
+        (the figures created, the files written).
     """
     if dbcon is None:
         con = Utils.open_mission_database(base_opts)
@@ -296,24 +306,32 @@ def plot_mission(
 
 
 def get_mission_str(base_opts: BaseOpts.BaseOptions, calib_consts: dict) -> str:
-    """Constructs a mission title string"""
+    """Constructs a mission title string.
+
+    Args:
+        base_opts: Options object (gives the glider id).
+        calib_consts: The sg_calib_constants values (give the mission title).
+
+    Returns:
+        "SGnnn <mission title>", the title made filename-safe.
+    """
     mission_title = Utils.mission_title_basename(calib_consts)
     return f"SG{'%03d' % base_opts.instrument_id} {mission_title}"
 
 
-def main(cmdline_args: list[str] = sys.argv[1:]):
-    """Basestation CLI entry point for per-dive or whole mission plotting
+def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
+    """Basestation CLI entry point for per-dive or whole mission plotting.
+
+    Args:
+        cmdline_args: The command line arguments.
 
     Returns:
         0 for success (although there may have been individual errors in
-            file processing), unless return_base_opts is True, in which case
-            the base_opts object is returned
-        Non-zero for critical problems.
+        file processing), 1 for critical problems.
 
     Raises:
-        Any exceptions raised are considered critical errors and not expected
+        RuntimeError: If the installed plotly is older than required.
     """
-
     base_opts = BaseOpts.BaseOptions(
         "Basestation CLI for creating Seaglider plots",
         additional_arguments={
@@ -440,7 +458,7 @@ if __name__ == "__main__":
         if "--profile" in sys.argv:
             sys.argv.remove("--profile")
             profile_file_name = (
-                os.path.splitext(os.path.split(sys.argv[0])[1])[0]
+                pathlib.Path(sys.argv[0]).stem
                 + "_"
                 + time.strftime(
                     "%H:%M:%S %d %b %Y %Z", time.gmtime(time.time())

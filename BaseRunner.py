@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Run processing on behalf of glider accounts"""
+"""Run processing on behalf of glider accounts."""
 
 import argparse
 import collections
@@ -37,12 +37,12 @@ import pathlib
 import pdb
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import threading
 import time
 import traceback
+import types
 import uuid
 
 import orjson
@@ -95,15 +95,23 @@ job_queues = collections.defaultdict(collections.deque)
 running_jobs = {}
 
 
-def quit_func(signo, _frame):
-    """Signal handler"""
+def quit_func(signo: int, _frame: types.FrameType | None) -> None:
+    """Signal handler: sets exit_event.
+
+    Args:
+        signo: The signal.
+        _frame: The interrupted frame (unused).
+    """
     log_info("Interrupted by %d, shutting down" % signo)
     exit_event.set()
 
 
-def main():
-    """Run processing on behalf of glider accounts"""
+def main() -> int:
+    """Runs processing on behalf of glider accounts.
 
+    Returns:
+        0 when the runner is stopped, 1 if the watch directory doesn't exist.
+    """
     base_opts = BaseOpts.BaseOptions(
         "Glider Account Processing",
         additional_arguments={
@@ -234,7 +242,7 @@ def main():
     for sig in ("TERM", "HUP", "INT"):
         signal.signal(getattr(signal, "SIG" + sig), quit_func)
 
-    if not os.path.exists(base_opts.watch_dir):
+    if not base_opts.watch_dir.exists():
         log_error(f"{base_opts.watch_dir} does not exist - bailing out")
         return 1
 
@@ -272,6 +280,9 @@ def main():
     next_stroke_time = time.time() + dog_stroke_interval
     # log_info(f"Next stroke {next_stroke_time}")
 
+    # --jail_root is "" when not given, a Path when it is
+    jail_root = pathlib.Path(base_opts.jail_root) if base_opts.jail_root else None
+
     while not exit_event.is_set():
         if time.time() > next_stroke_time:
             notifier.notify("WATCHDOG=1")
@@ -282,16 +293,13 @@ def main():
         for event in inotify.read(timeout=inotify_read_timeout):
             run_file = base_opts.mission_dir / event.name
             # log_info(f"Received {event.name} {run_file}")
-            if not (
-                os.path.exists(run_file)
-                and stat.S_ISREG(os.stat(run_file).st_mode)
-                and str(run_file).endswith(".run")
-            ):
+            if not (run_file.is_file() and run_file.name.endswith(".run")):
                 continue
             # Removal of the run file signals the runner it is okay to proceed
             # log_debug(f"Found {run_file}")
             try:
-                runfile_line = open(run_file, "r").readline()
+                with run_file.open("r") as fo:
+                    runfile_line = fo.readline()
                 log_debug(runfile_line)
                 (
                     seaglider_home_dir,
@@ -302,10 +310,10 @@ def main():
                 seaglider_home_dir = seaglider_home_dir.rstrip()
                 seaglider_mission_dir = seaglider_mission_dir.rstrip()
                 log_file = log_file.rstrip()
-                if base_opts.jail_root and log_file.startswith(seaglider_mission_dir):
-                    log_file = base_opts.jail_root / log_file[1:]
+                if jail_root is not None and log_file.startswith(seaglider_mission_dir):
+                    log_file = str(jail_root / log_file[1:])
                 try:
-                    glider_id = int(os.path.split(seaglider_home_dir)[1][2:])
+                    glider_id = int(pathlib.Path(seaglider_home_dir).name[2:])
                 except Exception:
                     log_error(
                         f"Unable to get glider id from {seaglider_home_dir} - using 000",
@@ -328,25 +336,19 @@ def main():
                         and base_opts.use_docker_basestation
                         and script in docker_scripts
                     ):
-                        full_path_script = os.path.join(
-                            "/usr/local/basestation3", script
-                        )
+                        full_path_script = str(pathlib.Path("/usr/local/basestation3") / script)
                     else:
-                        full_path_script = os.path.join(basestation_dir, script)
+                        full_path_script = str(pathlib.Path(basestation_dir) / script)
                     argv = [base_opts.python_version, full_path_script, *tail.split()]
 
-                    if base_opts.jail_root:
+                    if jail_root is not None:
                         # Convert to the path outside the jail
                         for ii in range(len(argv)):
                             if argv[ii].startswith(seaglider_mission_dir):
-                                argv[ii] = os.path.join(base_opts.jail_root, argv[ii][1:])
+                                argv[ii] = str(jail_root / argv[ii][1:])
 
-                        seaglider_home_dir = os.path.join(
-                            base_opts.jail_root, seaglider_home_dir[1:]
-                        )
-                        seaglider_mission_dir = os.path.join(
-                            base_opts.jail_root, seaglider_mission_dir[1:]
-                        )
+                        seaglider_home_dir = str(jail_root / seaglider_home_dir[1:])
+                        seaglider_mission_dir = str(jail_root / seaglider_mission_dir[1:])
 
                     # Queue known scripts for async dispatch (queue_scripts
                     # defaults True in every deployed config - the
@@ -398,13 +400,13 @@ def main():
                 log_error(f"Error processing {run_file}", "exc")
             finally:
                 log_debug("Cleanup")
-                if os.path.exists(run_file):
+                if run_file.exists():
                     f_archive_failed = False
                     if base_opts.archive:
                         archive_dir = base_opts.mission_dir / "archive"
                         if not archive_dir.exists():
                             try:
-                                os.mkdir(archive_dir)
+                                archive_dir.mkdir()
                             except Exception:
                                 log_error(f"Failed to create {archive_dir}", "exc")
                                 f_archive_failed = True
@@ -420,7 +422,7 @@ def main():
                                 log_info(f"Archived {run_file}")
                     if not base_opts.archive or f_archive_failed:
                         try:
-                            os.unlink(run_file)
+                            run_file.unlink()
                         except Exception:
                             log_critical(f"Failed to remove {run_file}", "exc")
         #
@@ -450,7 +452,7 @@ def main():
                             start_str = time.strftime(
                                 "%H:%M:%S %d %b %Y", time.gmtime(start_time)
                             )
-                            with open(log_file, "a") as fo:
+                            with pathlib.Path(log_file).open("a") as fo:
                                 fo.write(
                                     f"{now_str} UTC: INFO: BaseRunner: "
                                     f"{script_name} (job_id={job_id}) started "

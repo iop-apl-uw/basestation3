@@ -36,14 +36,14 @@ pmar_ext and tmicl_ext warned and then re-raised, and scicon's camfb path had no
 import logging
 import pathlib
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
-import pmar_ext  # noqa: E402  # ty: ignore[unresolved-import]
-import scicon_ext  # noqa: E402  # ty: ignore[unresolved-import]
-import tmicl_ext  # noqa: E402  # ty: ignore[unresolved-import]
+import pmar_ext  # noqa: E402  # ty: ignore[import-not-found]
+import scicon_ext  # noqa: E402  # ty: ignore[import-not-found]
+import tmicl_ext  # noqa: E402  # ty: ignore[import-not-found]
 
 GOOD = "% start: 9 28 125 5 40 10\n"
 
@@ -61,7 +61,7 @@ GOOD = "% start: 9 28 125 5 40 10\n"
     [(pmar_ext, ("a", "")), (tmicl_ext, ("ch00",))],
 )
 def test_garbled_header_time_skips_file(
-    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, header: str, module, extra_args
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, header: str, module: ModuleType, extra_args: tuple[str, ...]
 ) -> None:
     eng = tmp_path / "pm.eng"
     eng.write_text("% columns: a b\n" + header + "1 2\n")
@@ -71,7 +71,7 @@ def test_garbled_header_time_skips_file(
 
 
 @pytest.mark.parametrize(("module", "extra_args"), [(pmar_ext, ("a", "")), (tmicl_ext, ("ch00",))])
-def test_unreadable_file_is_none_pair(tmp_path: pathlib.Path, module, extra_args) -> None:
+def test_unreadable_file_is_none_pair(tmp_path: pathlib.Path, module: ModuleType, extra_args: tuple[str, ...]) -> None:
     """The callers unpack two values - the failure return is (None, None), not None."""
     assert module.extract_file_metadata(tmp_path / "missing.eng", *extra_args) == (None, None)
 

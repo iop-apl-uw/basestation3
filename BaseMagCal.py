@@ -28,9 +28,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Routines to read and apply mag calibrations to compass headings"""
+"""Routines to read and apply mag calibrations to compass headings."""
 
-from collections.abc import Callable
+import pathlib
+from collections.abc import Callable, Sequence
 from typing import TextIO
 
 import numpy as np
@@ -38,18 +39,23 @@ import numpy.typing as npt
 
 from BaseLog import log_error, log_warning
 
+# The hard-iron (pqr) closure: pqr for a pitchAD (None for none - the stock closure ignores it)
+PQRClosure = Callable[[float | None], npt.NDArray[np.float64]]
+
 
 # TODO - multiple calibrations not handled
 # TODO - new style calibaration files not handled
-def readMagCalFile(mag_cal_filename):
-    """Reads a old style mag cal file
-    Input:
-        mag_cal_filname - fully qualified path to the cal file
-    Output:
-        Single string containing the mag calibrations
+def readMagCalFile(mag_cal_filename: str | pathlib.Path) -> str | None:
+    """Reads a old style mag cal file.
+
+    Args:
+        mag_cal_filename: fully qualified path to the cal file
+
+    Returns:
+        Single string containing the mag calibrations, or None if the file couldn't be read.
     """
     try:
-        fi = open(mag_cal_filename, "r")
+        fi = pathlib.Path(mag_cal_filename).open()
         contents = "%s" % fi.readline().replace('"', "")  # tag line
         contents = "%s%s" % (contents, fi.readline())  # Roll coeffs
         contents = "%s%s" % (contents, fi.readline())  # Pitch coeffs
@@ -72,6 +78,15 @@ def readMagCalFile(mag_cal_filename):
 
 
 def readNewTCM2Matfile(stream: TextIO, keys: list[str]) -> dict[str, str]:
+    """Reads the key = value lines of a new style tcm2mat file.
+
+    Args:
+        stream: The open file.
+        keys: The keys to keep.
+
+    Returns:
+        The values of the keys found, quotes stripped.
+    """
     ret_d = {}
     for line in stream:
         if line[0] == "/":
@@ -89,14 +104,16 @@ def readNewTCM2Matfile(stream: TextIO, keys: list[str]) -> dict[str, str]:
 
 def parseNewMagCalFile(
     magcal_stream: TextIO,
-) -> (
-    tuple[
-        npt.NDArray[np.float64],
-        Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]],
-        str,
-    ]
-    | tuple[None, None, None]
-):
+) -> tuple[npt.NDArray[np.float64], PQRClosure, str] | tuple[None, None, None]:
+    """Parses a new style (hard0/soft0) mag cal file.
+
+    Args:
+        magcal_stream: The open file.
+
+    Returns:
+        abc (soft iron), the pqr closure and the file's contents, or (None, None, None) if
+        it isn't a new style file or a value couldn't be parsed.
+    """
     try:
         mag_d = readNewTCM2Matfile(
             magcal_stream,
@@ -137,12 +154,16 @@ def parseNewMagCalFile(
         return (abc, pqrc, contents)
 
 
-def parseMagCal(contents):
-    """Parses a old style mag cal file string
-    Input:
-        contents - single string, with embedded new lines containing the compass cal
-    Output:
-        abc and pqc values as lists
+def parseMagCal(
+    contents: str,
+) -> tuple[npt.NDArray[np.float64], PQRClosure] | tuple[None, None]:
+    """Parses a old style mag cal file string.
+
+    Args:
+        contents: single string, with embedded new lines containing the compass cal
+
+    Returns:
+        abc and the pqr closure, or (None, None) if the contents couldn't be parsed.
     """
     lines = contents.split("\n")
     if not lines or len(lines) < 4:
@@ -216,9 +237,26 @@ def parseMagCal(contents):
         return (None, None)
 
 
-def compassTransform(abc, pqrc, pitchAD, roll_deg, pitch_deg, mag):
-    """
-    Tranforms mag to heading
+def compassTransform(
+    abc: npt.NDArray[np.float64],
+    pqrc: PQRClosure,
+    pitchAD: float | None,
+    roll_deg: float,
+    pitch_deg: float,
+    mag: Sequence[float],
+) -> float:
+    """Tranforms mag to heading.
+
+    Args:
+        abc: The soft iron matrix, row major.
+        pqrc: The hard iron closure.
+        pitchAD: The pitch A/D (for pqrc), or None.
+        roll_deg: Roll (degrees).
+        pitch_deg: Pitch (degrees).
+        mag: The magnetometer x, y, z.
+
+    Returns:
+        The heading (degrees, 0-360).
     """
     m_pqr = np.zeros(3)
     p = np.zeros(3)

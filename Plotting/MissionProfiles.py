@@ -30,12 +30,8 @@
 
 # fmt: off
 
-""" Plots sections of sensor data
-"""
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots sections of sensor data."""
 
-import os
 import pathlib
 import time
 import typing
@@ -51,6 +47,7 @@ if typing.TYPE_CHECKING:
     import sqlite3
 
     import BaseOpts
+    import YamlValidation
 
 import PlotUtilsPlotly
 import SectionsModel
@@ -60,18 +57,44 @@ from BaseLog import log_error, log_info, log_warning
 from Plotting import plotmissionsingle
 
 
-def getValue(x, v, sk, vk, fallback):
-    """The value of key v for variable vk and section sk (see SectionsModel.get_value)."""
+def getValue(
+    x: dict,
+    v: str,
+    sk: YamlValidation.YamlValue,
+    vk: YamlValidation.YamlValue,
+    fallback: YamlValidation.YamlValue,
+) -> YamlValidation.YamlValue:
+    """The value of key v for variable vk and section sk (see SectionsModel.get_value).
+
+    Args:
+        x: The checked sections file.
+        v: The key, e.g. "colormap".
+        sk: The section name.
+        vk: The variable name.
+        fallback: The value when no level sets the key.
+
+    Returns:
+        The value.
+    """
     return SectionsModel.get_value(x, v, sk, vk, fallback)
 
 
-def cmocean_to_plotly(cmapname, pl_entries):
+def cmocean_to_plotly(cmapname: str, pl_entries: int) -> list[list]:
+    """Converts a cmocean colormap to a plotly colorscale.
+
+    Args:
+        cmapname: The cmocean colormap name; thermal if it isn't one of SectionsModel.COLORMAPS.
+        pl_entries: The number of colorscale entries.
+
+    Returns:
+        The colorscale: [fraction, "rgb(r, g, b)"] entries.
+    """
     maps = {name: getattr(cmocean.cm, name) for name in SectionsModel.COLORMAPS}
 
     if cmapname in maps:     # noqa: SIM401
         cmap = maps[cmapname]
     else:
-        cmap = cmocean.cm.thermal
+        cmap = maps["thermal"]
 
     h = 1.0/(pl_entries-1)
     pl_colorscale = []
@@ -93,12 +116,23 @@ def mission_profiles(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
+    """Plots the sections in the mission's sections.yml.
 
+    Args:
+        base_opts: Options object.
+        mission_str: The mission title, for the plot titles.
+        dive: The dive to plot up to; None for all of them.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     if not generate_plots:
         return ([], [])
 
-    section_file_name = os.path.join(base_opts.mission_dir, "sections.yml")
-    if not os.path.exists(section_file_name):
+    section_file_name = base_opts.mission_dir / "sections.yml"
+    if not section_file_name.exists():
         return ([], [])
 
     t0 = time.time()
@@ -106,7 +140,7 @@ def mission_profiles(
     
     # Checked (SectionsModel): a bad key or value is reported and left out, so the next
     # level or the fallback applies; only a file that can't be used stops the plots
-    x, warnings, problems = SectionsModel.check_file(pathlib.Path(section_file_name))
+    x, warnings, problems = SectionsModel.check_file(section_file_name)
     for warning in warnings:
         log_warning(warning, alert="SECTIONS_CONFIG")
     for problem in problems:
@@ -187,23 +221,27 @@ def mission_profiles(
     # (due to processing errors typically)
     if pd_df_c is not None:
         pq_df = pd_df_c.find_first_col("trajectory")
+        if pq_df is None:
+            log_error("No trajectory column in the parquet files - skipping mission_profiles")
+            return ([], [])
         latest = min(numpy.sort(pq_df["trajectory"].unique())[-1], latest)
-    else:
+    elif nci is not None:  # one or the other is open
         latest = min(nci.variables["dive_number"][-1], latest)
 
     for vk in list(x['variables'].keys()):
         prev_x = None
         for sk in list(x['sections'].keys()):
 
-            start = getValue(x, 'start', sk, vk, 1)
-            step = getValue(x, 'step',   sk, vk, 1)
-            stop = getValue(x, 'stop',   sk, vk, -1)
-            top  = getValue(x, 'top',    sk, vk, 0)
-            bott = getValue(x, 'bottom', sk, vk, 990)
-            binZ = getValue(x, 'bin',    sk, vk, 5)
+            # SectionsModel checked each key's type when the file was read
+            start = typing.cast(int, getValue(x, 'start', sk, vk, 1))
+            step = typing.cast(int, getValue(x, 'step',   sk, vk, 1))
+            stop = typing.cast(int, getValue(x, 'stop',   sk, vk, -1))
+            top  = typing.cast(float, getValue(x, 'top',    sk, vk, 0))
+            bott = typing.cast(float, getValue(x, 'bottom', sk, vk, 990))
+            binZ = typing.cast(float, getValue(x, 'bin',    sk, vk, 5))
             flip = getValue(x, 'flip',   sk, vk, False)
-            whch = getValue(x, 'which',  sk, vk, 4)
-            cmap = getValue(x, 'colormap', sk, vk, 'thermal')
+            whch = typing.cast(int, getValue(x, 'which',  sk, vk, 4))
+            cmap = typing.cast(str, getValue(x, 'colormap', sk, vk, 'thermal'))
             zmin = getValue(x, 'min', sk, vk, None)
             zmax = getValue(x, 'max', sk, vk, None)
             units = getValue(x, 'units', sk, vk, None)
@@ -218,8 +256,8 @@ def mission_profiles(
                 force = False
 
             fname = f"sg_{vk}_section_{sk}"
-            fullname = os.path.join(base_opts.mission_dir, f"plots/{fname}.webp")
-            if os.path.exists(fullname) and os.stat(section_file_name).st_mtime < os.stat(fullname).st_mtime and not force:
+            fullname = base_opts.mission_dir / "plots" / f"{fname}.webp"
+            if fullname.exists() and section_file_name.stat().st_mtime < fullname.stat().st_mtime and not force:
                 continue
 
             fig = plotly.graph_objects.Figure()

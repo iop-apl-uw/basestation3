@@ -22,17 +22,17 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""
-PMAR basestation sensor extension
-"""
+"""PMAR basestation sensor extension."""
 
 import array as arr
 import collections
 import os
 import pathlib
 import traceback
+import typing
 
 import numpy as np
+import numpy.typing as npt
 
 import BaseNetCDF
 import FileMgr
@@ -40,19 +40,25 @@ import QC
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
 
+if typing.TYPE_CHECKING:
+    import BaseOpts
+    import DataFiles
+
 # Globals
 pmar_prefix = "pm"
 
 
-def init_logger(module_name, init_dict=None):
-    """
-    init_logger
+def init_logger(module_name: str, init_dict: dict | None = None) -> int:
+    """Registers the logger's settings.
+
+    Args:
+        module_name: The extension's module name.
+        init_dict: Updated with this logger's settings.
 
     Returns:
         -1 - error in processing
         0 - success (data found and processed)
     """
-
     if init_dict is None:
         log_error("No datafile supplied for init_loggers - version mismatch?")
         return -1
@@ -501,19 +507,28 @@ def init_logger(module_name, init_dict=None):
 
 # pylint: disable=unused-argument
 def process_tar_members(
-    base_opts,
-    module_name,
-    fc,
-    pmar_file_list,
-    processed_logger_eng_files,
-    processed_logger_other_files,
-):
-    """Processes files uploaded in the tarball, converting them to .eng files
-    Practically, this is a rename, unless the files is in binary, in which case it is a conversion
+    base_opts: BaseOpts.BaseOptions,
+    module_name: str,
+    fc: FileMgr.FileCode,
+    pmar_file_list: list[pathlib.Path],
+    processed_logger_eng_files: list[pathlib.Path],
+    processed_logger_other_files: list[pathlib.Path],
+) -> int:
+    """Processes files uploaded in the tarball, converting them to .eng files.
+
+    Practically, this is a rename, unless the files is in binary, in which case it is a conversion.
+
+    Args:
+        base_opts: Options object.
+        module_name: The extension's module name.
+        fc: The file code of the tar file.
+        pmar_file_list: The tar file's members.
+        processed_logger_eng_files: Updated with the eng files made.
+        processed_logger_other_files: Updated with the other files made.
 
     Returns:
-    0 for success
-    1 for error
+        0 for success
+        1 for error
     """
     ret_val = 0
 
@@ -533,7 +548,7 @@ def process_tar_members(
 
         log_info("Processing %s" % pmar_file)
         try:
-            _, tail = os.path.splitext(pmar_file)
+            _, tail = os.path.splitext(pmar_file)  # noqa: PTH122 - a glider file name (see FileMgr)
             head, _ = os.path.split(tail)
             s = head.split(_)
             if len(s[-1]) == 4 and s[0:2] == "ch":
@@ -557,7 +572,7 @@ def process_tar_members(
 
                     log_debug("Output file %s" % output_file)
                     try:
-                        fo = open(output_file, "w")
+                        fo = pathlib.Path(output_file).open("w")
                     except OSError:
                         log_error(
                             "Could not open %s for output - skipping %s"
@@ -609,7 +624,7 @@ def process_tar_members(
 
                     log_info("Output file %s" % output_file)
                     try:
-                        fo = open(output_file, "w")
+                        fo = pathlib.Path(output_file).open("w")
                     except OSError:
                         log_error(
                             "Could not open %s for output - skipping %s"
@@ -674,15 +689,22 @@ def process_tar_members(
     return ret_val
 
 
-def extract_file_metadata(inp_file_name, cast, channel):
-    """
-    Extracts the meta data from a dat file
+def extract_file_metadata(
+    inp_file_name: str | pathlib.Path, cast: str, channel: str
+) -> tuple[dict, list[tuple]] | tuple[None, None]:
+    """Extracts the meta data from a dat file.
+
+    Args:
+        inp_file_name: The file.
+        cast: The cast (a, b, ...) the file is from.
+        channel: The pmar channel tag.
+
     Returns:
-    (None, None) - failure
-    Dictionary of meta data
+        The meta data and a list of (variable, data) tuples for the netCDF file;
+        (None, None) on failure.
     """
     try:
-        inp_file = open(inp_file_name, "r")
+        inp_file = pathlib.Path(inp_file_name).open("r")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return None, None
@@ -800,8 +822,13 @@ def extract_file_metadata(inp_file_name, cast, channel):
     return (eng_file_meta, ret_list)
 
 
-def write_file_header(ef, fo):
-    """Writes out the .eng file header information"""
+def write_file_header(ef: dict, fo: typing.TextIO) -> None:
+    """Writes out the .eng file header information.
+
+    Args:
+        ef: The file's meta data (extract_file_metadata).
+        fo: The eng file, open for writing.
+    """
     for i in list(ef.keys()):
         if i == "start":
             break
@@ -813,8 +840,13 @@ def write_file_header(ef, fo):
     return None
 
 
-def write_file_footer(ef, fo):
-    """Writes out the .eng file footer information"""
+def write_file_footer(ef: dict, fo: typing.TextIO) -> None:
+    """Writes out the .eng file footer information.
+
+    Args:
+        ef: The file's meta data (extract_file_metadata).
+        fo: The eng file, open for writing.
+    """
     # Find the tail
     in_footer = False
     for i in list(ef.keys()):
@@ -828,18 +860,20 @@ def write_file_footer(ef, fo):
     return None
 
 
-def extract_file_data(inp_file_name):
-    """
-    Reads the data/eng file and returns columns of data
+def extract_file_data(inp_file_name: str | pathlib.Path) -> arr.array | list[npt.NDArray] | None:
+    """Reads the data/eng file and returns columns of data.
+
+    Args:
+        inp_file_name: The file.
 
     Returns:
-    None - error
-    List of data vectors - success
+        The data: a list of column vectors (an array of the raw values for
+        upload.eng's binary data), or None on error.
     """
     # Binary: upload.eng's (and %binaryoutput files') data block isn't text - read as text it
     # raised UnicodeDecodeError, and array.frombytes() was then handed a str
     try:
-        inp_file = open(inp_file_name, "rb")
+        inp_file = pathlib.Path(inp_file_name).open("rb")
     except Exception:
         log_error("Unable to open %s" % inp_file_name)
         return None
@@ -917,20 +951,23 @@ def extract_file_data(inp_file_name):
         return data
 
 
-def eng_file_reader(eng_files, nc_info_d, calib_consts):
-    """Reads the eng files for pmar instruments
+def eng_file_reader(
+    eng_files: list[dict],
+    nc_info_d: dict,
+    calib_consts: dict,
+) -> tuple[list, dict]:
+    """Reads the eng files for pmar instruments.
 
-    Input:
-        eng_files - list of eng_file that contain one class of file
-        nc_info_d - netcdf dictionary
-        calib_consts - calib conts dictionary
+    Args:
+        eng_files: The eng files of one class (dicts with file_name, cast, ...).
+        nc_info_d: The netCDF dimension info.
+        calib_consts: The calibration constants.
 
     Returns:
         ret_list - list of (variable,data) tuples
         netcdf_dict - dictionary of optional netcdf variable additions
 
     """
-
     netcdf_dict = {}
     ret_list = []
 
@@ -938,7 +975,7 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
         # Figure out what type of engfile
         filename = fn["file_name"]
         _, tail = os.path.split(filename)
-        head, _ = os.path.splitext(tail)
+        head, _ = os.path.splitext(tail)  # noqa: PTH122 - a glider file name (see FileMgr)
         tmp = head.split("_")
         eng_file_class = tmp[1]
 
@@ -1081,22 +1118,26 @@ def eng_file_reader(eng_files, nc_info_d, calib_consts):
 
 
 def sensor_data_processing(
-    base_opts, module, l_dict=None, eng_f=None, calib_consts=None
-):
-    """
-    Called from MakeDiveProfiles.py to do sensor specific processing
+    base_opts: BaseOpts.BaseOptions,
+    module: str,
+    l_dict: dict | None = None,
+    eng_f: DataFiles.DataFile | None = None,
+    calib_consts: dict | None = None,
+) -> int:
+    """Does the sensor specific processing for a dive (called from MakeDiveProfiles.py).
 
-    Arguments:
-    l_dict - MakeDiveProfiles locals() dictionary
-    eng_f - engineering file
-    calib_constants - sg_calib_constants object
+    Args:
+        base_opts: Options object.
+        module: The extension's module name.
+        l_dict: MakeDiveProfiles' locals() - the dive's data so far (updated).
+        eng_f: The dive's eng file.
+        calib_consts: The calibration constants.
 
     Returns:
-     0 - match found and processed
-     1 - no match found
-    -1 - error during processing
+         0 - match found and processed
+         1 - no match found
+        -1 - error during processing
     """
-
     if (
         l_dict is None
         or eng_f is None

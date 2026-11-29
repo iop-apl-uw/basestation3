@@ -28,12 +28,16 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""FileMgr.py: contains classes for naming conventions & listing version 65/66 basestation files"""
+"""FileMgr.py: contains classes for naming conventions & listing version 65/66 basestation files.
 
-from __future__ import annotations
+File names here are strs and locations Paths. The functions that build one name from another (.1a., .b.,
+.PARTIAL.n, make_uncompressed/make_data) are deliberately string work: their results are compared with other
+names, and a trip through pathlib normalizes a name (./x -> x, a//b -> a/b), so a Path-built name can differ
+from a str-built one. Don't convert them piecemeal - moving file names to Paths end to end (FileMgr, Base,
+Sensors, the extensions) is a task of its own.
+"""
 
 import functools
-import glob
 import os
 import pathlib
 import re
@@ -123,11 +127,11 @@ logger_prefixes = []
 logger_strip_files = []
 
 
-def logger_init(init_dict):
-    """Updates global structures based on configured loggers
+def logger_init(init_dict: dict[str, dict]) -> None:
+    """Updates global structures based on configured loggers.
 
-    @param init_dict: A dictionary of initialization dictionaries
-
+    Args:
+        init_dict: Extension name -> its initialization dictionary.
     """
     for key in list(init_dict.keys()):
         d = init_dict[key]
@@ -168,12 +172,19 @@ def find_dive_logger_eng_files(
     base_opts: BaseOptions,
     instrument_id: int,
     init_dict: dict,
-) -> dict[pathlib.Path, dict]:
-    """Given a list of dive files (basenames, log or eng files) to be processed
-    Returns a dict, keyed to each input dive file, with list of any associated logger files,
-    by type and in their proper order, along with their appropriate reader function
-    """
+) -> dict[pathlib.Path, list[dict]]:
+    """Finds the logger eng files for each dive, by type and in cast order, with their readers.
 
+    Args:
+        dive_list: The dives' files (basenames, log or eng files).
+        base_opts: The options (mission_dir).
+        instrument_id: The glider's id.
+        init_dict: Extension name -> its initialization dictionary (logger prefixes and eng file readers).
+
+    Returns:
+        Dive file -> one entry per logger with files: its prefix, its eng files by sensor type (cast and
+        file name, in dive/loiter/climb/surface order) and its eng file reader.
+    """
     logger_eng_readers = {}  # Mapping from logger prefix to eng_file readers
 
     # Update local lists from loggers
@@ -189,7 +200,7 @@ def find_dive_logger_eng_files(
     c_list = ("", "a", "c", "b", "d")
 
     # Patterns take a bit to compile so cache in addition to determining if they are needed
-    logger_basename_pattern_d = {}
+    logger_basename_pattern_d: dict[str, tuple[int, int, re.Pattern[str]]] = {}
     loggers_present = []
     for l_prefix in logger_prefixes:
         for c in c_list:
@@ -216,11 +227,11 @@ def find_dive_logger_eng_files(
                 base_opts.mission_dir.glob(f"{l_prefix}*{c}")
             )  # any logger subdirs for any dive?
             if len(g1) + len(g2) > 0:
-                logger_basename_pattern_d[l_prefix + c] = [
+                logger_basename_pattern_d[l_prefix + c] = (
                     len(g1),
                     len(g2),
                     re.compile("p" + l_prefix + r"\d+" + c + "(.+)"),
-                ]
+                )
                 loggers_present.append(l_prefix)
 
     if len(loggers_present) > 0 and len(dive_list) > 1:
@@ -278,8 +289,7 @@ def find_dive_logger_eng_files(
                 for glob_expr in globs:
                     for logger_eng_filename in base_opts.mission_dir.glob(glob_expr):
                         # log_info("Considering %s" % logger_eng_filename)
-                        _, base = os.path.split(logger_eng_filename)
-                        base, _ = os.path.splitext(base)  # remove extension
+                        base = logger_eng_filename.stem  # remove extension
                         base_match = re.match(logger_basename_pattern, base)
                         if base_match:
                             sensor_type = base_match.group(1)
@@ -324,11 +334,19 @@ def find_dive_logger_eng_files(
 # Utility functions
 
 
-def sort_dive(a, b):
-    """Sorts list items in dive number major order"""
+def sort_dive(a: str | pathlib.Path, b: str | pathlib.Path) -> int:
+    """Compares two files in dive number major order (for functools.cmp_to_key).
+
+    Args:
+        a: A file.
+        b: Another.
+
+    Returns:
+        -1, 0 or 1.
+    """
     # Sort on the dive number first
-    dive_a = get_dive(a)  # int(os.path.basename(a)[2:6])
-    dive_b = get_dive(b)  # int(os.path.basename(b)[2:6])
+    dive_a = get_dive(a)  # int(pathlib.Path(a).name[2:6])
+    dive_b = get_dive(b)  # int(pathlib.Path(b).name[2:6])
     if dive_a > dive_b:
         return 1
     elif dive_a < dive_b:
@@ -337,21 +355,28 @@ def sort_dive(a, b):
         # Now, remove the dive number from the name and sort the
         # remaining piece normally
 
-        tmp_divea = os.path.basename(a).replace(str(dive_a), "", 1)
-        tmp_diveb = os.path.basename(b).replace(str(dive_b), "", 1)
+        tmp_divea = pathlib.Path(a).name.replace(str(dive_a), "", 1)
+        tmp_diveb = pathlib.Path(b).name.replace(str(dive_b), "", 1)
 
         return (tmp_divea > tmp_diveb) - (tmp_divea < tmp_diveb)
 
 
-def sort_fragments(a, b):
-    """Sorts a list of fragments.
+def sort_fragments(a: str, b: str) -> int:
+    """Compares two fragments by counter, then partial count (for functools.cmp_to_key).
 
     In version 66, fragments are indexed with hexidecimal numbers, with C being
     replaced by a K.
+
+    Args:
+        a: A fragment's name.
+        b: Another.
+
+    Returns:
+        -1 or 1.
     """
     # Sort on the dive number first
-    counter_a = get_counter(a)  # int(os.path.basename(a)[2:6])
-    counter_b = get_counter(b)  # int(os.path.basename(b)[2:6])
+    counter_a = get_counter(a)  # int(pathlib.Path(a).name[2:6])
+    counter_b = get_counter(b)  # int(pathlib.Path(b).name[2:6])
     if counter_a > counter_b:
         return 1
     elif counter_a < counter_b:
@@ -366,8 +391,16 @@ def sort_fragments(a, b):
             return -1
 
 
-def get_instrument_id(filename):
-    name, _ = os.path.splitext(os.path.basename(filename))
+def get_instrument_id(filename: str | pathlib.Path) -> int:
+    """The glider id in a processed file's name (p<sgid>...).
+
+    Args:
+        filename: The file.
+
+    Returns:
+        The id, or -1.
+    """
+    name = pathlib.Path(filename).stem
     if name:
         try:
             return int(name[1:4])
@@ -376,12 +409,19 @@ def get_instrument_id(filename):
     return -1
 
 
-def get_dive(filename):
-    """Gets the dive number form a glider file"""
+def get_dive(filename: str | pathlib.Path | None) -> int:
+    """Gets the dive number from a glider file's name.
+
+    Args:
+        filename: The file (raw <prefix><dive>... or processed p<sgid><dive>...).
+
+    Returns:
+        The dive number, or -1.
+    """
     if filename is None:
         return -1
 
-    name = os.path.basename(filename)
+    name = pathlib.Path(filename).name
     if name:
         if dive_name_pattern.match(name):
             return int(name[2:6])
@@ -391,9 +431,16 @@ def get_dive(filename):
     return -1
 
 
-def get_counter(filename):
-    """Gets the counter from a fragment file name"""
-    _, ext = os.path.splitext(get_non_partial_filename(filename))
+def get_counter(filename: str) -> int:
+    """Gets the counter from a fragment file name.
+
+    Args:
+        filename: The fragment's name.
+
+    Returns:
+        The (hex, C written as K) counter, or -1.
+    """
+    ext = pathlib.Path(get_non_partial_filename(filename)).suffix
     if ext:
         ext = ext.upper()
         if ext[0:2] == ".X" and len(ext) == 4:
@@ -403,33 +450,49 @@ def get_counter(filename):
     return -1
 
 
-def get_partial_count(filename):
-    """Returns the partial file counter.
-    Returns -1 if there is no partial count
+def get_partial_count(filename: str) -> int:
+    """Returns the partial file counter (the n of .PARTIAL.n).
+
+    Args:
+        filename: The file's name.
+
+    Returns:
+        The counter, or 1000 (bigger than any other) if the file isn't a partial.
     """
     if filename.find("PARTIAL") >= 0:
-        _, partial_counter = os.path.splitext(filename)
+        partial_counter = pathlib.Path(filename).suffix
         return int(partial_counter[1:])
     else:
         # Bigger then any other fragment
         return 1000
 
 
-def get_non_partial_filename(filename):
-    """Returns the root of the file,
-    trimming any PARTIAL.X extensions
+def get_non_partial_filename(filename: str) -> str:
+    """Returns the root of the file, trimming any PARTIAL.X extensions.
+
+    Args:
+        filename: The file's name.
+
+    Returns:
+        The name without .PARTIAL.X.
     """
     if filename.find("PARTIAL") >= 0:
-        head, _ = os.path.splitext(filename)
-        head, _ = os.path.splitext(head)
+        # Stays a str op: the result is compared with other names, and a Path would normalize it
+        head, _ = os.path.splitext(filename)  # noqa: PTH122
+        head, _ = os.path.splitext(head)  # noqa: PTH122
         return head
     else:
         return filename
 
 
-def get_non_1a_filename(filename):
-    """Returns the root of the file,
-    trimming the internal 1a
+def get_non_1a_filename(filename: str) -> str:
+    """Returns the root of the file, trimming the internal 1a.
+
+    Args:
+        filename: The file's name.
+
+    Returns:
+        The name without its .1a.
     """
     if filename.find(".1a.") >= 0:
         return filename.replace(".1a.", ".", 1)
@@ -437,9 +500,14 @@ def get_non_1a_filename(filename):
         return filename
 
 
-def get_non_bogue_filename(filename):
-    """Returns the root of the file,
-    trimming the internal bogue
+def get_non_bogue_filename(filename: str) -> str:
+    """Returns the root of the file, trimming the internal bogue.
+
+    Args:
+        filename: The file's name.
+
+    Returns:
+        The name without its .b.
     """
     if filename.find(".b.") >= 0:
         return filename.replace(".b.", ".", 1)
@@ -447,51 +515,78 @@ def get_non_bogue_filename(filename):
         return filename
 
 
-def is_complete_xmit(filename):
-    _, ext = os.path.splitext(filename)
-    return ext.lower() == ".x"
+def is_complete_xmit(filename: str | pathlib.Path) -> bool:
+    """Whether the file is a complete (not fragmented) transmission (.x).
+
+    Args:
+        filename: The file.
+
+    Returns:
+        True for a .x file.
+    """
+    return pathlib.Path(filename).suffix.lower() == ".x"
 
 
-def is_processed_network_log(filename) -> bool:
+def is_processed_network_log(filename: str | pathlib.Path) -> bool:
     """True if filename is a processed network logfile (p<sgid><dive>.nlog).
 
     A plain function (not a FileCode method) since network log/profile
     filenames - unlike FileCode's raw-transmission naming - aren't
     fixed-width, and newer per-sensor profile files
     (is_processed_network_profile()) can exceed FileCode's length limit.
+
+    Args:
+        filename: The file.
+
+    Returns:
+        Whether it's a processed network log.
     """
-    filename = os.path.basename(str(filename))
-    _, ext = os.path.splitext(filename)
-    return filename[0:1] == "p" and ext == ".nlog"
+    name = pathlib.Path(filename)
+    return name.name[0:1] == "p" and name.suffix == ".nlog"
 
 
-def is_processed_network_profile(filename) -> bool:
+def is_processed_network_profile(filename: str | pathlib.Path) -> bool:
     """True if filename is a processed network profile file.
 
     Covers both the legacy bare .npro file and the newer per-sensor
     p<sgid><dive>.npro_<sensor>.dat files (e.g. .npro_ct.dat, .npro_wl.dat)
     that replaced it - see network_profile_pattern.
+
+    Args:
+        filename: The file.
+
+    Returns:
+        Whether it's a processed network profile.
     """
-    filename = os.path.basename(str(filename))
-    return filename[0:1] == "p" and bool(network_profile_pattern.search(filename))
+    name = pathlib.Path(filename).name
+    return name[0:1] == "p" and bool(network_profile_pattern.search(name))
 
 
 # Classes
 
 
 class FileCode:
-    """Given a filename - either a Seaglider transmistted file format,
-    provide details on the encoding from the filename and appropriate conversions
+    """The encoding a Seaglider transmitted file's name describes, and the names it converts to.
+
     Optional: given a BaseLog, may log info, warning, errors, etc.
     """
 
     # pylint: disable=too-many-public-methods
 
-    def __init__(self, filename: pathlib.Path | str, instrument_id: int):
+    def __init__(self, filename: pathlib.Path | str, instrument_id: int) -> None:
+        """Parses a file's name.
+
+        Args:
+            filename: The file (any .1a., .b. and .PARTIAL.n are noted and taken off).
+            instrument_id: The glider's id.
+
+        Raises:
+            ValueError: The name is too short or too long to be a transmitted file's.
+        """
         if isinstance(filename, pathlib.Path):
             filename = str(filename)
 
-        if len(os.path.basename(filename)) < 8:
+        if len(pathlib.Path(filename).name) < 8:
             raise ValueError(
                 "File " + filename + " too short to be a valid file to process"
             )
@@ -515,29 +610,59 @@ class FileCode:
         else:
             self._partial = False
 
-        if len(os.path.basename(filename)) > 13:
+        if len(pathlib.Path(filename).name) > 13:
             raise ValueError(f"File {filename} too long to be a valid file to process")
-        self._len = len(os.path.basename(filename))
-        self._filename = os.path.basename(filename)
+        self._len = len(pathlib.Path(filename).name)
+        self._filename = pathlib.Path(filename).name
         self._full_filename = filename
         self._instrument_id = instrument_id
 
-    def instrument_id(self):
+    def instrument_id(self) -> int:
+        """The glider's id.
+
+        Returns:
+            The instrument id the FileCode was made with.
+        """
         return self._instrument_id
 
-    def full_filename(self):
+    def full_filename(self) -> str:
+        """The file's name as given (without any .1a., .b. or .PARTIAL.n).
+
+        Returns:
+            The name, directory part included.
+        """
         return self._full_filename
 
-    def base_name(self):
+    def base_name(self) -> str:
+        """The name's first 8 characters, e.g. sg0042dz.
+
+        Returns:
+            Those characters.
+        """
         return self._filename[0:8]
 
-    def dive_number(self):
+    def dive_number(self) -> int:
+        """The dive number in the name.
+
+        Returns:
+            The dive number.
+        """
         return int(self._filename[2:6])
 
-    def up_down(self):
+    def up_down(self) -> str:
+        """The name's cast/type character (a dive, b climb, ... for loggers).
+
+        Returns:
+            That character.
+        """
         return self._filename[6:7]
 
-    def logger_prefix(self):
+    def logger_prefix(self) -> str:
+        """The name's 2-character prefix (sg, st, or a logger's).
+
+        Returns:
+            The prefix.
+        """
         return self._filename[0:2]
 
     # The following related to tranmitted file formats
@@ -545,79 +670,191 @@ class FileCode:
     # File Format document (version 66 and later)
 
     # Origin
-    def is_seaglider(self):  # raw seaglider file
+    def is_seaglider(self) -> bool:  # raw seaglider file
+        """Whether this is a raw seaglider file (sg).
+
+        Returns:
+            True for a seaglider file.
+        """
         return self._filename[0:2] == "sg"
 
-    def is_seaglider_selftest(self):  # seaglider self-test
+    def is_seaglider_selftest(self) -> bool:  # seaglider self-test
+        """Whether this is a seaglider self-test file (st).
+
+        Returns:
+            True for a self-test file.
+        """
         return self._filename[0:2] == "st"
 
-    def is_logger(self):
+    def is_logger(self) -> bool:
+        """Whether this is a logger's file (its prefix is a configured logger's).
+
+        Returns:
+            True for a logger file.
+        """
         return self._filename[0:2] in logger_prefixes
 
-    def is_logger_strip_files(self):
+    def is_logger_strip_files(self) -> bool:
+        """Whether this belongs to a logger whose files are stripped of 1A padding.
+
+        Returns:
+            True for such a logger's file.
+        """
         return self._filename[0:2] in logger_strip_files
 
     # File packing/compression
-    def is_uncompressed(self):
+    def is_uncompressed(self) -> bool:
+        """Whether the file is packed uncompressed (u).
+
+        Returns:
+            True if uncompressed.
+        """
         return self._filename[7:8] == "u"
 
-    def is_gzip(self):
+    def is_gzip(self) -> bool:
+        """Whether the file is packed with gzip (z).
+
+        Returns:
+            True if gzipped.
+        """
         return self._filename[7:8] == "z"
 
-    def is_bzip(self):
+    def is_bzip(self) -> bool:
+        """Whether the file is packed with bzip (j).
+
+        Returns:
+            True if bzipped.
+        """
         return self._filename[7:8] == "j"
 
-    def is_tar(self):
+    def is_tar(self) -> bool:
+        """Whether this is a tar file (t).
+
+        Returns:
+            True for a tar file.
+        """
         return self._filename[7:8] == "t"
 
-    def is_tgz(self):
+    def is_tgz(self) -> bool:
+        """Whether this is a gzipped tar file (g).
+
+        Returns:
+            True for a gzipped tar file.
+        """
         return self._filename[7:8] == "g"
 
-    def is_tjz(self):
+    def is_tjz(self) -> bool:
+        """Whether this is a bzipped tar file (b).
+
+        Returns:
+            True for a bzipped tar file.
+        """
         return self._filename[7:8] == "b"
 
-    def is_logger_payload(self):
-        """This refers to the generic logger payload file,
-        not the Seabird ct payload sensor
+    def is_logger_payload(self) -> bool:
+        """Whether this is a generic logger payload file (p) - not the Seabird ct payload sensor.
+
+        Returns:
+            True for a logger payload file.
         """
         return self._filename[7:8] == "p"
 
-    def is_network(self):
+    def is_network(self) -> bool:
+        """Whether this is a network (compressed binary) file (n).
+
+        Returns:
+            True for a network file.
+        """
         return self._filename[7:8] == "n"
 
     # Type of underlying file
-    def is_log(self):
+    def is_log(self) -> bool:
+        """Whether this is a log file (l).
+
+        Returns:
+            True for a log file.
+        """
         return self._filename[6:7] == "l"
 
-    def is_data(self):
+    def is_data(self) -> bool:
+        """Whether this is a data file (d).
+
+        Returns:
+            True for a data file.
+        """
         return self._filename[6:7] == "d"
 
-    def is_capture(self):
+    def is_capture(self) -> bool:
+        """Whether this is a capture file (k).
+
+        Returns:
+            True for a capture file.
+        """
         return self._filename[6:7] == "k"
 
-    def is_pdos_log(self):
+    def is_pdos_log(self) -> bool:
+        """Whether this is a pdos log (p).
+
+        Returns:
+            True for a pdos log.
+        """
         return self._filename[6:7] == "p"
 
-    def is_network_logfile(self):
+    def is_network_logfile(self) -> bool:
+        """Whether this is a network log file (e).
+
+        Returns:
+            True for a network log file.
+        """
         return self._filename[6:7] == "e"
 
-    def is_network_profile(self):
+    def is_network_profile(self) -> bool:
+        """Whether this is a network profile (r).
+
+        Returns:
+            True for a network profile.
+        """
         return self._filename[6:7] == "r"
 
     # These are only used by loggers
-    def is_down_data(self):
+    def is_down_data(self) -> bool:
+        """Whether this is a logger's dive data (a).
+
+        Returns:
+            True for dive data.
+        """
         return self._filename[6:7] == "a"
 
-    def is_up_data(self):
+    def is_up_data(self) -> bool:
+        """Whether this is a logger's climb data (b).
+
+        Returns:
+            True for climb data.
+        """
         return self._filename[6:7] == "b"
 
-    def is_loiter_data(self):
+    def is_loiter_data(self) -> bool:
+        """Whether this is a logger's loiter data (c).
+
+        Returns:
+            True for loiter data.
+        """
         return self._filename[6:7] == "c"
 
-    def is_surf_loiter_data(self):
+    def is_surf_loiter_data(self) -> bool:
+        """Whether this is a logger's surface loiter data (d).
+
+        Returns:
+            True for surface loiter data.
+        """
         return self._filename[6:7] == "d"
 
-    def up_down_data(self):
+    def up_down_data(self) -> str:
+        """The logger data's cast.
+
+        Returns:
+            a, b, c or d - or "" when the file isn't cast data.
+        """
         if self.is_down_data():
             return "a"
         elif self.is_up_data():
@@ -630,24 +867,48 @@ class FileCode:
             return ""
 
     # Hybrid
-    def is_parm_file(self):
-        """This file type is outside the normal naming conventions - it
-        is the parameter capture file that is generated once during the gliders
-        very first call during the launch sequence"""
+    def is_parm_file(self) -> bool:
+        """Whether this is the parameter capture file (kl), outside the normal naming conventions.
+
+        It's generated once, during the glider's very first call in the launch sequence.
+
+        Returns:
+            True for the parameter capture file.
+        """
         return self._filename[6:8] == "kl"
 
     # Tranmission state
-    def is_xmit(self):
+    def is_xmit(self) -> bool:
+        """Whether the file is in transmission form (x).
+
+        Returns:
+            True if in transmission form.
+        """
         return self._len > 9 and self._filename[9:10] == "x"
 
-    def is_archive(self):
+    def is_archive(self) -> bool:
+        """Whether the file is an archive (a).
+
+        Returns:
+            True for an archive.
+        """
         return self._len > 9 and self._filename[9:10] == "a"
 
-    def is_received(self):
+    def is_received(self) -> bool:
+        """Whether the file is received (r).
+
+        Returns:
+            True if received.
+        """
         return self._len > 9 and self._filename[9:10] == "r"
 
     # Fragments
-    def get_fragment_counter(self):
+    def get_fragment_counter(self) -> int:
+        """The fragment's counter (hex, C written as K).
+
+        Returns:
+            The counter, or -1 if the name has none (or it isn't hex).
+        """
         if len(self._filename) < 12:
             # No counter present
             return -1
@@ -659,44 +920,61 @@ class FileCode:
             return counter
 
     # Processed files
-    def is_processed_seaglider_log(self):
-        _, ext = os.path.splitext(self._filename)
+    def is_processed_seaglider_log(self) -> bool:
+        """Whether this is a processed seaglider log (p<sgid><dive>.log).
 
-        return self._filename[0:1] == "p" and ext == ".log"
+        Returns:
+            True for a processed log.
+        """
+        return self._filename[0:1] == "p" and pathlib.Path(self._filename).suffix == ".log"
 
-    def is_processed_seaglider_selftest_log(self):
-        _, ext = os.path.splitext(self._filename)
+    def is_processed_seaglider_selftest_log(self) -> bool:
+        """Whether this is a processed self-test log (pt<sgid><dive>.log).
 
-        return self._filename[0:2] == "pt" and ext == ".log"
+        Returns:
+            True for a processed self-test log.
+        """
+        return self._filename[0:2] == "pt" and pathlib.Path(self._filename).suffix == ".log"
 
     # Marker names
-    def is_dive_marker(self):
+    def is_dive_marker(self) -> bool:
+        """Whether this is a dive marker file (<prefix><dive>dive...).
+
+        Returns:
+            True for a dive marker.
+        """
         return self._len > 9 and self._filename[7:11] == "dive"
 
     # Conversion utilities - produce a name of the new form
-    def make_uncompressed(self):
-        """Returns: file name that is an uncompressed encoding
-        of this current file
-        """
-        head, tail = os.path.split(self._full_filename)
-        tail = tail[0:7] + "u" + tail[8:]
-        return os.path.join(head, tail)
+    def make_uncompressed(self) -> str:
+        """The name of this file's uncompressed encoding (u).
 
-    def make_data(self):
-        """Returns: file name that is an data file encoding
-        of this current file
+        Returns:
+            The new name, with the directory part kept as given.
         """
-        head, tail = os.path.split(self._full_filename)
-        tail = tail[0:6] + "d" + tail[7:]
-        return os.path.join(head, tail)
+        # Only the name changes - the directory part stays exactly as given
+        directory = self._full_filename[: len(self._full_filename) - len(self._filename)]
+        return directory + self._filename[0:7] + "u" + self._filename[8:]
+
+    def make_data(self) -> str:
+        """The name of this file's data file encoding (d).
+
+        Returns:
+            The new name, with the directory part kept as given.
+        """
+        directory = self._full_filename[: len(self._full_filename) - len(self._filename)]
+        return directory + self._filename[0:6] + "d" + self._filename[7:]
 
     def mk_base_logfile_name(self) -> pathlib.Path:
-        """Returns: log file name of the form on the basestation
-        - as opposed to the transmission name.
+        """Log file name of the form on the basestation - as opposed to the transmission name.
 
-        Raises: ValueError if called for an unrecognized file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for an unrecognized file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         log_debug(self._filename + ": " + str(self.dive_number()))
         # print instrument_id
         if self.is_seaglider():
@@ -725,15 +1003,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the logfile encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_capfile_name(self) -> pathlib.Path:
-        """Returns: capture file name of the form on the basestation
-        - as opposed to the transmission name.
+        """Capture file name of the form on the basestation - as opposed to the transmission name.
 
-        Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -752,17 +1033,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the capture file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_datfile_name(self) -> pathlib.Path:
-        """Returns: data file name of the form on the basestation
-        - as opposed to the transmission name
+        """Data file name of the form on the basestation - as opposed to the transmission name.
 
-        None for error opening the file
+        Returns:
+            The path, in the same directory.
 
-        Raises: ValueError if called for a non-seaglider file
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             if self.is_network_profile():
                 tail = (
@@ -805,15 +1087,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the capture file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_ascfile_name(self) -> pathlib.Path:
-        """Returns: acs file name of the form on the basestation
-        - as opposed to the transmission name.
+        """Asc file name of the form on the basestation - as opposed to the transmission name.
 
-        Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -832,14 +1117,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the capture file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_engfile_name(self) -> pathlib.Path:
-        """Returns: eng file name of the form on the basestation
+        """Eng file name of the form on the basestation.
 
-        Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -865,14 +1154,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the eng file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_profile_name(self) -> pathlib.Path:
-        """Returns: profile file name of the form on the basestation
+        """Profile file name of the form on the basestation.
 
-        Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -884,14 +1177,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the eng file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_binned_profile_name(self) -> pathlib.Path:
-        """Returns: binned profile file name of the form on the basestation
+        """Binned profile file name of the form on the basestation.
 
-        Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -903,16 +1200,20 @@ class FileCode:
             raise ValueError(
                 f"Don't know the eng file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_netCDF_name(self) -> pathlib.Path:
-        """Returns: nc file name of the form on the basestation
-        (Created during make_netCDF)
-        Conforms to CF naming convention, see http://www.cgd.ucar.edu/cms/eaton/cf-metadata/CF-current.html
+        """The netCDF file name on the basestation (made by make_netCDF).
 
-           Raises: ValueError if called for a non-seaglider file
+        Conforms to CF naming convention, see http://www.cgd.ucar.edu/cms/eaton/cf-metadata/CF-current.html.
+
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -924,15 +1225,18 @@ class FileCode:
             raise ValueError(
                 f"Don't know the netCDF file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_parm_name(self) -> pathlib.Path:
-        """Returns: parm file name of the form on the basestation
-        (Created during the gliders first call in during the launch sequence)
+        """Parm file name of the form on the basestation (made during the glider's first call, in the launch sequence).
 
-           Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = (
                 "p"
@@ -944,30 +1248,37 @@ class FileCode:
             raise ValueError(
                 f"Don't know the prm file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_base_name(self) -> pathlib.Path:
-        """Returns: a base file name of the form on the basestation
-        - used for interop with old basestation code
+        """A base file name of the form on the basestation - used for interop with old basestation code.
 
-        Raises: ValueError if called for a non-seaglider file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider file.
         """
-        head, tail = os.path.split(self._full_filename)
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider():
             tail = "p" + "%03d" % (self._instrument_id) + "%04d" % (self.dive_number())
         else:
             raise ValueError(
                 f"Don't know the capture file encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
     def mk_base_pdos_logfile_name(self) -> pathlib.Path:
-        """Returns: pdos logfile name of the form on the basestation
+        """Pdos logfile name of the form on the basestation.
 
-        Raises: ValueError if called for a non-seaglider non-pdos file
+        Returns:
+            The path, in the same directory.
+
+        Raises:
+            ValueError: Called for a non-seaglider non-pdos file.
         """
-        _, ext = os.path.splitext(self._full_filename)
-        head, tail = os.path.split(self._full_filename)
+        ext = pathlib.Path(self._full_filename).suffix
+        head = pathlib.Path(self._full_filename).parent
         if self.is_seaglider() and self.is_pdos_log():
             tail = "p%03d%04d%s.pdos" % (
                 int(self._instrument_id),
@@ -984,87 +1295,94 @@ class FileCode:
             raise ValueError(
                 f"Don't know the pdos logfile encoding for {self._full_filename}"
             )
-        return pathlib.Path(head) / tail
+        return head / tail
 
 
 class FileCollector:
-    """Collects files from a given directory for processing and/or moving
-    and maintains the state of what needs to be processed.
-    """
+    """Collects a mission directory's files for processing and/or moving, and what needs processing."""
 
-    def __init__(self, homedir, instrument_id):
-        self._pre_file_list = []
-        self._post_file_list = []
-        self._intermediate_file_list = []
-        self.all_dives = []
-        self.all_selftests = []
+    def __init__(self, homedir: str | pathlib.Path, instrument_id: int) -> None:
+        """Collects the files.
+
+        Args:
+            homedir: The mission directory.
+            instrument_id: The glider's id.
+        """
+        self._pre_file_list: list[str] = []
+        self._post_file_list: list[str] = []
+        self._intermediate_file_list: list[str] = []
+        self.all_dives: list[int] = []
+        self.all_selftests: list[int] = []
         self._instrument_id = instrument_id
 
         log_debug("FileCollector Using static logger")
 
         # original (raw) data files "pre_proc"
         for glob_expr in pre_proc_glob_list:
-            for match in glob.glob(os.path.join(homedir, glob_expr)):
-                self._pre_file_list.append(match)
+            for match in pathlib.Path(homedir).glob(glob_expr):
+                self._pre_file_list.append(str(match))  # the lists hold strs
         # TODO - consider adding the non-transmitted versions here - ie sg[0-9][0-9][0-9][0-9][ldkp][uztg].[xar0-9]
         self._pre_file_list.sort(key=functools.cmp_to_key(sort_dive))
 
         # intermediate or post-proc files
-        filelist = []
+        filelist: list[str] = []
         for glob_expr in int_or_postproc_glob_list:
-            filelist.append(glob.glob(os.path.join(homedir, f"{glob_expr}*")))
-        Utils.flatten(filelist)
+            filelist.extend(str(m) for m in pathlib.Path(homedir).glob(f"{glob_expr}*"))
 
         for filename in filelist:
             if filename not in self._pre_file_list:
                 # should it go in the post-production list?
-                if sgid_dive_name_pattern.match(os.path.basename(filename)):
+                if sgid_dive_name_pattern.match(pathlib.Path(filename).name):
                     self._post_file_list.append(filename)
                 # should it go in the intermediate list?
-                elif dive_name_pattern.match(os.path.basename(filename)):
+                elif dive_name_pattern.match(pathlib.Path(filename).name):
                     self._intermediate_file_list.append(filename)
                 else:
-                    log_debug(f"Unrecognized file: {os.path.basename(filename)}")
+                    log_debug(f"Unrecognized file: {pathlib.Path(filename).name}")
 
         # specific post-proc files
         for glob_expr in post_proc_glob_list:
-            for filename in glob.glob(os.path.join(homedir, glob_expr)):
+            for match in pathlib.Path(homedir).glob(glob_expr):
+                filename = str(match)
                 # do we know the extension?
-                _, ext = os.path.splitext(filename)
-                if ext in post_proc_extensions:
+                if match.suffix in post_proc_extensions:
                     self._post_file_list.append(filename)
                 else:
-                    log_debug(f"Unrecognized file: {os.path.basename(filename)}")
+                    log_debug(f"Unrecognized file: {pathlib.Path(filename).name}")
 
         self._intermediate_file_list.sort(key=functools.cmp_to_key(sort_dive))
         self._post_file_list.sort(key=functools.cmp_to_key(sort_dive))
 
         log_debug("Found the following pre-processed files")
         for filename in self._pre_file_list:
-            log_debug(os.path.basename(filename))
+            log_debug(pathlib.Path(filename).name)
         log_debug("Found the following intermediate files")
         for filename in self._intermediate_file_list:
-            log_debug(os.path.basename(filename))
+            log_debug(pathlib.Path(filename).name)
         log_debug("Found the following post-processed files")
         for filename in self._post_file_list:
-            log_debug(os.path.basename(filename))
+            log_debug(pathlib.Path(filename).name)
 
         # Build a list of all the dives found
         for i in self._pre_file_list:
             fc = FileCode(i, self._instrument_id)
             if fc.is_seaglider() or fc.is_logger():
-                self.all_dives.append(int(os.path.basename(i)[2:6]))
+                self.all_dives.append(int(pathlib.Path(i).name[2:6]))
         self.all_dives = Utils.unique(self.all_dives)
 
         # Build a list of all the self-tests found
         for i in self._pre_file_list:
             fc = FileCode(i, self._instrument_id)
             if fc.is_seaglider_selftest():
-                self.all_selftests.append(int(os.path.basename(i)[2:6]))
+                self.all_selftests.append(int(pathlib.Path(i).name[2:6]))
         self.all_selftests = Utils.unique(self.all_selftests)
 
-    def get_pdoscmd_log_files(self):
-        """Returns a glider's pdoscmd logs"""
+    def get_pdoscmd_log_files(self) -> list[str]:
+        """A glider's pdoscmd logs.
+
+        Returns:
+            The sorted pdos log names (seaglider and self-test).
+        """
         pdoscmd_logs_list = []
         for i in self._pre_file_list:
             fc = FileCode(i, self._instrument_id)
@@ -1074,60 +1392,100 @@ class FileCollector:
         pdoscmd_logs_list.sort()
         return pdoscmd_logs_list
 
-    def get_pre_proc_selftest_files(self, selftest_num):
-        """Returns a sorted list of all the pre-processed (original data/log) files related to a given selftest"""
+    def get_pre_proc_selftest_files(self, selftest_num: int) -> list[str]:
+        """Returns a sorted list of all the pre-processed (original data/log) files related to a given selftest.
+
+        Args:
+            selftest_num: The selftest's number.
+
+        Returns:
+            The files.
+        """
         selftest_list = []
         for i in self._pre_file_list:
             fc = FileCode(i, self._instrument_id)
             if (
                 fc.is_seaglider_selftest()
-                and int(os.path.basename(i)[2:6]) == selftest_num
+                and int(pathlib.Path(i).name[2:6]) == selftest_num
             ):
                 selftest_list.append(i)
         return selftest_list
 
-    def get_pre_proc_dive_files(self, dive):
-        """Returns a sorted list of all the pre-processed (original data/log) files related to a given dive
-        Note: seaglider selftest files are excluded
+    def get_pre_proc_dive_files(self, dive: int) -> list[str]:
+        """Returns a sorted list of all the pre-processed (original data/log) files related to a given dive.
+
+        Seaglider selftest files are excluded.
+
+        Args:
+            dive: The dive number.
+
+        Returns:
+            The files.
         """
         dive_list = []
         for i in self._pre_file_list:
-            if int(os.path.basename(i)[2:6]) == dive:
+            if int(pathlib.Path(i).name[2:6]) == dive:
                 fc = FileCode(i, self._instrument_id)
                 if fc.is_seaglider_selftest():
                     continue
                 dive_list.append(i)
         return dive_list
 
-    def get_intermediate_dive_files(self, dive):
-        """Returns a sorted list of all the intermediate files related to a given dive."""
+    def get_intermediate_dive_files(self, dive: int) -> list[str]:
+        """Returns a sorted list of all the intermediate files related to a given dive.
+
+        Args:
+            dive: The dive number.
+
+        Returns:
+            The files.
+        """
         dive_list = []
         for i in self._intermediate_file_list:
-            if get_dive(os.path.basename(i)) == dive:
+            if get_dive(pathlib.Path(i).name) == dive:
                 dive_list.append(i)
         return dive_list
 
-    def get_post_proc_dive_files(self, dive):
-        """Returns a sorted list of all the post-processed files (products) related to a given dive."""
+    def get_post_proc_dive_files(self, dive: int) -> list[str]:
+        """Returns a sorted list of all the post-processed files (products) related to a given dive.
+
+        Args:
+            dive: The dive number.
+
+        Returns:
+            The files.
+        """
         dive_list = []
         for i in self._post_file_list:
-            if get_dive(os.path.basename(i)) == dive:
+            if get_dive(pathlib.Path(i).name) == dive:
                 dive_list.append(i)
         return dive_list
 
-    def get_pre_proc_files(self):
-        """Returns a sorted list of all the pre-processed (original data/log) files"""
+    def get_pre_proc_files(self) -> list[str]:
+        """All the pre-processed (original data/log) files.
+
+        Returns:
+            The sorted names.
+        """
         return self._pre_file_list
 
-    def get_intermediate_files(self):
-        """Returns a sorted list of all the pre-processed (original data/log) files"""
+    def get_intermediate_files(self) -> list[str]:
+        """All the intermediate files.
+
+        Returns:
+            The sorted names.
+        """
         return self._intermediate_file_list
 
-    def get_post_proc_files(self):
-        """Returns a sorted list of all the pre-processed (original data/log) files"""
+    def get_post_proc_files(self) -> list[str]:
+        """All the post-processed files (products).
+
+        Returns:
+            The sorted names.
+        """
         return self._post_file_list
 
-    def list_dives(self):
-        """Logs all the dives found by the collector"""
+    def list_dives(self) -> None:
+        """Logs all the dives found by the collector."""
         log_info("Found the following dives")
         log_info(self.all_dives)

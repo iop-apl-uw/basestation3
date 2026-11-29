@@ -28,7 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Create a file for submission to the GliderDAC from an existing netCDF file"""
+"""Create a file for submission to the GliderDAC from an existing netCDF file."""
 #
 # Notes:
 #
@@ -81,7 +81,7 @@ DEBUG_PDB = False
 
 
 def DEBUG_PDB_F() -> None:
-    """Enter the debugger on exceptions"""
+    """Enter the debugger on exceptions."""
     if DEBUG_PDB:
         _, __, traceb = sys.exc_info()
         traceback.print_exc()
@@ -89,8 +89,7 @@ def DEBUG_PDB_F() -> None:
 
 
 class dim_map_t(typing.NamedTuple):
-    """Maps a dimension's span within the unsorted, concatenated master time
-    vector.
+    """Maps a dimension's span within the unsorted, concatenated master time vector.
 
     Attributes:
         first_i: Index of the first element for this dimension.
@@ -105,7 +104,7 @@ class dim_map_t(typing.NamedTuple):
 def fix_ints(
     data_type: type, attrs: dict[str, typing.Any]
 ) -> dict[str, typing.Any]:
-    """Convert int values from LL (json format) to appropriate size per gliderdac specs
+    """Convert int values from LL (json format) to appropriate size per gliderdac specs.
 
     Args:
         data_type: Numpy scalar type to cast int-valued attributes to.
@@ -151,7 +150,7 @@ def create_nc_var(
     qc_val: int | np.generic | np.ndarray | xr.DataArray | None = None,
     qc_missing_val: int | np.generic | None = None,
 ) -> tuple[xr.DataArray | None, xr.DataArray | None]:
-    """Creates a nc variable and sets meta data
+    """Creates a nc variable and sets meta data.
 
     Args:
         dso: Output dataset.
@@ -169,13 +168,9 @@ def create_nc_var(
     Returns:
         A tuple of (dataarray for the variable, dataarray for the matching
         qc variable, or None if no qc variable was created). Both are None
-        if var_name has no definition in template - see Raises.
-
-    Raises:
-        Nothing - logs an error and returns (None, None) if var_name isn't
-        defined in template (e.g. a deployment config's timeseries_vars
-        mapping names a target variable no loaded template actually
-        defines), rather than a raw KeyError.
+        (logged as an error, rather than a raw KeyError) if var_name has no
+        definition in template - e.g. a deployment config's timeseries_vars
+        mapping names a target variable no loaded template actually defines.
     """
     if var_name not in template["variables"]:
         log_error(
@@ -281,8 +276,7 @@ def load_var(
     dims_map: dict[tuple[collections.abc.Hashable, ...], dim_map_t],
     sort_i: np.ndarray,
 ) -> np.ndarray | None:
-    """Loads one variable's data, QC'd and remapped into sorted master-time
-    order.
+    """Loads one variable's data, QC'd and remapped into sorted master-time order.
 
     Args:
         dci: Input per-dive dataset.
@@ -322,8 +316,7 @@ def load_var(
 
 
 def load_templates(base_opts: BaseOpts.BaseOptions) -> dict[str, typing.Any] | None:
-    """Loads the base/project/deployment configuration template files and
-    merges them into one.
+    """Loads the base/project/deployment configuration template files and merges them into one.
 
     Args:
         base_opts: Options object, providing gliderdac_base_config,
@@ -333,7 +326,6 @@ def load_templates(base_opts: BaseOpts.BaseOptions) -> dict[str, typing.Any] | N
         The merged template dictionary, or None if a required config option
         is missing or a template file couldn't be loaded/merged.
     """
-
     template_files = GliderDACModel.templates_from_opts(base_opts)
     if template_files is None:
         return None
@@ -359,7 +351,7 @@ def load_templates(base_opts: BaseOpts.BaseOptions) -> dict[str, typing.Any] | N
 def find_deepest_bin_i(
     depth: np.ndarray, bin_centers: np.ndarray, bin_width: float
 ) -> np.intp:
-    """Finds the last index within the deepest bin
+    """Finds the last index within the deepest bin.
 
     Args:
         depth: Depth values (meters), in master-time order.
@@ -369,7 +361,6 @@ def find_deepest_bin_i(
     Returns:
         Index of the first sample past the deepest bin.
     """
-
     max_i = np.argmax(depth)
     while depth[max_i] >= bin_centers[-1] - (bin_width / 2.0):
         max_i += 1
@@ -383,7 +374,8 @@ def load_additional_arguments() -> (
     tuple[list[str], dict[str, str], dict[str, BaseOptsType.options_t]]
 ):
     """Defines and extends arguments related to this extension.
-    Called by BaseOpts when the extension is set to be loaded
+
+    Called by BaseOpts when the extension is set to be loaded.
 
     Returns:
         A tuple of (names of existing BaseOpts options this extension also
@@ -556,10 +548,17 @@ def plot_gliderdac_dive(
     ds = Utils.open_netcdf_file(str(gliderdac_nc_filename))
 
     def _masked(var: netCDF4.Variable) -> np.ndarray:
-        """Reads var's data as float, with its own _FillValue points
-        replaced by NaN (Utils.open_netcdf_file opens with mask_results=
-        False, so fill values otherwise come back as literal numbers -
-        e.g. -999 - that swamp real readings on a plot)."""
+        """Reads var's data as float, with its own _FillValue points replaced by NaN.
+
+        Utils.open_netcdf_file opens with mask_results=False, so fill values otherwise come back
+        as literal numbers - e.g. -999 - that swamp real readings on a plot.
+
+        Args:
+            var: The variable to read.
+
+        Returns:
+            The data, as float, with fill values as NaN.
+        """
         data = np.asarray(var[:], dtype=float)
         fill_value = getattr(var, "_FillValue", None)
         if fill_value is not None:
@@ -726,7 +725,7 @@ def main(
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
 ) -> int:
-    """Basestation extension for creating simplified netCDF files
+    """Basestation extension for creating simplified netCDF files.
 
     Args:
         cmdline_args: Command line arguments, used to build base_opts when
@@ -755,9 +754,6 @@ def main(
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     # pylint: disable=unused-argument
 
@@ -841,10 +837,10 @@ def main(
     if not template:
         return 1
 
-    def _base_qc(var_name: str) -> int | np.int8 | None:
-        """Resolve a variable's base QC value the same way create_nc_var
-        does - from its template's qc_data field if present, else
-        QC_NO_CHANGE.
+    def _base_qc(var_name: str) -> int | np.int8:
+        """Resolve a variable's base QC value the same way create_nc_var does.
+
+        From its template's qc_data field if present, else QC_NO_CHANGE.
 
         Args:
             var_name: Name of the variable as it appears in template.
@@ -853,7 +849,9 @@ def main(
             The resolved base QC value.
         """
         if "qc_data" in template["variables"][var_name]:
-            return lookup_qc_val(template["variables"][var_name]["qc_data"])
+            qc_val = lookup_qc_val(template["variables"][var_name]["qc_data"])
+            assert qc_val is not None  # GliderDACModel only accepts QC names QC.py defines
+            return qc_val
         return QC.QC_NO_CHANGE
 
     # Default timeseries variables and the name mapping

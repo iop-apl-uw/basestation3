@@ -22,15 +22,13 @@
 ## POSSIBILITY OF SUCH DAMAGE.
 ##
 
-"""Plots for pitch and roll regressions"""
-
-# TODO: This can be removed as of python 3.11
-from __future__ import annotations
+"""Plots for pitch and roll regressions."""
 
 import pathlib
 import typing
 
 import numpy as np
+import numpy.typing as npt
 import plotly.graph_objects
 import scipy.interpolate
 
@@ -53,7 +51,21 @@ from BaseLog import (
 from Plotting import plotdivesingle
 
 
-def pitchfun_shift_solved(x, pitch, ad, vbd, cnv):
+def pitchfun_shift_solved(
+    x: npt.NDArray, pitch: npt.NDArray, ad: npt.NDArray, vbd: npt.NDArray, cnv: float
+) -> float:
+    """Pitch model misfit with the VBD shift solved for (scipy.optimize.fmin's objective).
+
+    Args:
+        x: (center, gain, shift) - the pitch center, gain and VBD shift being fitted.
+        pitch: The observed pitch.
+        ad: The pitch AD.
+        vbd: The VBD.
+        cnv: The pitch AD to cm conversion.
+
+    Returns:
+        The RMS misfit.
+    """
     c = x[0]
     g = x[1]
     s = x[2]
@@ -61,15 +73,38 @@ def pitchfun_shift_solved(x, pitch, ad, vbd, cnv):
     p = g*(cnv*(ad - c) - vbd*s)
     return np.sqrt(np.nanmean((p - pitch)**2))
 
-def pitchfun_shift_fixed(x, pitch, ad, vbd, cnv, s):
+def pitchfun_shift_fixed(
+    x: npt.NDArray, pitch: npt.NDArray, ad: npt.NDArray, vbd: npt.NDArray, cnv: float, s: float
+) -> float:
+    """Pitch model misfit with a fixed VBD shift (scipy.optimize.fmin's objective).
+
+    Args:
+        x: (center, gain) - the pitch center and gain being fitted.
+        pitch: The observed pitch.
+        ad: The pitch AD.
+        vbd: The VBD.
+        cnv: The pitch AD to cm conversion.
+        s: The VBD shift.
+
+    Returns:
+        The RMS misfit.
+    """
     c = x[0]
     g = x[1]
 
     p = g*(cnv*(ad - c) - vbd*s)
     return np.sqrt(np.nanmean((p - pitch)**2))
 
-def headingDiff(hdg1, hdg2):
-    """Computes difference in two headings with wraparound"""
+def headingDiff(hdg1: float, hdg2: float) -> float:
+    """Computes difference in two headings with wraparound.
+
+    Args:
+        hdg1: The first heading (degrees).
+        hdg2: The second heading (degrees).
+
+    Returns:
+        hdg2 - hdg1, in -180..180.
+    """
     diff = hdg2 - hdg1
     if diff > 180:
         diff = diff - 360
@@ -86,7 +121,17 @@ def plot_pitch_roll(
     generate_plots: bool = True,
     dbcon: sqlite3.Connection | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
-    """Plots pitch and roll regressions"""
+    """Plots pitch and roll regressions.
+
+    Args:
+        base_opts: Options object.
+        dive_nc_file: The dive's netCDF file, open.
+        generate_plots: Make the figures (else just any side outputs).
+        dbcon: The mission database, if open.
+
+    Returns:
+        (figures, output files written).
+    """
     log_info("Starting dive_pitch_roll")
 
     if "eng_pitchAng" not in dive_nc_file.variables:
@@ -233,7 +278,12 @@ def plot_pitch_roll(
         #unused iwn = np.argwhere(pitch_control < 0)
         iwp = np.argwhere(pitch_control > 0)
 
-        if tc_startAD is not None:
+        if (
+            tc_startAD is not None
+            and tc_endAD is not None
+            and tc_start_time is not None
+            and tc_end_time is not None
+        ):  # set together
             gc_x = np.concatenate((GC_roll_AD_start, GC_roll_AD_end, tc_startAD, tc_endAD))
             roll_t = np.concatenate((GC_st_secs, GC_end_secs,tc_start_time, tc_end_time ))
             roll_t = np.transpose(roll_t).ravel()
@@ -274,7 +324,9 @@ def plot_pitch_roll(
         vbdAD = f(sg_time)
         vbd_control = (vbdAD - c_vbd) * vbd_cnv
     except Exception:
-        vbd_control = None
+        # The pitch model below needs it on every path
+        log_error("Problems interpolating VBD AD - skipping pitch and roll plots", "exc")
+        return ([], [])
 
     t_stable_pitch = sg_time.copy()
     t_stable_roll = sg_time.copy()
@@ -1310,7 +1362,7 @@ def plot_pitch_roll(
             )
         )
 
-    if dbcon is None:
+    if dbcon is None and conn is not None:  # opened here (None if it failed to open)
         try:
             conn.commit()
         except Exception as e:

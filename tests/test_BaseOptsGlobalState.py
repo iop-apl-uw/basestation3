@@ -118,7 +118,7 @@ def test_loadmodule_imports_once(tmp_path: pathlib.Path, capsys: pytest.CaptureF
     finally:
         sys.modules.pop("loadmodule_once_ext", None)
         if hasattr(sys, "loadmodule_once_count"):
-            del sys.loadmodule_once_count  # ty: ignore[unresolved-attribute]
+            del sys.loadmodule_once_count
     bad = tmp_path / "loadmodule_bad_ext.py"
     bad.write_text("raise RuntimeError('broken extension')\n")
     assert BaseOpts.loadmodule(str(bad)) is None

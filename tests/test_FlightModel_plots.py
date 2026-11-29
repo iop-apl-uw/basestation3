@@ -35,29 +35,40 @@ data, or a full FlightModel run.
 """
 
 import types
+import typing
+from collections.abc import Iterator
 
 import numpy as np
 import plotly.graph_objects
 import pytest
 from matplotlib.font_manager import FontProperties
 
+import BaseOpts
 import FlightModel
 
 ENGINES = ["matplotlib", "plotly"]
 
 
-def _base_opts(engine):
-    return types.SimpleNamespace(fm_plot_engine=engine)
+def _base_opts(engine: str) -> BaseOpts.BaseOptions:
+    return typing.cast("BaseOpts.BaseOptions", types.SimpleNamespace(fm_plot_engine=engine))
 
 
-def _make_hd_grids():
+def _make_hd_grids() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     hd_a_grid = np.linspace(0.001, 0.02, 5)
     hd_b_grid = np.linspace(0.005, 0.03, 4)
     HD_A, HD_B = np.meshgrid(hd_a_grid, hd_b_grid)
     return hd_a_grid, hd_b_grid, HD_A, HD_B
 
 
-def _make_flight_data(dive_num, hd_a, hd_b, vbdbias, abs_compress, bottom_press, hd_ab_trusted=False):
+def _make_flight_data(
+    dive_num: int,
+    hd_a: float,
+    hd_b: float,
+    vbdbias: float,
+    abs_compress: float,
+    bottom_press: float,
+    hd_ab_trusted: bool = False,
+) -> FlightModel.flight_data:
     dd = FlightModel.flight_data(dive_num)
     dd.hd_a = hd_a
     dd.hd_b = hd_b
@@ -71,13 +82,13 @@ def _make_flight_data(dive_num, hd_a, hd_b, vbdbias, abs_compress, bottom_press,
 
 
 @pytest.fixture(autouse=True)
-def _clear_matplotlib_figure():
+def _clear_matplotlib_figure() -> Iterator[None]:
     """Ensures matplotlib figure state doesn't bleed between tests."""
     yield
     FlightModel.plt.clf()
 
 
-def _assert_plotly_result(result, expected_trace_name=None):
+def _assert_plotly_result(result: object, expected_trace_name: str | None = None) -> None:
     assert isinstance(result, plotly.graph_objects.Figure)
     assert len(result.data) > 0
     if expected_trace_name is not None:
@@ -85,13 +96,13 @@ def _assert_plotly_result(result, expected_trace_name=None):
         assert expected_trace_name in names
 
 
-def _assert_matplotlib_result(result):
+def _assert_matplotlib_result(result: object) -> None:
     assert result is None
     assert len(FlightModel.plt.gcf().get_axes()) > 0
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_render_dac_plot(engine):
+def test_render_dac_plot(engine: str) -> None:
     hd_a_grid, hd_b_grid, HD_A, HD_B = _make_hd_grids()
     hd_a_c, hd_b_c = hd_a_grid[2], hd_b_grid[1]
     pHD_A = HD_A / hd_a_c
@@ -137,13 +148,13 @@ def test_render_dac_plot(engine):
 
 @pytest.mark.parametrize("engine", ENGINES)
 @pytest.mark.parametrize("with_previous_solution", [False, True])
-def test_render_ab_grid_plot(engine, with_previous_solution):
+def test_render_ab_grid_plot(engine: str, with_previous_solution: bool) -> None:
     hd_a_grid, hd_b_grid, HD_A, HD_B = _make_hd_grids()
     ia, ib = 2, 1
     W_misfit_RMS = np.full(HD_A.shape, 0.05)
     last_W_misfit_RMS = np.full(HD_A.shape, 0.08) if with_previous_solution else None
     w_misfit_rms_levels = FlightModel.ab_tolerance * np.array([1.0, 2.0, 3.0, 4.0])
-    prev_w_misfit_rms_levels = [FlightModel.ab_tolerance]
+    prev_w_misfit_rms_levels = np.array([FlightModel.ab_tolerance])
 
     data = FlightModel.ABGridPlotData(
         dive_num=5,
@@ -184,7 +195,12 @@ def test_render_ab_grid_plot(engine, with_previous_solution):
         _assert_matplotlib_result(result)
 
 
-def _make_mission_dict(dds, hd_a_grid, hd_b_grid, any_hd_ab_trusted=False):
+def _make_mission_dict(
+    dds: list[FlightModel.flight_data],
+    hd_a_grid: np.ndarray,
+    hd_b_grid: np.ndarray,
+    any_hd_ab_trusted: bool = False,
+) -> dict:
     return {
         "volmax": 53000.0,
         "abs_compress": 2.0e-6,
@@ -204,7 +220,7 @@ def _make_mission_dict(dds, hd_a_grid, hd_b_grid, any_hd_ab_trusted=False):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_render_vbdbias_plot(engine):
+def test_render_vbdbias_plot(engine: str) -> None:
     dive_nums = [2, 3, 4, 5]
     dds = [
         _make_flight_data(d, 0.005, 0.02, vbdbias=10.0 * i, abs_compress=2e-6, bottom_press=1000)
@@ -229,7 +245,7 @@ def test_render_vbdbias_plot(engine):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_render_abs_compress_plot(engine):
+def test_render_abs_compress_plot(engine: str) -> None:
     dive_nums = [2, 3, 4, 5]
     dds = [
         _make_flight_data(
@@ -254,7 +270,7 @@ def test_render_abs_compress_plot(engine):
 
 
 @pytest.mark.parametrize("engine", ENGINES)
-def test_render_ab_dives_plot(engine):
+def test_render_ab_dives_plot(engine: str) -> None:
     dive_nums = [2, 3, 4, 5]
     dds = [
         _make_flight_data(

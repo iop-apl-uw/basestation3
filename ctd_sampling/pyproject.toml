@@ -32,9 +32,9 @@ ci = [
     "pytest==8.3.3",
     "pytest-cov==6.0.0",
     ## Linting
-    "ruff==0.15.17",
+    "ruff==0.17.4",
     ## Static Typing
-    "ty==0.0.32",
+    "ty==0.0.99",
     "types-PyYAML",
 ]
 dev = [

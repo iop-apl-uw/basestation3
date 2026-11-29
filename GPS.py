@@ -28,8 +28,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Contains all routines for extracting data from a glider's comm logfile.
-"""
+"""Contains all routines for extracting data from a glider's comm logfile."""
 
 import io
 import re
@@ -43,7 +42,7 @@ from BaseLog import log_debug, log_error, log_info, log_warning
 
 
 class GPS_I(IntEnum):
-    """Standard indexes for the GPS arrays"""
+    """Standard indexes for the GPS arrays."""
 
     GPS1 = 0  # $GPS1
     GPS2 = 1  # $GPS2
@@ -72,6 +71,14 @@ def is_valid_gps_line(gps_line:str) -> bool:
     """
     gps_fields = gps_line.split(",")
     return gps_fields[0] in ("GPS", "$GPS", "$GPS1", "$GPS2")
+
+
+class FixPosition(typing.NamedTuple):
+    """A fix's position and time, all present."""
+
+    lat: float  # ddmm.mmm
+    lon: float  # ddmm.mmm
+    datetime: time.struct_time | tuple[int, int, int, int, int, int, int, int, int]
 
 
 _GPS_DATE_RE = re.compile(r"\d{6}")  # DDMMYY
@@ -104,16 +111,18 @@ def gps_timestamp_well_formed(date_field: str, time_field: str, sms_line: bool) 
 
 
 class GPSFix:
-    """A wrapper for a single GPS fix"""
+    """A wrapper for a single GPS fix."""
 
     def __init__(self, gps_line:str, start_date_str:str="01 01 70") -> None:
         """Requires a valid gps_line, from which we parse date and time.
 
-        start_date_str, if provided and needed, should be of the form %m %d %y
-        Default to start of UNIX epoch if none given.  Happens for very old GPS failures that left the following in comm.log:
-           GPS,,,0.000,0.000,901,99.0,901,0.0
-
         >>> g = GPSFix("GPS,260506,151750,4807.211,-12223.095,34,1.1,34,18.0")
+
+        Args:
+            gps_line: The $GPS (or GPS/GPS1/GPS2) line.
+            start_date_str: The date (%m %d %y) to use if the line's own date is needed and missing.
+                Defaults to the start of the UNIX epoch - this happens for very old GPS failures that
+                left "GPS,,,0.000,0.000,901,99.0,901,0.0" in comm.log.
         """
         log_debug("GPS line = " + gps_line)
 
@@ -279,8 +288,23 @@ class GPSFix:
             print("Invalid GPS (%s)" % gps_line)
             self.isvalid = False
 
+    def position(self) -> FixPosition | None:
+        """The fix's position and time, for code that needs all three.
+
+        Returns:
+            The lat, lon (ddmm.mmm) and time, or None when the fix is invalid or one of them
+            couldn't be parsed.
+        """
+        if not self.isvalid or self.lat is None or self.lon is None or self.datetime is None:
+            return None
+        return FixPosition(self.lat, self.lon, self.datetime)
+
     def dump(self, fo:typing.TextIO=sys.stdout) -> None:
-        """Prints out a GPS object in readable format"""
+        """Prints out a GPS object in readable format.
+
+        Args:
+            fo: Where to print it.
+        """
         if self.isvalid and self.datetime is not None:
             print(
                 "  DateTime %s" % time.strftime("%m %d %y %H:%M:%S", self.datetime),
@@ -308,6 +332,11 @@ class GPSFix:
             print("Invalid GPS fix", file=fo)
 
     def __repr__(self) -> str:
+        """Formats the fix as dump() prints it.
+
+        Returns:
+            The dump() text.
+        """
         x = io.StringIO()
         self.dump(x)
         x.seek(0)

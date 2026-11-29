@@ -52,8 +52,6 @@ instance for that same site to stop, the same way BaseRunner.py already
 self-heals against a stale previous instance of itself.
 """
 
-from __future__ import annotations
-
 import collections
 import dataclasses
 import os
@@ -69,6 +67,7 @@ import threading
 import time
 import traceback
 import uuid
+from abc import abstractmethod
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -182,13 +181,23 @@ def _try_activate_site(site: SiteConfig.SiteConfig) -> bool:
 
 
 class InotifyLike(Protocol):
-    """The one INotify method SiteRegistry needs - kept narrow so tests can
-    supply a fake instead of a real INotify (which requires a real Linux
-    inotify syscall, unavailable e.g. under local development on macOS).
+    """The one INotify method SiteRegistry needs.
+
+    Kept narrow so tests can supply a fake instead of a real INotify (which
+    requires a real Linux inotify syscall, unavailable e.g. under local
+    development on macOS).
     """
 
     def add_watch(self, path: str, mask: int) -> int:
-        """See inotify_simple.INotify.add_watch."""
+        """Adds a watch (see inotify_simple.INotify.add_watch).
+
+        Args:
+            path: The directory to watch.
+            mask: The inotify event mask.
+
+        Returns:
+            The watch descriptor.
+        """
         ...
 
 
@@ -286,6 +295,7 @@ class PrivExecClient(Protocol):
     with no real socket or helper process needed.
     """
 
+    @abstractmethod
     def dispatch(
         self, site: str, argv: list[str], log_file: pathlib.Path, job_id: str
     ) -> int:
@@ -307,6 +317,7 @@ class PrivExecClient(Protocol):
         """
         ...
 
+    @abstractmethod
     def status(self, pid: int) -> tuple[bool, int | None]:
         """Checks on a previously-dispatched job.
 
@@ -438,14 +449,31 @@ class UnixSocketPrivExecClient:
     def dispatch(
         self, site: str, argv: list[str], log_file: pathlib.Path, job_id: str
     ) -> int:
-        """See PrivExecClient.dispatch."""
+        """Requests a job be launched as site's runner account (see PrivExecClient.dispatch).
+
+        Args:
+            site: Site name to run as.
+            argv: Full argv, including argv[0] as the executable path.
+            log_file: Path the job's stdout/stderr should be appended to.
+            job_id: This dispatch's unique job id.
+
+        Returns:
+            The pid of the launched job.
+        """
         response = self._request(
             {"site": site, "argv": argv, "log_file": str(log_file), "job_id": job_id}
         )
         return response["pid"]
 
     def status(self, pid: int) -> tuple[bool, int | None]:
-        """See PrivExecClient.status."""
+        """Checks on a previously-dispatched job (see PrivExecClient.status).
+
+        Args:
+            pid: pid returned from a prior dispatch() call.
+
+        Returns:
+            (done, returncode) - returncode is None while still running.
+        """
         response = self._request({"query": "status", "pid": pid})
         return response["done"], response.get("returncode")
 
@@ -538,17 +566,19 @@ class Dispatcher:
         )
         self.running_jobs: dict[tuple, RunningJob] = {}
 
-    def _job_cgroup_path(self, site_name: str, job_id: str) -> pathlib.Path:
+    @staticmethod
+    def _job_cgroup_path(cgroup_root: pathlib.Path, site_name: str, job_id: str) -> pathlib.Path:
         """Path to a job's own leaf cgroup, per CgroupJoiner.join's layout.
 
         Args:
+            cgroup_root: The configured --cgroup_root.
             site_name: The job's site name.
             job_id: The job's own id.
 
         Returns:
             cgroup_root/site-<site_name>/job-<job_id>.
         """
-        return SiteConfig.job_cgroup_path(self._cgroup_root, site_name, job_id)
+        return SiteConfig.job_cgroup_path(cgroup_root, site_name, job_id)
 
     def _sample_job_memory(self, site_name: str, job_id: str) -> int | None:
         """Reads this job's current memory.current, if its cgroup exists yet.
@@ -566,7 +596,7 @@ class Dispatcher:
         """
         if self._cgroup_root is None:
             return None
-        path = self._job_cgroup_path(site_name, job_id) / "memory.current"
+        path = self._job_cgroup_path(self._cgroup_root, site_name, job_id) / "memory.current"
         try:
             return int(path.read_text())
         except (OSError, ValueError):
@@ -591,7 +621,7 @@ class Dispatcher:
             Peak bytes used, or None if nothing was ever readable.
         """
         if self._cgroup_root is not None:
-            path = self._job_cgroup_path(site_name, job_id) / "memory.peak"
+            path = self._job_cgroup_path(self._cgroup_root, site_name, job_id) / "memory.peak"
             try:
                 return int(path.read_text())
             except (OSError, ValueError):
@@ -646,8 +676,10 @@ class Dispatcher:
         seaglider_home_dir = seaglider_home_dir.rstrip()
         seaglider_mission_dir = seaglider_mission_dir.rstrip()
         log_file = log_file.rstrip()
-        if site.jailed and log_file.startswith(seaglider_mission_dir):
-            log_file = str(site.jail_root / log_file[1:])
+        # SiteConfig refuses jailed without a jail_root
+        jail_root = site.jail_root if site.jailed else None
+        if jail_root is not None and log_file.startswith(seaglider_mission_dir):
+            log_file = str(jail_root / log_file[1:])
 
         try:
             glider_id = int(pathlib.Path(seaglider_home_dir).name[2:])
@@ -678,11 +710,11 @@ class Dispatcher:
 
         argv = [site.python_version, full_path_script, *tail.split()]
 
-        if site.jailed:
+        if jail_root is not None:
             for ii, part in enumerate(argv):
                 if part.startswith(seaglider_mission_dir):
-                    argv[ii] = str(site.jail_root / part[1:])
-            seaglider_mission_dir = str(site.jail_root / seaglider_mission_dir[1:])
+                    argv[ii] = str(jail_root / part[1:])
+            seaglider_mission_dir = str(jail_root / seaglider_mission_dir[1:])
 
         if site.queue_scripts and script_name in queued_scripts:
             self._enqueue(site, script_name, glider_id, seaglider_mission_dir, argv, log_file)

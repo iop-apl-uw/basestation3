@@ -27,6 +27,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import typing
+
+import netCDF4
 import numpy as np
 import pytest
 
@@ -38,49 +41,54 @@ _SAMPLING_RATE = np.array([5.0, 10.0, 20.0])
 
 
 class _FakeVariable:
-    def __init__(self, value):
+    def __init__(self, value: object) -> None:
         self._value = value
 
-    def getValue(self):
+    def getValue(self) -> object:
         return self._value
 
 
 class _FakeDiveNcFile:
-    def __init__(self, ct_type: int, variables: dict[str, object] | None = None):
-        self.variables = {"sg_cal_sg_ct_type": _FakeVariable(ct_type)}
+    def __init__(self, ct_type: int, variables: dict[str, object] | None = None) -> None:
+        self.variables: dict[str, object] = {"sg_cal_sg_ct_type": _FakeVariable(ct_type)}
         if variables:
             self.variables.update(variables)
 
 
+def _fake_nc(ct_type: int, variables: dict[str, object] | None = None) -> netCDF4.Dataset:
+    """A dive netCDF stand-in with sg_cal_sg_ct_type and the given variables."""
+    return typing.cast("netCDF4.Dataset", _FakeDiveNcFile(ct_type, variables))
+
+
 @pytest.mark.parametrize("ct_type", (0, 1, 3))
-def test_ct_mount_classic_seabird_is_truck(ct_type):
-    assert WkbConfigText.ct_mount(_FakeDiveNcFile(ct_type)) == "truck"
+def test_ct_mount_classic_seabird_is_truck(ct_type: int) -> None:
+    assert WkbConfigText.ct_mount(_fake_nc(ct_type)) == "truck"
 
 
-def test_ct_mount_missing_ct_type_is_truck():
-    dive_nc_file = _FakeDiveNcFile(0)
+def test_ct_mount_missing_ct_type_is_truck() -> None:
+    dive_nc_file = _fake_nc(0)
     del dive_nc_file.variables["sg_cal_sg_ct_type"]
     assert WkbConfigText.ct_mount(dive_nc_file) == "truck"
 
 
-def test_ct_mount_gpctd_is_always_logger():
-    assert WkbConfigText.ct_mount(_FakeDiveNcFile(2)) == "logger"
+def test_ct_mount_gpctd_is_always_logger() -> None:
+    assert WkbConfigText.ct_mount(_fake_nc(2)) == "logger"
 
 
-def test_ct_mount_legato_scicon():
-    dive_nc_file = _FakeDiveNcFile(4, {"legato_time": object()})
+def test_ct_mount_legato_scicon() -> None:
+    dive_nc_file = _fake_nc(4, {"legato_time": object()})
     assert WkbConfigText.ct_mount(dive_nc_file) == "scicon"
 
 
-def test_ct_mount_legato_truck():
-    dive_nc_file = _FakeDiveNcFile(4, {"eng_rbr_temp": object()})
+def test_ct_mount_legato_truck() -> None:
+    dive_nc_file = _fake_nc(4, {"eng_rbr_temp": object()})
     assert WkbConfigText.ct_mount(dive_nc_file) == "truck"
 
 
-def test_ct_mount_legato_neither_marker_falls_back_to_logger():
+def test_ct_mount_legato_neither_marker_falls_back_to_logger() -> None:
     # Unconfirmed by a real test fixture yet (PLAN.md Task 5) - best-guess
     # fallback when neither the truck nor scicon marker variable is present.
-    dive_nc_file = _FakeDiveNcFile(4)
+    dive_nc_file = _fake_nc(4)
     assert WkbConfigText.ct_mount(dive_nc_file) == "logger"
 
 
@@ -94,12 +102,12 @@ def test_ct_mount_legato_neither_marker_falls_back_to_logger():
         (4, "unpumped RBR Legato"),
     ),
 )
-def test_ct_type_name(ct_type, expected):
-    assert WkbConfigText.ct_type_name(_FakeDiveNcFile(ct_type)) == expected
+def test_ct_type_name(ct_type: int, expected: str) -> None:
+    assert WkbConfigText.ct_type_name(_fake_nc(ct_type)) == expected
 
 
-def test_ct_type_name_missing_variable():
-    dive_nc_file = _FakeDiveNcFile(0)
+def test_ct_type_name_missing_variable() -> None:
+    dive_nc_file = _fake_nc(0)
     del dive_nc_file.variables["sg_cal_sg_ct_type"]
     assert WkbConfigText.ct_type_name(dive_nc_file) == "unknown"
 
@@ -113,27 +121,27 @@ def test_ct_type_name_missing_variable():
         ("%+50", "/ %+50"),
     ),
 )
-def test_comment_line(label, expected):
+def test_comment_line(label: str, expected: str) -> None:
     assert WkbConfigText.comment_line(label) == expected
 
 
-def test_comment_line_validates_as_a_comment():
+def test_comment_line_validates_as_a_comment() -> None:
     block = WkbConfigText.comment_line("%-20") + "\n" + WkbConfigText.scicon_ct_block(_BUCKETS_DEPTHS, _SAMPLING_RATE)
     _res, errors, _warnings = validate.sciconsch(block)
     assert errors == 0
 
 
-def test_scicon_ct_block_matches_expected_text():
+def test_scicon_ct_block_matches_expected_text() -> None:
     block = WkbConfigText.scicon_ct_block(_BUCKETS_DEPTHS, _SAMPLING_RATE)
     assert block == "ct = {\n 100,5.0\n 250,10.0\n 1000,20.0\n}"
 
 
-def test_scicon_ct_block_validates_cleanly():
+def test_scicon_ct_block_validates_cleanly() -> None:
     _res, errors, _warnings = validate.sciconsch(WkbConfigText.scicon_ct_block(_BUCKETS_DEPTHS, _SAMPLING_RATE))
     assert errors == 0
 
 
-def test_scicon_ct_block_omits_nan_intervals():
+def test_scicon_ct_block_omits_nan_intervals() -> None:
     # A bucket deeper than the dive reached (e.g. compute_wkb_schedule's
     # buckets_sampling_rate beyond the actual max depth) is NaN - "500,nan"
     # isn't a usable schedule entry, so it should be dropped rather than
@@ -146,7 +154,7 @@ def test_scicon_ct_block_omits_nan_intervals():
     assert block == "ct = {\n 100,5.0\n 250,10.0\n}"
 
 
-def test_proposed_config_text_always_scicon_format():
+def test_proposed_config_text_always_scicon_format() -> None:
     # No dive/mount info needed at all - always the same scicon-style block.
     text = WkbConfigText.proposed_config_text(_BUCKETS_DEPTHS, _SAMPLING_RATE)
 
@@ -163,11 +171,11 @@ def test_proposed_config_text_always_scicon_format():
         (4, None, "legato"),
     ),
 )
-def test_ctd_instrument_name(ct_type, variables, expected):
-    assert WkbConfigText.ctd_instrument_name(_FakeDiveNcFile(ct_type, variables)) == expected
+def test_ctd_instrument_name(ct_type: int, variables: dict | None, expected: str) -> None:
+    assert WkbConfigText.ctd_instrument_name(_fake_nc(ct_type, variables)) == expected
 
 
-def test_current_grid_block_sorts_and_skips_non_numeric_keys():
+def test_current_grid_block_sorts_and_skips_non_numeric_keys() -> None:
     grid = {"profile": "a", 250.0: 10.0, 100.0: 5.0, 1000.0: 20.0}
 
     block = WkbConfigText.current_grid_block(grid)
@@ -175,15 +183,15 @@ def test_current_grid_block_sorts_and_skips_non_numeric_keys():
     assert block == "ct = {\n 100,5.0\n 250,10.0\n 1000,20.0\n}"
 
 
-def test_current_grid_block_validates_cleanly():
+def test_current_grid_block_validates_cleanly() -> None:
     grid = {"profile": "a", 250.0: 10.0, 100.0: 5.0, 1000.0: 20.0}
     _res, errors, _warnings = validate.sciconsch(WkbConfigText.current_grid_block(grid))
     assert errors == 0
 
 
-def test_current_grid_block_returns_none_for_empty_grid():
+def test_current_grid_block_returns_none_for_empty_grid() -> None:
     assert WkbConfigText.current_grid_block({}) is None
 
 
-def test_current_grid_block_returns_none_when_only_metadata_keys():
+def test_current_grid_block_returns_none_when_only_metadata_keys() -> None:
     assert WkbConfigText.current_grid_block({"profile": "a", "dive": 12}) is None

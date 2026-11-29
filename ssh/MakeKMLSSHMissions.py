@@ -65,7 +65,7 @@ from pathlib import Path
 
 import orjson
 
-sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), os.pardir))
+sys.path.append(str(Path(__file__).resolve().parent.parent))  # sys.path holds strs
 import MakeKMLSSH
 
 import BaseOpts
@@ -149,9 +149,6 @@ def load_active_missions(
         missions_yml itself can't be read or has no missions:/domains:/
         includes: (logged). Unreadable included files are logged and
         skipped rather than failing the whole tree.
-
-    Raises:
-        No exceptions are raised.
     """
     missions_yml = missions_yml.resolve()
     if _visited is None:
@@ -225,9 +222,6 @@ def site_tree(site: SiteConfig.SiteConfig) -> Path:
     Returns:
         The site's jail_root if set, else the directory holding its rundir
         (watch_dir.parent) - the same containment root BaseSMS.py uses.
-
-    Raises:
-        No exceptions are raised.
     """
     return site.jail_root if site.jail_root is not None else site.watch_dir.parent
 
@@ -245,9 +239,6 @@ def assign_missions(
         (site name -> its missions, in sites file order, omitting sites with
         none; missions not under any site's tree). If several sites' trees
         contain a mission, the deepest (most specific) tree wins.
-
-    Raises:
-        No exceptions are raised.
     """
     trees = [(name, site_tree(site)) for name, site in sites.items()]
     by_site: dict[str, list[Mission]] = {name: [] for name in sites}
@@ -274,9 +265,6 @@ def find_last_update(data_dir: Path) -> float | None:
 
     Returns:
         The newest ctime, or None if the directory is empty or missing.
-
-    Raises:
-        No exceptions are raised.
     """
     try:
         return max((p.stat().st_ctime for p in Path(data_dir).iterdir()), default=None)
@@ -295,9 +283,6 @@ def process_site_missions(base_opts: BaseOpts.BaseOptions, missions: list[Missio
         True if every mission was processed without error. Missions without
         an sg_plot_constants.m, or with a conversion already running, are
         skipped with a warning and don't count as failures.
-
-    Raises:
-        No exceptions are raised.
     """
     ok = True
     for mission in missions:
@@ -312,7 +297,7 @@ def process_site_missions(base_opts: BaseOpts.BaseOptions, missions: list[Missio
             ret_val = MakeKMLSSH.make_kml(
                 base_opts.data_dir,
                 mission_dir,
-                str(sg_plot_consts),
+                sg_plot_consts,
                 instrument_id=instrument_id,
                 fetch_ssh=base_opts.fetch_ssh,
             )
@@ -380,9 +365,6 @@ def needs_drop(site: SiteConfig.SiteConfig) -> bool:
     Returns:
         False if this process already runs as the site's runner uid/gid
         (e.g. a development run), True otherwise.
-
-    Raises:
-        No exceptions are raised.
     """
     return (site.runner_uid, site.runner_gid) != (os.geteuid(), os.getegid())
 
@@ -396,9 +378,6 @@ def child_command(base_opts: BaseOpts.BaseOptions, site_name: str) -> list[str]:
 
     Returns:
         argv re-running this script in --site_child mode.
-
-    Raises:
-        No exceptions are raised.
     """
     cmd = [
         sys.executable,
@@ -433,9 +412,6 @@ def child_popen_kwargs(site: SiteConfig.SiteConfig) -> dict:
     Returns:
         Keyword arguments for subprocess.Popen: env always, and user/group/
         extra_groups when needs_drop(site).
-
-    Raises:
-        No exceptions are raised.
     """
     env = dict(os.environ)
     if not needs_drop(site):
@@ -459,9 +435,6 @@ def missions_to_json(missions: list[Mission]) -> str:
 
     Returns:
         JSON list of {"path": str, "glider": int}.
-
-    Raises:
-        No exceptions are raised.
     """
     return json.dumps(
         [{**dataclasses.asdict(m), "path": str(m.path)} for m in missions]
@@ -474,23 +447,17 @@ def missions_from_json(text: str) -> list[Mission]:
     Args:
         text: The JSON text.
 
+    Text that isn't valid JSON raises json.JSONDecodeError (a ValueError), an entry without path or
+    glider KeyError, and an entry of the wrong shape TypeError.
+
     Returns:
         The missions.
-
-    Raises:
-        ValueError: If text isn't valid JSON (json.JSONDecodeError).
-        KeyError: If an entry lacks path or glider.
-        TypeError: If an entry has the wrong shape.
     """
     return [Mission(Path(m["path"]), int(m["glider"])) for m in json.loads(text)]
 
 
 def _flush_output() -> None:
-    """Flushes stdio and log handlers so parent and child output stay in order.
-
-    Raises:
-        No exceptions are raised.
-    """
+    """Flushes stdio and log handlers so parent and child output stay in order."""
     sys.stdout.flush()
     sys.stderr.flush()
     loggers = [logging.getLogger()]
@@ -517,9 +484,6 @@ def run_sites(
 
     Returns:
         The names of the sites whose child failed or couldn't be started.
-
-    Raises:
-        No exceptions are raised.
     """
     pending = list(by_site.items())
     running: dict[int, tuple[str, subprocess.Popen]] = {}
@@ -585,9 +549,6 @@ def run_site_child(base_opts: BaseOpts.BaseOptions) -> int:
         0 if every mission was processed without error, 1 otherwise -
         including when the inherited capabilities couldn't be dropped, in
         which case nothing is processed.
-
-    Raises:
-        No exceptions are raised.
     """
     try:
         # Shed the worker's ambient CAP_SETUID/CAP_SETGID before touching any
@@ -607,7 +568,7 @@ def run_site_child(base_opts: BaseOpts.BaseOptions) -> int:
 
 
 def main(instrument_id: int | None = None, base_opts: BaseOpts.BaseOptions | None = None) -> int:
-    """Command line app for creating kml/kmz files of ssh contours
+    """Command line app for creating kml/kmz files of ssh contours.
 
     Args:
         instrument_id: Unused; kept for call compatibility.
@@ -618,9 +579,6 @@ def main(instrument_id: int | None = None, base_opts: BaseOpts.BaseOptions | Non
         0 for success, including when the SSH data is stale and nothing is
         generated. 1 if the sites file or master missions.yml couldn't be
         loaded, or any site's processing failed.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     if base_opts is None:
         base_opts = BaseOpts.BaseOptions(

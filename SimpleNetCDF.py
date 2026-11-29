@@ -28,11 +28,10 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Create simpler per-dive netCDF files"""
+"""Create simpler per-dive netCDF files."""
 
 import bz2
 import collections
-import os
 import pathlib
 import pdb
 import sys
@@ -40,7 +39,9 @@ import time
 import traceback
 import warnings
 
+import netCDF4
 import numpy as np
+import numpy.typing as npt
 
 import BaseOpts
 import BaseOptsType
@@ -116,7 +117,7 @@ depth_dimension_name = "depth_data_point"
 profile_dimension_name = "profile_data_point"
 
 nc_var_meta = collections.namedtuple(
-    "nc_vars_meta",
+    "nc_var_meta",
     [
         "dtype",
         "attrs",
@@ -157,10 +158,15 @@ new_nc_vars = {
 
 
 # Util functions
-def create_nc_var(ncf, var_name):
-    """Creates a nc varable and sets meta data
+def create_nc_var(ncf: netCDF4.Dataset, var_name: str) -> netCDF4.Variable:
+    """Creates a netCDF variable from new_nc_vars' definition and sets its metadata.
+
+    Args:
+        ncf: The output netCDF file.
+        var_name: The variable (a key of new_nc_vars).
+
     Returns:
-        nc_var
+        The new variable.
     """
     nc_var = ncf.createVariable(
         var_name,
@@ -175,22 +181,24 @@ def create_nc_var(ncf, var_name):
 
 
 def load_var(
-    ncf,
-    var_name,
-    var_meta,
-    master_time_name,
-    master_depth_name,
-):
-    """
-    Input:
-        ncf - netcdf file object
-        var_name - name of the variable
-        var_meta - associated columns
-        master_depth_name - name of the master depth variable (usually ctd_depth)
-        master_time_name - name fo the master time varible (usually ctd_time)
-    Returns
-        var - netcdf array, with QC applied (QC_GOOD only)
-        depth - netcdf array for the matching depth (interpolated if need be)
+    ncf: netCDF4.Dataset,
+    var_name: str,
+    var_meta: var_metadata,
+    master_time_name: str,
+    master_depth_name: str,
+) -> tuple[npt.NDArray, npt.NDArray]:
+    """Loads a variable, with its QC applied, and the depths it was observed at.
+
+    Args:
+        ncf: The dive netCDF file.
+        var_name: The variable.
+        var_meta: Its associated columns (QC, time, depth).
+        master_time_name: The master time variable (usually ctd_time).
+        master_depth_name: The master depth variable (usually ctd_depth).
+
+    Returns:
+        (the variable, QC_GOOD points only - the rest NaN; the matching depths, interpolated
+        from the master depth if the variable has none of its own).
     """
     var = ncf.variables[var_name][:]
     if var_meta.qc_name and var_meta.qc_name in ncf.variables:
@@ -221,9 +229,12 @@ def load_var(
     return (var, depth)
 
 
-def cp_attrs(in_var, out_var):
-    """Copies the netcdf attributes from the in_var
-    to the out_var
+def cp_attrs(in_var: netCDF4.Variable, out_var: netCDF4.Variable) -> None:
+    """Copies the netCDF attributes (except _FillValue) from in_var to out_var.
+
+    Args:
+        in_var: The source variable.
+        out_var: The destination variable.
     """
     for a in in_var.ncattrs():
         if a != "_FillValue":
@@ -232,9 +243,12 @@ def cp_attrs(in_var, out_var):
 
 def load_additional_arguments() -> tuple[list[str], dict, dict]:
     """Defines and extends arguments related to this extension.
-    Called by BaseOpts when the extension is set to be loaded
-    """
 
+    Called by BaseOpts when the extension is set to be loaded.
+
+    Returns:
+        (the BaseOpts options to add this module to, option groups, additional arguments).
+    """
     return (
         # Add this module to these options defined in BaseOpts
         ["mission_dir", "netcdf_filename"],
@@ -288,16 +302,25 @@ def main(
     known_mailer_tags: list[str] | None = None,
     known_ftp_tags: list[str] | None = None,
     processed_file_names: list[pathlib.Path] | None = None,
-):
-    """Basestation extension for creating simplified netCDF files
+) -> int:
+    """Basestation extension for creating simplified netCDF files.
+
+    Args:
+        cmdline_args: Command line arguments, when run stand-alone.
+        instrument_id: The glider's id (unused).
+        base_opts: Options object - None when run stand-alone (built from cmdline_args).
+        sg_calib_file_name: The mission's sg_calib_constants.m.
+        dive_nc_file_names: The dive netCDF files processed in this run.
+        nc_files_created: The netCDF files created or updated in this run.
+        processed_other_files: Output list - files this extension creates are appended here.
+        known_mailer_tags: The tags .mailer accepts.
+        known_ftp_tags: The tags .ftp accepts.
+        processed_file_names: All the files processed in this run.
 
     Returns:
         0 for success (although there may have been individual errors in
             file processing).
         Non-zero for critical problems.
-
-    Raises:
-        Any exceptions raised are considered critical errors and not expected
     """
     # pylint: disable=unused-argument
     if base_opts is None:
@@ -364,7 +387,7 @@ def main(
 
             log_info("Output file = %s" % netcdf_out_filename)
 
-            if not os.path.exists(netcdf_in_filename):
+            if not netcdf_in_filename.exists():
                 sys.stderr.write("File %s does not exists\n" % netcdf_in_filename)
                 return 1
 
@@ -561,7 +584,7 @@ def main(
                 )
                 try:
                     with (
-                        open(netcdf_out_filename, "rb") as fi,
+                        netcdf_out_filename.open("rb") as fi,
                         bz2.open(netcdf_out_filename_bzip, "wb") as fo,
                     ):
                         fo.write(fi.read())
