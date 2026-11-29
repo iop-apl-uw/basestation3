@@ -71,6 +71,7 @@ All notable changes to this project are documented in this file.
 ### Engineering / Internal Changes
 - Full type-checking pass with `ty`, fixing dozens of latent bugs it found (`c423819`, `b9a2495`, `4e5070e`, `33cf834`, `6c30229`, `5bac155`, and others)
 - Test suite runs in parallel with pytest-xdist (~3.5x faster) (`dcecbfd`)
+- `set_globals()` resets moved out of production `main()`s into the test harness - `run_mission()` resets module state before each run, so production no longer pays for it (`e22c76b`)
 - Kaleido/Chrome server management removed; thumbnails via a custom webp/matplotlib path (`1fc0ee7`, `914b510`)
 - Subprocess exit-status checks fixed (`6b5f7a4`); `BaseGZip.compress` Python 2 leftovers fixed (`fb9bcc0`)
 - CI builds numcodecs with `-std=gnu17` on ubuntu-26.04 (`bf8a2e8`)

@@ -60,7 +60,13 @@ but you need to be in the ```~/work/git/basestation3``` directory.
 
 ### Test out your setup
 
-From ```~/work/git/basestaiton3``` run ```make rufflint``` followed by ```make test```.  ```make``` may not be installed on your system - ```brew``` is the way to go for installing that.
+From ```~/work/git/basestation3``` run ```make rufflint``` followed by ```make testcov```.  ```make``` may not be installed on your system - ```brew``` is the way to go for installing that.
+
+### Coding standards
+
+New and changed code follows [Coding Standards](CodingStandards.md): type hints, Google-style docstrings,
+pathlib, and the rules for unset values and returned collections. That page also lists the files that are
+exempt.
 
 ### General flow
 
@@ -68,7 +74,7 @@ Once a bug has been located, make the needed code changes.  I find running ```ma
 
 After testing the specific fix, adding a specific test case (often referred to as a regression) is a good idea.  Note: This is not followed nearly often enough.
 
-Before checkin, run ```make test``` and ensure there are no additional errors.
+Before checkin, run ```make rufflint```, ```make typecheck```, ```make doclint``` and ```make testcov```, and ensure there are no additional errors.  CI runs the same checks.
 
 Checking in involves staging the change, the committing it:
 

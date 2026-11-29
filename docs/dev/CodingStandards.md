@@ -64,8 +64,13 @@ For attributes and module globals that start out without a value:
 A missing value is handled by logging and returning where the caller can carry on; otherwise raise an
 error that names the variable. Don't use a bare `assert` - `python -O` strips it.
 
+ty only makes each use say what happens if the value is missing - it doesn't catch a use before it's set.
+One guard covers the rest of a function, except inner functions and lambdas; `None in (a, b)` doesn't
+narrow either value.
+
 Values assigned at import (`set_globals()`), and required fields of dataclasses, `NamedTuple`s and
-`TypedDict`s, aren't "not yet set" and stay as they are.
+`TypedDict`s, aren't "not yet set" and stay as they are. Building an object whole is better still, but
+that's a refactor of its own.
 
 ## Functions returning a collection
 
@@ -85,11 +90,17 @@ tools may print, but `log_*` is preferred.
 - pytest with pytest-cov; new behavior comes with a test, and a bug fix with a regression test.
 - Tests build their mission directory under pytest's `tmp_path` (`tmp_path / "mission_dir"`), never
   inside `testdata/<fixture>/` - fixtures are shared and the suite runs in parallel, so another worker
-  could wipe it mid-test.
+  could wipe it mid-test. Never commit a `testdata/*/mission_dir/` left over from older runs - it's a
+  build artifact, not fixture source.
+- Glider upload file names follow `aaddddxy.x[cc]` (see `FileMgr.py`): `aa` the logger prefix (`sg` main
+  controller, `sc` scicon, `pc` payload controller, ...), `dddd` the dive number, `x` a type/profile code,
+  `y` a compression/structure code, and `cc` a 2-digit **hex** fragment counter (`.x00`, `.x01`, ...).
+  Files copied straight from the SD card, or from the pre-launch selftest, have a bare `.x`.
 - A fixture that runs `Base.main` needs only `comm.log`, `sg_calib_constants.m` and the raw upload files
-  (`*.x` and `*.x[0-9a-fA-F][0-9a-fA-F]`) for the dives under test - not the `.1a.`/`.b.` variants and
-  nothing `Base.py` regenerates (`.r`, `.log`, `.eng`, `.nc`, ...). Before committing a new or trimmed
-  fixture, run the pipeline on it and check the output is unchanged.
+  (`*.x` and `*.x[0-9a-fA-F][0-9a-fA-F]`) for the dives under test. Leave out the `.1a.`/`.b.` variants -
+  they're retry copies of the plain fragments - and everything `Base.py` regenerates (`.r`, `.log`,
+  `.eng`, `.dat`, `.asc`, `.nc`, per-sensor files). Before committing a new or trimmed fixture, run the
+  pipeline on it and check the output is unchanged (same netCDF variables and values, same plot data).
 
 ## Files not held to these standards
 
