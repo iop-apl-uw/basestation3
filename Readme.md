@@ -5,6 +5,9 @@ Shore side processing software for
 autonomous underwater vehicles, developed at the University of Washington,
 maintained and supported by the [IOP group at APL-UW](https://iop.apl.washington.edu/index.php).
 
+The documentation site - this Readme, the guides in `docs/` and the API reference - is at
+<https://iop-apl-uw.github.io/basestation3/>.
+
 # Operation of the basestation
 
 The basestation operation is designed around the following philosophy:
@@ -456,7 +459,8 @@ files located in the sg000 sub-directory
 - [Section plotting settings](sg000/sections.yml?raw=true)
 - [sg_calib_constants.m](sg000/sg_calib_constants.m?raw=true)
 
-Additional documentation can be found in [docs/Docs.md](docs/Docs.md) 
+Additional documentation can be found in [docs/Docs.md](docs/Docs.md) and on the
+[documentation site](https://iop-apl-uw.github.io/basestation3/).
 
 # Additional hook scripts
 
