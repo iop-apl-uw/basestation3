@@ -3,12 +3,11 @@ repo_url: https://github.com/iop-apl-uw/basestation3
 repo_name: iop-apl-uw/basestation3
 edit_uri: ""
 
-# The site is generated at build time (mkdocs/gen_pages.py): the Readme as the front page, every
-# file under docs/ as the guide (docs/ itself is left as plain markdown for GitHub and on-disk
-# reading), and an API reference page per module.
-docs_dir: mkdocs
-exclude_docs: |
-  gen_pages.py
+# Built with Zensical (make doc), which reads this file. mkdocs/gen_pages.py runs first and writes the
+# pages into docs_build/ (git-ignored): the Readme as the front page, every file under docs/ as the
+# guide (docs/ itself is left as plain markdown for GitHub and on-disk reading), and an API reference
+# page per module.
+docs_dir: docs_build
 
 theme:
   name: material
@@ -33,9 +32,6 @@ theme:
 
 plugins:
   - search
-  - gen-files:
-      scripts:
-        - mkdocs/gen_pages.py
   - literate-nav:
       nav_file: SUMMARY.md
   - mkdocstrings:

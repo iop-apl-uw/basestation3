@@ -25,9 +25,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Builds the documentation site's pages at mkdocs build time (mkdocs-gen-files).
+"""Builds the documentation site's pages - run before `zensical build` (make doc).
 
-Nothing is written to the repository - every page is a virtual file in the build:
+Writes every page into docs_build/ (git-ignored; mkdocs.yml's docs_dir), replacing what's there:
 
 - index.md: the Readme. Its links into docs/ point at the guide; its other
   repo-relative links point at the file on GitHub.
@@ -36,17 +36,18 @@ Nothing is written to the repository - every page is a virtual file in the build
   disk in an installation; a link from a docs/ page to a file outside docs/
   (../sg000/sections.yml) is pointed at the file on GitHub.
 - reference/: one page per module (mkdocstrings), grouped by directory.
-- SUMMARY.md: the navigation (mkdocs-literate-nav).
+- SUMMARY.md: the navigation (literate-nav, built into Zensical).
 """
 
 import pathlib
 import re
+import shutil
 from collections.abc import Callable
-
-import mkdocs_gen_files
+from typing import IO, Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
+OUT = ROOT / "docs_build"
 GITHUB = "https://github.com/iop-apl-uw/basestation3"
 BRANCH = "master"
 
@@ -59,6 +60,13 @@ AREAS: dict[str, tuple[pathlib.Path, Callable[[str], str]]] = {
 }
 
 _LINK = re.compile(r"(!?\[[^\]]*\]\()([^)\s]+)(\))")
+
+
+def _open(name: str | pathlib.Path, mode: str) -> IO[Any]:
+    """Opens a page under OUT for writing, making its directory."""
+    path = OUT / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open(mode)
 
 
 def _github_url(repo_path: pathlib.Path, fragment: str) -> str:
@@ -142,9 +150,8 @@ def write_index() -> None:
             return f"{match.group(1)}{_github_url(resolved.relative_to(ROOT), fragment)}{match.group(3)}"
         return f"{match.group(1)}guide/{in_docs.as_posix()}{fragment}{match.group(3)}"
 
-    with mkdocs_gen_files.open("index.md", "w") as f:
+    with _open("index.md", "w") as f:
         f.write(_LINK.sub(fix, (ROOT / "Readme.md").read_text()))
-    mkdocs_gen_files.set_edit_path("index.md", "../Readme.md")
 
 
 def write_guide() -> list[tuple[str, str]]:
@@ -158,11 +165,11 @@ def write_guide() -> list[tuple[str, str]]:
         rel = src.relative_to(DOCS)
         dest = pathlib.Path("guide") / rel
         if src.suffix == ".md":
-            with mkdocs_gen_files.open(dest, "w") as f:
+            with _open(dest, "w") as f:
                 f.write(rewrite_links(src.read_text(), src, DOCS))
             pages.append((_title(src), dest.as_posix()))
         else:
-            with mkdocs_gen_files.open(dest, "wb") as f:
+            with _open(dest, "wb") as f:
                 f.write(src.read_bytes())
     return pages
 
@@ -189,17 +196,15 @@ def write_reference() -> dict[str, list[tuple[str, str]]]:
                 )
             seen[name] = src
             dest = pathlib.Path("reference") / area.lower() / f"{src.stem}.md"
-            with mkdocs_gen_files.open(dest, "w") as f:
+            with _open(dest, "w") as f:
                 f.write(f"::: {name}\n")
-            mkdocs_gen_files.set_edit_path(
-                dest, f"../{src.relative_to(ROOT).as_posix()}"
-            )
             areas.setdefault(area, []).append((src.stem, dest.as_posix()))
     return areas
 
 
 def main() -> None:
-    """Writes the pages and the navigation."""
+    """Writes the pages and the navigation into a fresh OUT."""
+    shutil.rmtree(OUT, ignore_errors=True)
     write_index()
     guide = write_guide()
     reference = write_reference()
@@ -211,8 +216,9 @@ def main() -> None:
     for area, modules in reference.items():
         nav.append(f"    * {area}")
         nav += [f"        * [{name}]({path})" for name, path in modules]
-    with mkdocs_gen_files.open("SUMMARY.md", "w") as f:
+    with _open("SUMMARY.md", "w") as f:
         f.write("\n".join(nav) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()

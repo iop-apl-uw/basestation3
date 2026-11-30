@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Engineering / Internal Changes
+- Documentation site built with Zensical instead of MkDocs/Material (MkDocs is unmaintained; Material reaches end of life 2027-05-05): `mkdocs/gen_pages.py` now writes the pages into `docs_build/` before the build, replacing the mkdocs-gen-files plugin; `make doc` / `make doc-serve` run it, then `zensical build` / `serve`. The docs tools are a new `docs` extra; the unused MkDocs pins in `ctd_sampling` are gone
+- New Docs workflow publishes the site to GitHub Pages on every push to master
+
 ## [3.0.9] - 2026-11-25
 
 ### Breaking / Upgrade Notes

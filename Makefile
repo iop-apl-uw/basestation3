@@ -81,8 +81,12 @@ actlinux:
 	act -j check --container-daemon-socket -  push
 
 
+# Documentation site: mkdocs/gen_pages.py writes the pages into docs_build/, then Zensical builds site/.
+# doc-serve watches docs_build/ only - rerun gen_pages.py (or make doc) after editing docs/ or the Readme.
 doc:
-	uv run mkdocs build
+	uv run python mkdocs/gen_pages.py
+	uv run zensical build
 
 doc-serve:
-	uv run mkdocs serve
+	uv run python mkdocs/gen_pages.py
+	uv run zensical serve

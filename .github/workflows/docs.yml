@@ -1,0 +1,68 @@
+name: Docs
+
+# Builds the documentation site (make doc: mkdocs/gen_pages.py, then Zensical) and publishes it to
+# GitHub Pages. Needs the repository's Settings > Pages > Source set to "GitHub Actions". The built
+# site is only uploaded to Pages - nothing is committed.
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push waits rather than cancelling one in progress
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: "0.11.28"
+        enable-cache: true
+        cache-dependency-glob: "uv.lock"
+
+    - name: Set up Python 3.14
+      run: uv python install
+
+    - name: Install dependencies
+      # numcodecs 0.15.1 has no wheel here and its bundled c-blosc doesn't compile as C23 (see action.yml)
+      env:
+        CFLAGS: -std=gnu17
+      run: uv sync --locked --extra docs --no-progress
+
+    - name: Generate the pages
+      run: uv run python mkdocs/gen_pages.py
+
+    - name: Build the site
+      run: uv run zensical build
+
+    - name: Set up Pages
+      uses: actions/configure-pages@v6
+
+    - name: Upload the site
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v5
