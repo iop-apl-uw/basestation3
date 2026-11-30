@@ -115,7 +115,7 @@ def _cache(mission_dir: pathlib.Path) -> str:
         The cache text.
     """
     text = (mission_dir / "processed_files.cache").read_text()
-    return re.sub(r"\d\d:\d\d:\d\d \d+ \w+ \d{4} UTC", "<time>", text)
+    return re.sub(r"\d\d:\d\d:\d\d \d+ \w+ \d{4} [A-Z]+", "<time>", text)
 
 
 def test_new_mission_current_link(
