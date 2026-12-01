@@ -49,13 +49,14 @@ import itertools
 import os
 import pathlib
 import pdb
+import re
 import sys
 import time
 import traceback
 import types
 import typing
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from BaseOptsType import (
@@ -161,9 +162,80 @@ def generate_range_action(arg: str, min_val: float, max_val: float) -> type[argp
 #             setattr(namespace, self.dest, values)
 
 
+# Placeholders a path option's value may use - "${mission_dir}/sg123.yml" - and what each expands to
+# (BaseOptions.placeholder_values). Expanded after the command line and the config file are both read, so
+# each takes its option's final value.
+PATH_PLACEHOLDERS = ("basestation_dir", "basestation_etc", "group_etc", "mission_dir")
+# Options that can't use a placeholder: their values are the placeholders' values, or (the config file) are
+# needed before anything can be expanded
+NO_PLACEHOLDER_OPTIONS = ("basestation_etc", "group_etc", "mission_dir", "config_file_name")
+_PLACEHOLDER_RE = re.compile(r"\$\{([^}]*)\}")
+
+
+def has_placeholder(path: str | pathlib.Path) -> bool:
+    """Whether a path uses a ${...} placeholder.
+
+    Args:
+        path: The path.
+
+    Returns:
+        True if it contains "${".
+    """
+    return "${" in str(path)
+
+
+def expand_path_placeholders(text: str, values: Mapping[str, pathlib.Path | None]) -> str:
+    """Replaces each ${name} placeholder in a path with its value.
+
+    Args:
+        text: The path, e.g. "${mission_dir}/sg123.yml".
+        values: Placeholder name -> value (None when that option isn't set);
+            BaseOptions.placeholder_values gives the standard ones.
+
+    Returns:
+        The path with every placeholder replaced.
+
+    Raises:
+        ValueError: A placeholder isn't one of values' names, its value isn't set, or a "${" isn't closed.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in values:
+            raise ValueError(f"unknown placeholder ${{{name}}} (known: {', '.join(f'${{{n}}}' for n in values)})")
+        value = values[name]
+        if value is None:
+            raise ValueError(f"${{{name}}} is used, but {name} isn't set")
+        return str(value)
+
+    expanded = _PLACEHOLDER_RE.sub(replace, text)
+    if "${" in expanded:
+        raise ValueError(f"unclosed placeholder in {text} (expected ${{name}})")
+    return expanded
+
+
+def _full_path(path: str | pathlib.Path) -> pathlib.Path:
+    """Expands a user- or relative-path - unless it has a placeholder, which BaseOptions expands first.
+
+    Args:
+        path: The path.
+
+    Returns:
+        The absolute path, or the path as given if it has a ${...} placeholder.
+    """
+    if has_placeholder(path):
+        # Resolving now would make "${mission_dir}/x" relative to the cwd - BaseOptions expands the
+        # placeholder once every option is known, then calls FullPathlib again
+        return pathlib.Path(path)
+    return pathlib.Path(path).expanduser().resolve()
+
+
 # Pathlib based
 def FullPathlib(x: str | pathlib.Path | list[str | pathlib.Path]) -> pathlib.Path | list[pathlib.Path] | None:
     """Expands user- and relative-paths.
+
+    A path with a ${...} placeholder (PATH_PLACEHOLDERS) is returned as given; BaseOptions
+    expands it once the options are all read.
 
     Args:
         x: A path, or a list of them.
@@ -179,9 +251,8 @@ def FullPathlib(x: str | pathlib.Path | list[str | pathlib.Path]) -> pathlib.Pat
         return None
 
     if isinstance(x, list):
-        return list(map(lambda y: pathlib.Path(y).expanduser().resolve(), x))
-    else:
-        return pathlib.Path(x).expanduser().resolve()
+        return [_full_path(y) for y in x]
+    return _full_path(x)
 
 
 def mission_dir_problem(mission_dir: pathlib.Path) -> str | None:
@@ -266,6 +337,11 @@ def generate_sample_conf_file(options_dict: dict[str, options_t], calling_module
 
     print(f"#\n# Sample conf file for {calling_module}.py\n#")
     print(f"# Generated with python {calling_module}.py --generate_sample_conf\n#")
+    print(
+        "# A path may start with a placeholder: "
+        + ", ".join(f"${{{n}}}" for n in PATH_PLACEHOLDERS)
+        + "\n# e.g. ${mission_dir}/sg123.yml\n#"
+    )
     print("[base]")
 
     for opt_n, opt_v in sort_options_dict.items():
@@ -2416,6 +2492,8 @@ class BaseOptions:
         ):
             self.skip_flight_model = True
 
+        self._expand_placeholders(options_dict, calling_module, ap)
+
         # One check for every module, whether --mission_dir came from the command line or the
         # config file (exits with usage, status 2, like any bad argument)
         if getattr(self, "mission_dir", None):
@@ -2433,6 +2511,56 @@ class BaseOptions:
         #     if opt in options_dict.keys():
         #         value = getattr(self, opt)
         #         print(f"{opt}:{value}")
+
+
+    def placeholder_values(self) -> dict[str, pathlib.Path | None]:
+        """The values the path placeholders (PATH_PLACEHOLDERS) expand to.
+
+        Returns:
+            Placeholder name -> value; None for an option that isn't set (or isn't one of the caller's).
+        """
+        return {
+            "basestation_dir": self.basestation_directory,
+            "basestation_etc": getattr(self, "basestation_etc", None),
+            "group_etc": getattr(self, "group_etc", None),
+            "mission_dir": getattr(self, "mission_dir", None),
+        }
+
+    def _expand_placeholders(
+        self, options_dict: dict[str, options_t], calling_module: str, ap: argparse.ArgumentParser
+    ) -> None:
+        """Expands the ${...} placeholders in the caller's path options.
+
+        Runs after the command line and the config file are both read, so a placeholder
+        takes its option's final value wherever either was set. A problem exits with
+        usage, status 2, like any bad argument.
+
+        Args:
+            options_dict: The options.
+            calling_module: The calling module (only its options are expanded).
+            ap: The parser, for its error exit.
+        """
+        path_options: dict[str, pathlib.Path | list[pathlib.Path]] = {}
+        for k, v in options_dict.items():
+            if v.var_type is not FullPathlib or not (v.group is None or calling_module in v.group):
+                continue
+            value = getattr(self, k, None)
+            if value is None:
+                continue
+            items = value if isinstance(value, list) else [value]
+            if any(has_placeholder(x) for x in items):
+                if k in NO_PLACEHOLDER_OPTIONS:
+                    ap.error(f"{k} can't use a ${{...}} placeholder ({value})")
+                path_options[k] = value
+
+        values = self.placeholder_values()
+        for k, value in path_options.items():
+            items = value if isinstance(value, list) else [value]
+            try:
+                expanded = [_full_path(expand_path_placeholders(str(x), values)) for x in items]
+            except (ValueError, RuntimeError, OSError) as exc:  # RuntimeError/OSError: e.g. ~nosuchuser
+                ap.error(f"{k}: {exc}")
+            setattr(self, k, expanded if isinstance(value, list) else expanded[0])
 
 
 if __name__ == "__main__":

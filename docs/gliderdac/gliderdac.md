@@ -21,6 +21,22 @@ Shows a typical seaglider .conf file specifying the three config files and a cou
 of option settings.  The exact names of these files is not important - only how they are 
 mapped to the option settings in the .conf file
 
+A path can start with a placeholder instead of being written out in full, so the same setting works
+wherever the mission or the install lives (in a jail or not, on any server):
+
+| placeholder          | expands to                                                             |
+|----------------------|------------------------------------------------------------------------|
+| `${mission_dir}`     | the mission directory (`--mission_dir`)                                |
+| `${group_etc}`       | the group etc directory (`--group_etc`)                                |
+| `${basestation_dir}` | the basestation install (e.g. `/usr/local/basestation3`)               |
+| `${basestation_etc}` | the basestation etc directory (`--basestation_etc`, default `<basestation_dir>/etc`) |
+
+For example `gliderdac_deployment_config = ${mission_dir}/sg123.yml`. Each placeholder takes its option's
+final value, whether that was set on the command line or in the .conf file. A placeholder whose option
+isn't set, or an unknown name, is an error. Placeholders work in any path option (in .conf files and on
+the command line - put them in single quotes there, or csh expands them itself), but not in
+`mission_dir`, `group_etc`, `basestation_etc` or `--config`.
+
 Any content can appear any file.
 
 ### [seaglider.yml](seaglider.yml) (option - --gliderdac_base_config)

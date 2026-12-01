@@ -31,6 +31,7 @@
 
 import logging
 import pathlib
+import shutil
 import typing
 from collections.abc import Iterator
 
@@ -355,3 +356,28 @@ def test_load_templates_alerts(tmp_path: pathlib.Path) -> None:
     assert GliderDAC.load_templates(opts) is None
     alerts = BaseLog.log_alerts()["GLIDERDAC_CONFIG"]
     assert len(alerts) == 2 and "no GliderDAC output" in alerts[1]
+
+
+def test_cli_merged_placeholders(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A conf using ${basestation_dir}, ${group_etc} and ${mission_dir} merges the same templates."""
+    mission = tmp_path / "mission"
+    group = tmp_path / "group"
+    mission.mkdir()
+    group.mkdir()
+    shutil.copy(DOCS_TRIPLE[1], group / "project.yml")
+    shutil.copy(DOCS_TRIPLE[2], mission / "sg123.yml")
+    conf = _write(
+        tmp_path,
+        "sg123.conf",
+        "[gliderdac]\n"
+        "gliderdac_base_config = ${basestation_dir}/docs/gliderdac/seaglider.yml\n"
+        "gliderdac_project_config = ${group_etc}/project.yml\n"
+        "gliderdac_deployment_config = ${mission_dir}/sg123.yml\n",
+    )
+    args = ["dump_merged", "--config", str(conf), "--group_etc", str(group)]
+    assert GliderDACModel.main([*args, "--mission_dir", str(mission)]) == 0
+    assert yaml.safe_load(capsys.readouterr().out) == GliderDACModel.load_merged(DOCS_TRIPLE).template
+    with pytest.raises(SystemExit) as exc_info:
+        GliderDACModel.main(args)
+    assert exc_info.value.code == 2
+    assert "gliderdac_deployment_config: ${mission_dir} is used, but mission_dir isn't set" in capsys.readouterr().err

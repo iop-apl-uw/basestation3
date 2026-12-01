@@ -431,6 +431,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
             **template_options({"GliderDACModel"}),
         },
         add_option_groups={"gliderdac": OPTION_GROUP_HELP},
+        # So a conf's ${mission_dir} template paths can be checked (BaseOpts placeholders)
+        add_to_arguments=["mission_dir"],
     )
     BaseLogger(base_opts)
 
