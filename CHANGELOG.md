@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### User-Facing Changes
-- Path options (in `.conf` files and on the command line) can start with a placeholder: `${mission_dir}`, `${group_etc}`, `${basestation_dir}` or `${basestation_etc}` - e.g. `gliderdac_deployment_config = ${mission_dir}/sg123.yml`. Each expands to its option's final value; an unknown or unset placeholder is a usage error. See docs/gliderdac/gliderdac.md
+- Path options (in `.conf` files and on the command line) can start with a placeholder: `${mission_dir}`, `${group_etc}`, `${basestation_dir}` or `${basestation_etc}` - e.g. `gliderdac_deployment_config = ${mission_dir}/sg123.yml`. Each expands to its option's final value; an unknown or unset placeholder is a usage error. See the header of sg000/sg000.conf
 
 ### Engineering / Internal Changes
 - Documentation site built with Zensical instead of MkDocs/Material (MkDocs is unmaintained; Material reaches end of life 2027-05-05): `mkdocs/gen_pages.py` now writes the pages into `docs_build/` before the build, replacing the mkdocs-gen-files plugin; `make doc` / `make doc-serve` run it, then `zensical build` / `serve`. The docs tools are a new `docs` extra; the unused MkDocs pins in `ctd_sampling` are gone
