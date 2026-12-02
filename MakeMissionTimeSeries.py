@@ -32,6 +32,7 @@
 
 import contextlib
 import cProfile
+import dataclasses
 import functools
 import os
 import pathlib
@@ -40,7 +41,9 @@ import pstats
 import sys
 import time
 import traceback
+import typing
 
+import netCDF4
 import numpy as np
 
 import BaseDotFiles
@@ -82,6 +85,147 @@ def DEBUG_PDB_F() -> None:
 # but, at present, we don't add any qc variables here (see declarations in BaseNetCDF).
 # They could be added trivially since we do no interpretation, but see comment under MMP.
 # Again, ARGO uses PRESSURE as the primary axis (not time, which is aux for us, or depth, which is derived from pressure)
+@dataclasses.dataclass
+class DiveData:
+    """What one dive contributes to the timeseries. It joins the mission only once the dive is read without error."""
+
+    dive_num: int
+    scalars: dict[str, typing.Any] = dataclasses.field(default_factory=dict)  # one value per dive
+    vectors: dict[str, np.ndarray] = dataclasses.field(default_factory=dict)
+    info_dims: dict[str, str] = dataclasses.field(default_factory=dict)  # dim_info -> its dimension in this dive
+    sizes: dict[str, int] = dataclasses.field(default_factory=dict)  # dimension -> size in this dive
+
+
+def missing_value(var_name: str, timeseries_val: bool | str = True) -> typing.Any:  # noqa: ANN401 - by the variable's type
+    """The value that stands for "no data" in a timeseries variable.
+
+    Args:
+        var_name: The variable.
+        timeseries_val: The whole-mission config's setting for it - a type code overrides the metadata's.
+
+    Returns:
+        Its _FillValue, if it has one; else QC_MISSING for a QC variable, a blank for characters, netCDF's default
+        fill value for an integer and NaN for anything else.
+    """
+    md = BaseNetCDF.nc_var_metadata[var_name]
+    if "_FillValue" in md.attributes:
+        return md.attributes["_FillValue"]
+    if md.nc_data_type == "Q":
+        return QC.QC_MISSING
+    nc_type = timeseries_val if isinstance(timeseries_val, str) else md.mission_type or md.nc_data_type
+    if nc_type == "c":
+        return b" "
+    if nc_type == "i":
+        return netCDF4.default_fillvals["i4"]
+    return BaseNetCDF.nc_nan
+
+
+def log_padded(var_name: str, dive_nums: list[int]) -> None:
+    """Logs the dives in which a variable has no data.
+
+    Args:
+        var_name: The variable.
+        dive_nums: The dives, if any.
+    """
+    if dive_nums:
+        log_info(
+            f"{var_name} missing from {len(dive_nums)} dive(s), first {dive_nums[0]}, last {dive_nums[-1]}"
+            " - filled with missing values"
+        )
+
+
+def assemble_vectors(
+    dives: list[DiveData], timeseries_cfg_d: dict[str, bool | str]
+) -> tuple[dict[str, np.ndarray], dict[str, typing.Any]]:
+    """Joins the dives' vectors, each as long as its dimension.
+
+    A dimension's size is the sum over the dives that use it, whichever dim_info brought it in. A dive with no data for
+    a vector, but with the vector's dimension, contributes missing values.
+
+    Args:
+        dives: The dives, in order.
+        timeseries_cfg_d: The whole-mission config's timeseries section.
+
+    Returns:
+        (the vectors - with a dive number vector for each dimension, nc_info: each dim_info's dimension and each
+        dimension's size).
+    """
+    nc_info_d: dict[str, typing.Any] = {}
+    info_dims: dict[str, set[str]] = {}  # more than one for an instrument that migrated
+    dim_infos: dict[str, str] = {}  # dimension -> the first dim_info that used it
+    var_names: dict[str, None] = {}  # in order of appearance
+    for dive in dives:
+        for dim_info, dim_name in dive.info_dims.items():
+            nc_info_d.setdefault(dim_info, dim_name)
+            info_dims.setdefault(dim_info, set()).add(dim_name)
+            dim_infos.setdefault(dim_name, dim_info)
+        for dim_name, size in dive.sizes.items():
+            nc_info_d[dim_name] = nc_info_d.get(dim_name, 0) + size
+        var_names.update(dict.fromkeys(dive.vectors))
+
+    vectors: dict[str, np.ndarray] = {}
+    for dim_name, dim_info in dim_infos.items():
+        vectors[BaseNetCDF.nc_mdp_mmt_vars[dim_info]] = np.concatenate(
+            [
+                np.full(dive.sizes[dim_name], dive.dive_num, np.int32)
+                for dive in dives
+                if dim_name in dive.sizes
+            ]
+        )
+
+    for var_name in var_names:
+        dim_info = BaseNetCDF.nc_var_metadata[var_name].dims[0]
+        parts = []
+        padded = []
+        for dive in dives:
+            dim_name = dive.info_dims.get(dim_info)
+            if dim_name is None and len(info_dims[dim_info]) == 1:
+                # Nothing on this dim_info in this dive, but others may share the dimension
+                dim_name = nc_info_d[dim_info]
+            if dim_name is None or dim_name not in dive.sizes:
+                continue
+            size = dive.sizes[dim_name]
+            values = dive.vectors.get(var_name)
+            if values is not None and np.size(values) != size:
+                log_error(
+                    f"{var_name} has {np.size(values)} values in dive {dive.dive_num}, but {dim_name} is {size}"
+                    " - not using them"
+                )
+                values = None
+            if values is None:
+                values = np.full(size, missing_value(var_name, timeseries_cfg_d.get(var_name, True)))
+                padded.append(dive.dive_num)
+            parts.append(np.ravel(values))
+        vectors[var_name] = np.concatenate(parts)
+        log_padded(var_name, padded)
+    return vectors, nc_info_d
+
+
+def assemble_scalars(
+    dives: list[DiveData], timeseries_cfg_d: dict[str, bool | str]
+) -> dict[str, list]:
+    """Joins the dives' scalars into one list per variable, with an entry for every dive.
+
+    Args:
+        dives: The dives, in order.
+        timeseries_cfg_d: The whole-mission config's timeseries section.
+
+    Returns:
+        The lists.
+    """
+    scalars: dict[str, list] = {var_name: [] for dive in dives for var_name in dive.scalars}
+    for var_name, values in scalars.items():
+        padded = []
+        for dive in dives:
+            if var_name in dive.scalars:
+                values.append(dive.scalars[var_name])
+            else:
+                values.append(np.array(missing_value(var_name, timeseries_cfg_d.get(var_name, True))))
+                padded.append(dive.dive_num)
+        log_padded(var_name, padded)
+    return scalars
+
+
 def make_mission_timeseries(
     dive_nc_profile_names: list[pathlib.Path], base_opts: BaseOpts.BaseOptions
 ) -> tuple[int, pathlib.Path | None]:
@@ -161,6 +305,7 @@ def make_mission_timeseries(
         "longitude",
         "longitude_gsm",
         "ctd_pressure",
+        "ctd_pressure_qc",
         "salinity_raw_qc",
         "salinity",
         "pressure",
@@ -187,7 +332,8 @@ def make_mission_timeseries(
 
     ret_val = 0
 
-    master_nc_info_d = {}
+    dives: list[DiveData] = []
+    mission_info_dims: dict[str, str] = {}  # dim_info -> its dimension in the first dive that used it
     master_globals_d = {}
     master_instruments_d = {}
     platform_var = "Seaglider"
@@ -199,36 +345,8 @@ def make_mission_timeseries(
 
     # 2) Walk through each netcdf file, open it up and extract the columns needed,
     #    adding to lists as we go
-    # One entry per dive; these go onto mission_nc_dive_d
-    # These are derived/computed quantities per dive rather than simply copied
-    dive_vars = [
-        "dive_number",
-        "deepest_sample_time",
-        "year",
-        "month",
-        "date",
-        "hour",
-        "dd",
-        "mean_time",
-        "mean_latitude",
-        "mean_longitude",
-        "start_time",
-        "end_time",
-        "start_latitude",
-        "end_latitude",
-        "start_longitude",
-        "end_longitude",
-    ]
-    mission_nc_dive_d = {}  # Data of nc_dim_dive dimension - scalars assembled from different pieces of nc files
-
     # We use declarations on BaseNetCDF.nc_var_metadata to decide which vectors to include
-    mission_nc_var_d = {}  # Data of different vector dimensions - vectors appended directly from contributing nc files
-
-    for var in dive_vars:
-        mission_nc_dive_d[var] = []
-
     unknown_vars = {}
-    total_dive_vars = set()
     for dive_nc_profile_name in dive_nc_profile_names:
         log_debug("Processing %s" % dive_nc_profile_name)
         try:
@@ -317,35 +435,19 @@ def make_mission_timeseries(
                 )
                 continue
 
-            try:
-                reviewed = reviewed and results_d["reviewed"]
-            except KeyError:
-                reviewed = False
-
-            BaseNetCDF.merge_nc_globals(master_globals_d, globals_d)
-            BaseNetCDF.merge_instruments(master_instruments_d, instruments_d)
+            # Joins the mission at the end, once all of the dive has been read
+            dive = DiveData(dive_num)
+            dive_rename_ctd_dim = False
 
             # Collect the GPS positions
             try:
-                mission_nc_dive_d["start_latitude"].append(
-                    results_d["log_gps_lat"][GPS.GPS_I.GPS2]
-                )
-                mission_nc_dive_d["start_longitude"].append(
-                    results_d["log_gps_lon"][GPS.GPS_I.GPS2]
-                )
-                mission_nc_dive_d["start_time"].append(
-                    results_d["log_gps_time"][GPS.GPS_I.GPS2]
-                )
+                dive.scalars["start_latitude"] = results_d["log_gps_lat"][GPS.GPS_I.GPS2]
+                dive.scalars["start_longitude"] = results_d["log_gps_lon"][GPS.GPS_I.GPS2]
+                dive.scalars["start_time"] = results_d["log_gps_time"][GPS.GPS_I.GPS2]
 
-                mission_nc_dive_d["end_latitude"].append(
-                    results_d["log_gps_lat"][GPS.GPS_I.GPSE]
-                )
-                mission_nc_dive_d["end_longitude"].append(
-                    results_d["log_gps_lon"][GPS.GPS_I.GPSE]
-                )
-                mission_nc_dive_d["end_time"].append(
-                    results_d["log_gps_time"][GPS.GPS_I.GPSE]
-                )
+                dive.scalars["end_latitude"] = results_d["log_gps_lat"][GPS.GPS_I.GPSE]
+                dive.scalars["end_longitude"] = results_d["log_gps_lon"][GPS.GPS_I.GPSE]
+                dive.scalars["end_time"] = results_d["log_gps_time"][GPS.GPS_I.GPSE]
             except KeyError as exception:
                 raise RuntimeError(
                     "Unable to extract GPS fix data from %s (%s)"
@@ -359,8 +461,8 @@ def make_mission_timeseries(
                 results_d["log_gps_lat"][GPS.GPS_I.GPSE],
                 results_d["log_gps_lon"][GPS.GPS_I.GPSE],
             )
-            mission_nc_dive_d["mean_latitude"].append(profile_mean_lat)
-            mission_nc_dive_d["mean_longitude"].append(profile_mean_lon)
+            dive.scalars["mean_latitude"] = profile_mean_lat
+            dive.scalars["mean_longitude"] = profile_mean_lon
             mean_profile_time = (
                 (
                     results_d["log_gps_time"][GPS.GPS_I.GPSE]
@@ -368,18 +470,16 @@ def make_mission_timeseries(
                 )
                 / 2.0
             ) + results_d["log_gps_time"][GPS.GPS_I.GPS2]
-            mission_nc_dive_d["mean_time"].append(mean_profile_time)
-            mission_nc_dive_d["dive_number"].append(dive_num)
+            dive.scalars["mean_time"] = mean_profile_time
+            dive.scalars["dive_number"] = dive_num
 
             profile_t = time.gmtime(mean_profile_time)
 
-            mission_nc_dive_d["year"].append(profile_t.tm_year)
-            mission_nc_dive_d["month"].append(profile_t.tm_mon)
-            mission_nc_dive_d["date"].append(profile_t.tm_mday)
-            mission_nc_dive_d["hour"].append(
-                profile_t.tm_hour + (profile_t.tm_sec / 60.0)
-            )
-            mission_nc_dive_d["dd"].append(
+            dive.scalars["year"] = profile_t.tm_year
+            dive.scalars["month"] = profile_t.tm_mon
+            dive.scalars["date"] = profile_t.tm_mday
+            dive.scalars["hour"] = profile_t.tm_hour + (profile_t.tm_sec / 60.0)
+            dive.scalars["dd"] = (
                 (profile_t.tm_yday - 1)
                 + (profile_t.tm_hour / 24.0)
                 + (profile_t.tm_min / 1440.0)
@@ -398,9 +498,7 @@ def make_mission_timeseries(
             tmp_sgdepth_m_v = None
             # log_debug("Deepest sample = %d (%d)" % (max_depth_sample_index, max_depth))
 
-            mission_nc_dive_d["deepest_sample_time"].append(
-                results_d[BaseNetCDF.nc_sg_time_var][max_depth_sample_index]
-            )
+            dive.scalars["deepest_sample_time"] = results_d[BaseNetCDF.nc_sg_time_var][max_depth_sample_index]
 
             log_debug("Processing %s" % dive_nc_profile_name)
 
@@ -411,8 +509,6 @@ def make_mission_timeseries(
                 results_d[BaseNetCDF.nc_sg_eng_prefix + column] = column_v
 
             dive_nc_varnames = list(results_d.keys())
-            temp_dive_vars = {}
-            extended_dim_names = []  # since infos can share dims, only extend once
             for dive_nc_varname in dive_nc_varnames:
                 try:
                     md = BaseNetCDF.nc_var_metadata[dive_nc_varname]
@@ -429,7 +525,6 @@ def make_mission_timeseries(
                     continue
 
                 include_in_mission_profile = md.include_in_mission_profile
-                nc_data_type = md.nc_data_type
                 mdp_dim_info = md.dims
 
                 if dive_nc_varname in timeseries_cfg_d:
@@ -440,42 +535,20 @@ def make_mission_timeseries(
 
                 # Variable is tagged for adding to the mission profile
                 if mdp_dim_info:
-                    temp_dive_vars[dive_nc_varname] = results_d[dive_nc_varname]
                     # We know from ensure_cf_compliance() that this var is a vector
                     mdp_dim_info = mdp_dim_info[0]  # get first (and only) info
                     dim_name = nc_info_d[mdp_dim_info]
-                    # initialize or extend
-                    if dim_name not in extended_dim_names:
-                        # We are going to initialize or extend below
-                        mmt_varname = BaseNetCDF.nc_mdp_mmt_vars[mdp_dim_info]
-                        mmt_dive = np.empty(
-                            len(temp_dive_vars[dive_nc_varname][:]), np.int32
-                        )  # an array for this dive's data point
-                        mmt_dive[:] = dive_num
-                    try:
-                        old_dim_name = master_nc_info_d[mdp_dim_info]
-                        if old_dim_name != dim_name:
-                            # An instrumment has changed dimensions - normally this represents a situation where there are
-                            # netcdf files from two different missions (or something equally bad).  Howerver,
-                            # for gliders where the CTD has been moved from scicon to the truck (or back) via the new tailboards,
-                            # a new set of vectors must be constructed, with a new dimension that is different
-                            # then the others
+                    old_dim_name = mission_info_dims.get(mdp_dim_info, dim_name)
+                    if old_dim_name != dim_name:
+                        # An instrument has changed dimensions - normally this represents a situation where there are
+                        # netcdf files from two different missions (or something equally bad).  However,
+                        # for gliders where the CTD has been moved from scicon to the truck (or back) via the new tailboards,
+                        # a new set of vectors must be constructed, with a new dimension that is different
+                        # then the others
 
-                            # Note: this logic does not deal with the case where the CTD is from scicon->truck->scicon or the inverse.
-
-                            if dive_nc_varname not in migratable_ctd_vars:
-                                raise RuntimeError(
-                                    "Differing dim_info %s vs %s for %s in ncfile:%s"
-                                    % (
-                                        old_dim_name,
-                                        dim_name,
-                                        dive_nc_varname,
-                                        dive_nc_profile_name,
-                                    )
-                                )
-                            rename_ctd_dim = True
-                            log_debug(
-                                "Differing dim_info %s vs %s, varname:%s ncfile:%s"
+                        if dive_nc_varname not in migratable_ctd_vars:
+                            raise RuntimeError(
+                                "Differing dim_info %s vs %s for %s in ncfile:%s"
                                 % (
                                     old_dim_name,
                                     dim_name,
@@ -483,92 +556,31 @@ def make_mission_timeseries(
                                     dive_nc_profile_name,
                                 )
                             )
-
-                        if dim_name not in extended_dim_names:
-                            extended_dim_names.append(
-                                dim_name
-                            )  # first time for this file
-                            master_nc_info_d[dim_name] = (
-                                master_nc_info_d[dim_name] + nc_info_d[dim_name]
-                            )  # extend size
-                            mission_nc_var_d[mmt_varname] = np.concatenate(
-                                (mission_nc_var_d[mmt_varname], mmt_dive)
-                            )  # extend dive numbers
-                    except KeyError:
-                        # our first time seeing this mdp_dim_info
-                        master_nc_info_d[mdp_dim_info] = dim_name
-                        # our first time for this file as well
-                        extended_dim_names.append(dim_name)
-                        master_nc_info_d[dim_name] = nc_info_d[dim_name]  # size
-                        mission_nc_var_d[mmt_varname] = mmt_dive
+                        dive_rename_ctd_dim = True
+                        log_debug(
+                            "Differing dim_info %s vs %s, varname:%s ncfile:%s"
+                            % (
+                                old_dim_name,
+                                dim_name,
+                                dive_nc_varname,
+                                dive_nc_profile_name,
+                            )
+                        )
+                    dive.vectors[dive_nc_varname] = results_d[dive_nc_varname][:]
+                    dive.info_dims[mdp_dim_info] = dim_name
+                    dive.sizes[dim_name] = nc_info_d[dim_name]
                 else:
-                    # accumulate per-dive scalars we want to copy
-                    try:
-                        values = mission_nc_dive_d[dive_nc_varname]
-                    except KeyError:
-                        values = []
-                        mission_nc_dive_d[dive_nc_varname] = values
-                        dive_vars.append(dive_nc_varname)
-                    try:
-                        # Squeeze to convert (1,) arrays into scalars
-                        value = np.squeeze(results_d[dive_nc_varname])
-                    except KeyError:
-                        log_error(
-                            "Unable to extract %s from %s"
-                            % (dive_nc_varname, dive_nc_profile_name)
-                        )
-                        value = (
-                            QC.QC_MISSING if nc_data_type == "Q" else BaseNetCDF.nc_nan
-                        )
-                    values.append(value)
+                    # per-dive scalars we want to copy
+                    # Squeeze to convert (1,) arrays into scalars
+                    dive.scalars[dive_nc_varname] = np.squeeze(results_d[dive_nc_varname])
 
-            # now initialize or extend the vector values for these variables
-            # BUG: this assumes that if you declare True for include_in_mission_profile in BaseNetCDF.nc_var_metadata
-            # that the variable will *always* have values written out, even if nans or whatever
-            # See hack below for a fix for one corner case
-
-            for temp_dive_varname in temp_dive_vars:
-                try:
-                    # append this dive data to the accumulating list
-                    mission_nc_var_d[temp_dive_varname] = np.array(
-                        np.append(
-                            mission_nc_var_d[temp_dive_varname],
-                            temp_dive_vars[temp_dive_varname],
-                        )
-                    )
-                except KeyError:
-                    # first time
-                    mission_nc_var_d[temp_dive_varname] = temp_dive_vars[
-                        temp_dive_varname
-                    ][:].copy()
-                total_dive_vars.add(temp_dive_varname)
-
-            # log_info(
-            #    f"{dive_nc_profile_name} : {total_dive_vars - set(temp_dive_vars)}"
-            # )
-
-            # This code is designed to catch the specific case that there are missing vectors
-            # from a dimension in a dive, but other vectors have been updated (see BUG: above)
-            #
-            # This code assumes the vector was present in earlier dives and does not handle new vecotrs
-            # being added mid-mission - as in moving the CTD from scicon to truck (and potentially back)
-            for missing_varname in total_dive_vars - set(temp_dive_vars):
-                nc_data_type = BaseNetCDF.nc_var_metadata[missing_varname].nc_data_type
-                mdp_dim_info = BaseNetCDF.nc_var_metadata[missing_varname].dims
-                # Nothing in this dim was updated from this file
-                if mdp_dim_info not in extended_dim_names:
-                    continue
-
-                log_info(
-                    f"{missing_varname} mission from {dive_nc_profile_name} - adding empty vector"
-                )
-
-                missing_var_size = nc_info_d[nc_info_d[mdp_dim_info]]
-                missing_var = np.zeros(missing_var_size, dtype=nc_data_type)
-
-                mission_nc_var_d[missing_varname] = np.array(
-                    np.append(mission_nc_var_d[missing_varname], missing_var)
-                )
+            # All of the dive is in hand - add it to the mission
+            reviewed = reviewed and results_d.get("reviewed", False)
+            BaseNetCDF.merge_nc_globals(master_globals_d, globals_d)
+            BaseNetCDF.merge_instruments(master_instruments_d, instruments_d)
+            rename_ctd_dim = rename_ctd_dim or dive_rename_ctd_dim
+            mission_info_dims = dive.info_dims | mission_info_dims
+            dives.append(dive)
 
         except KeyboardInterrupt:
             log_error("Keyboard interrupt - breaking out")
@@ -581,17 +593,21 @@ def make_mission_timeseries(
         log_error("Unable to determine timeseries file name - bailing out")
         return (1, mission_timeseries_name)
 
-    if len(list(mission_nc_var_d.keys())) == 0:
+    mission_nc_var_d, master_nc_info_d = assemble_vectors(dives, timeseries_cfg_d)
+    mission_nc_dive_d = assemble_scalars(dives, timeseries_cfg_d)
+
+    if not mission_nc_var_d:
         # If all the dives were skipped, e.g., faroes/jun09/sg105
         log_error("No data for timeseries - bailing out")
         return (1, None)
 
-    start_t = time.strftime(
-        "%Y%m%d", time.gmtime(mission_nc_var_d[BaseNetCDF.nc_sg_time_var][0])
-    )
-    end_t = time.strftime(
-        "%Y%m%d", time.gmtime(mission_nc_var_d[BaseNetCDF.nc_sg_time_var][-1])
-    )
+    times = mission_nc_var_d[BaseNetCDF.nc_sg_time_var]
+    times = times[np.isfinite(times)]  # a dive without times is padded
+    if not times.size:
+        log_error("No valid times for timeseries - bailing out")
+        return (1, mission_timeseries_name)
+    start_t = time.strftime("%Y%m%d", time.gmtime(times[0]))
+    end_t = time.strftime("%Y%m%d", time.gmtime(times[-1]))
 
     if rename_ctd_dim:
         # A good deal of this is a hack.  In the event that the SBECT migrated from one dimension to
@@ -726,7 +742,7 @@ def make_mission_timeseries(
             log_error("Unknown result variable %s -- dropped" % var, "exc")
 
     # Create the per-dive data
-    num_dives = len(mission_nc_dive_d[dive_vars[0]])
+    num_dives = len(dives)
     mission_timeseries_file.createDimension(BaseNetCDF.nc_dim_dives, num_dives)
     mission_timeseries_file.createDimension(
         BaseNetCDF.nc_dim_trajectory_info, num_dives
@@ -740,7 +756,7 @@ def make_mission_timeseries(
         timeseries_val=True,
     )  # alias
 
-    for var in dive_vars:
+    for var in mission_nc_dive_d:
         # See note on timeseries_val=timeseries_cfg_d.get(var, True) above
         BaseNetCDF.create_nc_var(
             mission_timeseries_file,
