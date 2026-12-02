@@ -736,10 +736,7 @@ def set_globals() -> None:
     nc_string_dim_format = "string_%d"  # was "STRING%d" per ARGO
 
     # Metadata for netCDF data
-    # Fields are:
-    #  0 - include in mission file
-    #  1 - nc data type
-    #  2 - dictionary of attribute names and values
+    # One NcVarMeta per variable; see NcVarMeta.py for the fields. One that isn't valid raises here, at import
     # The dictionary of attributes is arbitrary, but the commonly expected ones are:
 
     #   description - one line description of the variables
@@ -772,2067 +769,2932 @@ def set_globals() -> None:
     #   all variables used in timeseries (include in mission file == True or with [D] and [P] in description string) should have an appropriate _FillValue
     # - timeseries code assumes all variables declared for inclusion will *always* be present in processed dives, even if just filled with _FillValue
 
-    table: dict[str, typing.Any] = {
+    nc_var_metadata = {
         # The platform variable; NODC requires the name 'glider'
-        "glider": [False, "c", {"nodc_name": "glider"}, nc_scalar],
-        "compass_timeouts_times_truck": [
-            False,
-            "c",
-            {
+        "glider": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"nodc_name": "glider"},
+            dims=nc_scalar,
+        ),
+        "compass_timeouts_times_truck": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 # Do not specify - xarray gets horribly confused if the units are supplied
                 # (as for the <instrument>_timeouts_times_<cast> variables in Utils2.py)
                 # "units": "seconds since 1970-1-1 00:00:00",
                 "description": "compass epoch times for of timeouts truck",
             },
-            nc_scalar,
-        ],
-        "compass_timeouts_truck": [
-            False,
-            "i",
-            {"description": "compass total number of samples timed out on truck"},
-            nc_scalar,
-        ],
-        "sg_cal_id_str": [
-            False,
-            "c",
-            {"description": "Three digit vehicle identification string"},
-            nc_scalar,
-        ],
-        "sg_cal_mission_title": [
-            False,
-            "c",
-            {"description": "Description of mission"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
+        "compass_timeouts_truck": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "compass total number of samples timed out on truck"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_id_str": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Three digit vehicle identification string"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_mission_title": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Description of mission"},
+            dims=nc_scalar,
+        ),
         # Normally a number but we require it as a string
         # Typically has the form: a8xxnnnn where a is some region indicator (where launched)
         # Can be preceded with Q (hence the string requirement) if the data might go to TESAC
-        "sg_cal_wmo_id": [
-            False,
-            "c",
-            {"description": "The WMO id assigned to this deployment"},
-            nc_scalar,
-        ],
+        "sg_cal_wmo_id": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "The WMO id assigned to this deployment"},
+            dims=nc_scalar,
+        ),
         # motor limits and rates (UNUSED--look at $PITCH_MAX, etc...)
         # These are never used but we have them here to record them without complaint from legacy sg_calib_constants.m files
-        "sg_cal_pitch_max_cnts": [False, "i", {}, nc_scalar],
-        "sg_cal_pitch_min_cnts": [False, "i", {}, nc_scalar],
-        "sg_cal_roll_max_cnts": [False, "i", {}, nc_scalar],
-        "sg_cal_roll_min_cnts": [False, "i", {}, nc_scalar],
-        "sg_cal_vbd_cnts_per_cc": [False, "d", {}, nc_scalar],
-        "sg_cal_vbd_max_cnts": [False, "i", {}, nc_scalar],
-        "sg_cal_vbd_min_cnts": [False, "i", {}, nc_scalar],
-        "sg_cal_pump_rate_intercept": [False, "d", {}, nc_scalar],
-        "sg_cal_pump_rate_slope": [False, "d", {}, nc_scalar],
-        "sg_cal_pump_power_intercept": [False, "d", {}, nc_scalar],
-        "sg_cal_pump_power_slope": [False, "d", {}, nc_scalar],
+        "sg_cal_pitch_max_cnts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_pitch_min_cnts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_roll_max_cnts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_roll_min_cnts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_vbd_cnts_per_cc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_vbd_max_cnts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_vbd_min_cnts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_pump_rate_intercept": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_pump_rate_slope": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_pump_power_intercept": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_pump_power_slope": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
         # buoyancy parameters
-        "sg_cal_volmax": [
-            False,
-            "d",
-            {"description": "Maximum displaced volume of the glider", "units": "m^3"},
-            nc_scalar,
-        ],
+        "sg_cal_volmax": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Maximum displaced volume of the glider", "units": "m^3"},
+            dims=nc_scalar,
+        ),
         # DEAD 'sg_cal_vbd_change_rate' : [False, 'd', {'description':'Buoyancy loss rate of vehicle during deployment', 'units':'cc/day'}, nc_scalar],
-        "sg_cal_mass": [
-            False,
-            "d",
-            {"description": "Mass of the glider", "units": "kg"},
-            nc_scalar,
-        ],
-        "sg_cal_mass_comp": [
-            False,
-            "d",
-            {"description": "Mass of the compressee", "units": "kg"},
-            nc_scalar,
-        ],
-        "sg_cal_abs_compress": [
-            False,
-            "d",
-            {"description": "SG vehicle compressibility", "units": "cc/dbar"},
-            nc_scalar,
-        ],
-        "sg_cal_therm_expan": [
-            False,
-            "d",
-            {
+        "sg_cal_mass": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Mass of the glider", "units": "kg"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_mass_comp": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Mass of the compressee", "units": "kg"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_abs_compress": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "SG vehicle compressibility", "units": "cc/dbar"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_therm_expan": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SG thermal expansion coeff",
                 "units": "cc/degrees_Celsius",
             },
-            nc_scalar,
-        ],
-        "sg_cal_temp_ref": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_temp_ref": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Reference temperature for SG thermal expansion calculation",
                 "units": "degrees_Celsius",
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # hydrodynamic parameters
-        "sg_cal_rho0": [
-            False,
-            "d",
-            {
+        "sg_cal_rho0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Typical expected density of seawater for this deployment",
                 "units": "kg/m^3",
             },
-            nc_scalar,
-        ],
-        "sg_cal_hd_a": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_hd_a": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Hydrodynamic lift factor for given hull shape (1/degrees of attack angle)"
             },
-            nc_scalar,
-        ],
-        "sg_cal_hd_b": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_hd_b": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Hydrodynamic drag factor for given hull shape (Pa^(-1/4))"
             },
-            nc_scalar,
-        ],
-        "sg_cal_hd_c": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_hd_c": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Hydrodynamic induced drag factor for given hull shape (1/radians^2 of attack angle)"
             },
-            nc_scalar,
-        ],
-        "sg_cal_hd_s": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_hd_s": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "fraction",
                 "description": "How the drag scales by shape (-1/4 for SG per Eriksen, et al.)",
             },
-            nc_scalar,
-        ],
-        "sg_cal_solve_flare_apogee_speed": [
-            False,
-            "i",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_solve_flare_apogee_speed": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Whether to solve for accelerated speeds during flare and apogee"
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # Sparton compass pitch and roll coeffients, used to invert correction if desired
-        "sg_cal_sparton_pitch0": [False, "d", {}, nc_scalar],
-        "sg_cal_sparton_pitch1": [False, "d", {}, nc_scalar],
-        "sg_cal_sparton_pitch2": [False, "d", {}, nc_scalar],
-        "sg_cal_sparton_pitch3": [False, "d", {}, nc_scalar],
+        "sg_cal_sparton_pitch0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sparton_pitch1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sparton_pitch2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sparton_pitch3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
         # Currently we do not adjust roll but record the parameters if they want...
-        "sg_cal_sparton_roll0": [False, "d", {}, nc_scalar],
-        "sg_cal_sparton_roll1": [False, "d", {}, nc_scalar],
-        "sg_cal_sparton_roll2": [False, "d", {}, nc_scalar],
-        "sg_cal_sparton_roll3": [False, "d", {}, nc_scalar],
+        "sg_cal_sparton_roll0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sparton_roll1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sparton_roll2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sparton_roll3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
         # SBECT 41 coefficients
-        "sg_cal_calibcomm": [False, "c", {}, nc_scalar],
-        "sg_cal_c_g": [False, "d", {}, nc_scalar],
-        "sg_cal_c_h": [False, "d", {}, nc_scalar],
-        "sg_cal_c_i": [False, "d", {}, nc_scalar],
-        "sg_cal_c_j": [False, "d", {}, nc_scalar],
-        "sg_cal_cpcor": [
-            False,
-            "d",
-            {
+        "sg_cal_calibcomm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "sg_cal_c_g": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_c_h": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_c_i": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_c_j": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_cpcor": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Nominal compression factor of conductivity tube with pressure"
             },
-            nc_scalar,
-        ],
-        "sg_cal_ctcor": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_ctcor": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Nominal thermal expansion factor of a cube of boro-silicate glass"
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbe_cond_freq_max": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbe_cond_freq_max": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SBE41 maximum permitted conductivity frequency",
                 "units": "Hz",
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbe_cond_freq_min": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbe_cond_freq_min": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SBE41 minimum permitted conductivity frequency",
                 "units": "Hz",
             },
-            nc_scalar,
-        ],
-        "sg_cal_t_g": [False, "d", {}, nc_scalar],
-        "sg_cal_t_h": [False, "d", {}, nc_scalar],
-        "sg_cal_t_i": [False, "d", {}, nc_scalar],
-        "sg_cal_t_j": [False, "d", {}, nc_scalar],
-        "sg_cal_sbe_temp_freq_max": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_t_g": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_t_h": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_t_i": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_t_j": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "sg_cal_sbe_temp_freq_max": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SBE41 maximum permitted temperature frequency",
                 "units": "Hz",
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbe_temp_freq_min": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbe_temp_freq_min": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SBE41 minimum permitted temperature frequency",
                 "units": "Hz",
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # User-specified adjustments to raw data, if any
-        "sg_cal_cond_bias": [
-            False,
-            "d",
-            {"units": "mS/cm", "description": " Conductivity bias"},
-            nc_scalar,
-        ],
-        "sg_cal_depth_bias": [
-            False,
-            "d",
-            {"units": "meters", "description": "Depth bias of pressure sensor"},
-            nc_scalar,
-        ],
-        "sg_cal_depth_slope_correction": [
-            False,
-            "d",
-            {
+        "sg_cal_cond_bias": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "mS/cm", "description": " Conductivity bias"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_depth_bias": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Depth bias of pressure sensor"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_depth_slope_correction": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Correction factor to apply to truck depth to compensate for data with incorrect pressure slope"
             },
-            nc_scalar,
-        ],
-        "sg_cal_pitchbias": [
-            False,
-            "d",
-            {"units": "degrees", "description": "Pitch sensor bias"},
-            nc_scalar,
-        ],
-        "sg_cal_rollbias": [
-            False,
-            "d",
-            {"units": "degrees", "description": "Roll sensor bias"},
-            nc_scalar,
-        ],
-        "sg_cal_temp_bias": [
-            False,
-            "d",
-            {"units": "degrees_Celsius", "description": "Temperature bias"},
-            nc_scalar,
-        ],
-        "sg_cal_vbdbias": [
-            False,
-            "d",
-            {"units": "cc", "description": "VBD bias"},
-            nc_scalar,
-        ],
-        "sg_cal_min_stall_speed": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_pitchbias": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "degrees", "description": "Pitch sensor bias"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_rollbias": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "degrees", "description": "Roll sensor bias"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_temp_bias": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "degrees_Celsius", "description": "Temperature bias"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_vbdbias": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "cc", "description": "VBD bias"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_min_stall_speed": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "cm/s",
                 "description": "Minimum likely speed for vehicle, else stalled",
             },
-            nc_scalar,
-        ],
-        "sg_cal_max_stall_speed": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_max_stall_speed": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "cm/s",
                 "description": "Maximum likely speed for vehicle, else stalled",
             },
-            nc_scalar,
-        ],
-        "sg_cal_min_stall_angle": [
-            False,
-            "d",
-            {"units": "degrees", "description": "Minimum flight angle, else stalled"},
-            nc_scalar,
-        ],
-        "sg_cal_sg_configuration": [
-            False,
-            "i",
-            {"description": "The general configuration of the glider"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
+        "sg_cal_min_stall_angle": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "degrees", "description": "Minimum flight angle, else stalled"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sg_configuration": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "The general configuration of the glider"},
+            dims=nc_scalar,
+        ),
         # Cell interior geometry
-        "sg_cal_sg_ct_geometry": [
-            False,
-            "i",
-            {"description": "The geometry of the CT sensor itself"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_x_T": [
-            False,
-            "d",
-            {"description": "Cell mouth to thermistor x offset", "units": "meters"},
-            nc_scalar,
-        ],  # relative to center of cell mount
-        "sg_cal_sbect_z_T": [
-            False,
-            "d",
-            {"description": "Cell mouth to thermistor z offset", "units": "meters"},
-            nc_scalar,
-        ],  # relative to center of cell mount
-        "sg_cal_sbect_x_m": [
-            False,
-            "d",
-            {"description": "Length of mouth portion of cell", "units": "meters"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_r_m": [
-            False,
-            "d",
-            {"description": "Radius of mouth portion of cell", "units": "meters"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_cell_length": [
-            False,
-            "d",
-            {
+        "sg_cal_sg_ct_geometry": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "The geometry of the CT sensor itself"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_x_T": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Cell mouth to thermistor x offset", "units": "meters"},
+            dims=nc_scalar,
+        ),  # relative to center of cell mount
+        "sg_cal_sbect_z_T": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Cell mouth to thermistor z offset", "units": "meters"},
+            dims=nc_scalar,
+        ),  # relative to center of cell mount
+        "sg_cal_sbect_x_m": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Length of mouth portion of cell", "units": "meters"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_r_m": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Radius of mouth portion of cell", "units": "meters"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_cell_length": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "meters",
                 "description": "Combined length of the 2 narrow (sample) portions of cell",
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbect_r_n": [
-            False,
-            "d",
-            {"units": "meters", "description": "Radius of narrow portion of cell"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_r_w": [
-            False,
-            "d",
-            {"units": "meters", "description": "Radius of wide portion of cell"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_x_w": [
-            False,
-            "d",
-            {"units": "meters", "description": "Length of wide portion of cell"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_C_d0": [
-            False,
-            "d",
-            {"description": "Measured cell drag coefficient"},
-            nc_scalar,
-        ],  # (1.2 for the original SG cell mount before SG105, 2.4 for new style)
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_r_n": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Radius of narrow portion of cell"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_r_w": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Radius of wide portion of cell"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_x_w": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Length of wide portion of cell"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_C_d0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Measured cell drag coefficient"},
+            dims=nc_scalar,
+        ),  # (1.2 for the original SG cell mount before SG105, 2.4 for new style)
         # Cell type and response factors
-        "sg_cal_sg_ct_type": [
-            False,
-            "i",
-            {
+        "sg_cal_sg_ct_type": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "units": "flag",
                 "description": "The type of CT sensor (original, gun, pumped)",
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbect_unpumped": [
-            False,
-            "i",
-            {"units": "flag", "description": "Whether the CTD is pumped or not"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_tau_T": [
-            False,
-            "d",
-            {"units": "seconds", "description": "Thermistor response (from Seabird)"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_gpctd_tau_1": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_unpumped": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "flag", "description": "Whether the CTD is pumped or not"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_tau_T": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "seconds", "description": "Thermistor response (from Seabird)"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_gpctd_tau_1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Time delay between thermistor and mouth of conductivity tube in pumped CTD",
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbect_gpctd_u_f": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_gpctd_u_f": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "cm/s",
                 "description": "Tube flow speed for continuous pumped CTD",
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbe_cond_freq_offset": [
-            False,
-            "d",
-            {"units": "Hz", "description": "Conductivity frequency offset"},
-            nc_scalar,
-        ],
-        "sg_cal_sbe_temp_freq_offset": [
-            False,
-            "d",
-            {"units": "Hz", "description": "Temperature frequency offset"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbe_cond_freq_offset": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "Hz", "description": "Conductivity frequency offset"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbe_temp_freq_offset": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "Hz", "description": "Temperature frequency offset"},
+            dims=nc_scalar,
+        ),
         # Non-modal correction (DEAD)
         # TODO: maintain this definition but declare it dead so we can read it from old files but drop it in new files
         # Add 'DEAD' tag to metadata with first version no longer supporting it. If dead, return none from create_nc_var() immediately.
         # TODO: add PCor to sbe43_ext.py and declare DEAD, remove code in MDP::load_dive_profile_data()
-        "sg_cal_sbect_tau_w_min": [
-            False,
-            "d",
-            {
+        "sg_cal_sbect_tau_w_min": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Minimum thermal response time of the glass/epoxy tube",
             },
-            nc_scalar,
-        ],  # DEAD UNUSED
-        "sg_cal_sbect_u_r": [
-            False,
-            "d",
-            {"units": "m/s", "description": "Thermal inertia response rolloff speed "},
-            nc_scalar,
-        ],  # DEAD UNUSED
+            dims=nc_scalar,
+        ),  # DEAD UNUSED
+        "sg_cal_sbect_u_r": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "m/s", "description": "Thermal inertia response rolloff speed "},
+            dims=nc_scalar,
+        ),  # DEAD UNUSED
         # Modal correction
-        "sg_cal_sbect_modes": [
-            False,
-            "i",
-            {"description": "Number of modes to use for thermal-inertia correction"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_inlet_bl_factor": [
-            False,
-            "d",
-            {"description": "Scale factor for inlet boundary layer formation"},
-            nc_scalar,
-        ],
-        "sg_cal_sbect_Nu_0i": [
-            False,
-            "d",
-            {
+        "sg_cal_sbect_modes": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Number of modes to use for thermal-inertia correction"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_inlet_bl_factor": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Scale factor for inlet boundary layer formation"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_Nu_0i": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Scale factor for unmodeled flow disruption to interior flow Biot number"
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbect_Nu_0e": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbect_Nu_0e": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Scale factor for unmodeled flow disruption to exterior flow Biot number"
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # Cell installation geometry wrt pressure sensor
-        "sg_cal_sg_sensor_geometry": [
-            False,
-            "i",
-            {
+        "sg_cal_sg_sensor_geometry": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "How the CT is mounted with respect to the SG pressure sensor"
             },
-            nc_scalar,
-        ],
-        "sg_cal_glider_xT": [
-            False,
-            "d",
-            {"description": "Glider x coord of thermistor tip", "units": "meters"},
-            nc_scalar,
-        ],
-        "sg_cal_glider_zT": [
-            False,
-            "d",
-            {"description": "Glider z coord of thermistor tip", "units": "meters"},
-            nc_scalar,
-        ],
-        "sg_cal_glider_xP": [
-            False,
-            "d",
-            {"description": "Glider x coord of pressure gauge", "units": "meters"},
-            nc_scalar,
-        ],  # to center of pressure gauge
-        "sg_cal_glider_zP": [
-            False,
-            "d",
-            {"description": "Glider z coord of pressure gauge", "units": "meters"},
-            nc_scalar,
-        ],  # to center of pressure gauge
-        "sg_cal_sg_vehicle_geometry": [
-            False,
-            "i",
-            {"description": "Various size measurements of the vehicle itself"},
-            nc_scalar,
-        ],
-        "sg_cal_glider_length": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_xT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Glider x coord of thermistor tip", "units": "meters"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_zT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Glider z coord of thermistor tip", "units": "meters"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_xP": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Glider x coord of pressure gauge", "units": "meters"},
+            dims=nc_scalar,
+        ),  # to center of pressure gauge
+        "sg_cal_glider_zP": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Glider z coord of pressure gauge", "units": "meters"},
+            dims=nc_scalar,
+        ),  # to center of pressure gauge
+        "sg_cal_sg_vehicle_geometry": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Various size measurements of the vehicle itself"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_length": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Length of standard glider body (not including antenna mast)",
                 "units": "meters",
             },
-            nc_scalar,
-        ],
-        "sg_cal_glider_interstitial_volume": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_interstitial_volume": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SG interstitial volume between fairing and hull",
                 "units": "m^3",
             },
-            nc_scalar,
-        ],
-        "sg_cal_glider_interstitial_length": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_interstitial_length": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "SG equivalent interstitial pipe length",
                 "units": "meters",
             },
-            nc_scalar,
-        ],  #
-        "sg_cal_glider_r_en": [
-            False,
-            "d",
-            {"description": "Nose entry hole radius", "units": "meters"},
-            nc_scalar,
-        ],  # hole size
-        "sg_cal_glider_wake_entry_thickness": [
-            False,
-            "d",
-            {"description": "Wake entry region thickness", "units": "meters"},
-            nc_scalar,
-        ],
-        "sg_cal_glider_vol_wake": [
-            False,
-            "d",
-            {"description": "Attached wake volume", "units": "m^3"},
-            nc_scalar,
-        ],
-        "sg_cal_glider_r_fair": [
-            False,
-            "d",
-            {"description": "Maximum radius of fairing", "units": "meters"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),  #
+        "sg_cal_glider_r_en": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Nose entry hole radius", "units": "meters"},
+            dims=nc_scalar,
+        ),  # hole size
+        "sg_cal_glider_wake_entry_thickness": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Wake entry region thickness", "units": "meters"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_vol_wake": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Attached wake volume", "units": "m^3"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_glider_r_fair": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Maximum radius of fairing", "units": "meters"},
+            dims=nc_scalar,
+        ),
         # Parameters that control standard QC tests
-        "sg_cal_QC_temp_max": [
-            False,
-            "d",
-            {
+        "sg_cal_QC_temp_max": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius",
                 "description": "Maximum allowable temperature",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_min": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_min": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius",
                 "description": "Minimum allowable temperature",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_spike_depth": [
-            False,
-            "d",
-            {"units": "meters", "description": "Depth for deep temperature spike test"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_spike_deep": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_spike_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Depth for deep temperature spike test"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_spike_deep": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius/meter",
                 "description": "Allowable temperature spike in deep water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_spike_shallow": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_spike_shallow": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius/meter",
                 "description": "Allowable temperature spike in shallow deep water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_gradient_depth": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_gradient_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "meters",
                 "description": "Depth for deep temperature gradient test",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_gradient_deep": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_gradient_deep": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius/meter",
                 "description": "Allowable temperature gradient in deep water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_temp_gradient_shallow": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_temp_gradient_shallow": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius/meter",
                 "description": "Allowable temperature gradient in shallow water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_cond_max": [
-            False,
-            "d",
-            {"units": "mS/cm", "description": "Maximum conductivity value"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_cond_min": [
-            False,
-            "d",
-            {"units": "mS/cm", "description": "Minimum conductivity value"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_cond_spike_depth": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_cond_max": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "mS/cm", "description": "Maximum conductivity value"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_cond_min": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "mS/cm", "description": "Minimum conductivity value"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_cond_spike_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "meters",
                 "description": "Depth for deep conductivity spike test",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_cond_spike_deep": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_cond_spike_deep": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "mS/cm/m",
                 "description": "Allowable conductivity spike in deep water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_cond_spike_shallow": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_cond_spike_shallow": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "mS/cm/m",
                 "description": "Allowable conductivity spike in shallow deep water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_max": [
-            False,
-            "d",
-            {"units": "PSU", "description": "Maximum salinity value (PSU)"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_min": [
-            False,
-            "d",
-            {"units": "PSU", "description": "Minimum salinity value (PSU)"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_spike_depth": [
-            False,
-            "d",
-            {"units": "meters", "description": "Depth for deep salinity spike test"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_spike_deep": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_max": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "PSU", "description": "Maximum salinity value (PSU)"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_min": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "PSU", "description": "Minimum salinity value (PSU)"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_spike_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Depth for deep salinity spike test"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_spike_deep": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "PSU/meter",
                 "description": "Allowable salinity spike in deep water",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_spike_shallow": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_spike_shallow": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "PSU/meter",
                 "description": "Allowable salinity spike in shallow deep water (PSU/meter)",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_gradient_depth": [
-            False,
-            "d",
-            {"units": "meters", "description": "Depth for deep salinity gradient test"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_gradient_deep": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_gradient_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Depth for deep salinity gradient test"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_gradient_deep": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "PSU/meter",
                 "description": "Allowable salinity gradient in deep water (PSU/meter)",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_salin_gradient_shallow": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_salin_gradient_shallow": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "PSU/meter",
                 "description": "Allowable salinity gradient in shallow water (PSU/meter)",
             },
-            nc_scalar,
-        ],
-        "sg_cal_QC_overall_ctd_percentage": [
-            False,
-            "d",
-            {"description": "Maximum fraction of CTD data that can be QC_BAD"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_overall_speed_percentage": [
-            False,
-            "d",
-            {"description": "Maximum fraction of CTD data that can be QC_BAD"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_bound_action": [
-            False,
-            "i",
-            {"description": "What QC to assert when a bound is exceeded"},
-            nc_scalar,
-        ],
-        "sg_cal_QC_spike_action": [
-            False,
-            "i",
-            {"description": "What QC to assert when a spike is detected"},
-            nc_scalar,
-        ],
-        "sg_cal_GPS_position_error": [
-            False,
-            "d",
-            {"units": "meters", "description": "Assumed error of GPS fixes"},
-            nc_scalar,
-        ],
-        "sg_cal_use_auxpressure": [
-            False,
-            "i",
-            {"description": "Whether to use aux pressure sensor data"},
-            nc_scalar,
-        ],
-        "sg_cal_use_auxcompass": [
-            False,
-            "i",
-            {"description": "Whether to use aux compass sensor data"},
-            nc_scalar,
-        ],
-        "sg_cal_use_adcppressure": [
-            False,
-            "i",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_overall_ctd_percentage": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Maximum fraction of CTD data that can be QC_BAD"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_overall_speed_percentage": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Maximum fraction of CTD data that can be QC_BAD"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_bound_action": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "What QC to assert when a bound is exceeded"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_QC_spike_action": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "What QC to assert when a spike is detected"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_GPS_position_error": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Assumed error of GPS fixes"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_use_auxpressure": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Whether to use aux pressure sensor data"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_use_auxcompass": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Whether to use aux compass sensor data"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_use_adcppressure": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Whether to use the adcp pressure sensor over the truck pressure"
             },
-            nc_scalar,
-        ],
-        "sg_cal_sbe_cond_freq_C0": [
-            False,
-            "d",
-            {"description": "Conductivity zero frequency"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
+        "sg_cal_sbe_cond_freq_C0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Conductivity zero frequency"},
+            dims=nc_scalar,
+        ),
         # Legato corrections
-        "sg_cal_legato_time_lag": [
-            False,
-            "d",
-            {"description": ""},
-            nc_scalar,
-        ],
-        "sg_cal_legato_alpha": [
-            False,
-            "d",
-            {"description": ""},
-            nc_scalar,
-        ],
-        "sg_cal_legato_tau": [
-            False,
-            "d",
-            {"description": "Thermister response"},
-            nc_scalar,
-        ],
-        "sg_cal_legato_ctcoeff": [
-            False,
-            "d",
-            {"description": ""},
-            nc_scalar,
-        ],
-        "sg_cal_legato_use_truck_pressure": [
-            False,
-            "d",
-            {
+        "sg_cal_legato_time_lag": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": ""},
+            dims=nc_scalar,
+        ),
+        "sg_cal_legato_alpha": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": ""},
+            dims=nc_scalar,
+        ),
+        "sg_cal_legato_tau": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Thermister response"},
+            dims=nc_scalar,
+        ),
+        "sg_cal_legato_ctcoeff": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": ""},
+            dims=nc_scalar,
+        ),
+        "sg_cal_legato_use_truck_pressure": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Use the seaglider's pressure trace for ctd corrections (non-zero). Use the legato's pressure trace for ctd corrections (zero)."
             },
-            nc_scalar,
-        ],
-        "sg_cal_ignore_truck_legato": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_ignore_truck_legato": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Ignore any legato columns in the truck eng file (non-zero): they are kept as eng_ignore_rbr_* but not used for processing."
             },
-            nc_scalar,
-        ],
-        "sg_cal_legato_cond_press_correction": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_legato_cond_press_correction": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Early legato units required a conductivity correction based on pressure (non-zero).  Later units do this onboard (zero)."
             },
-            nc_scalar,
-        ],
-        "sg_cal_smooth_truck_pressure": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_smooth_truck_pressure": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Enable median+Savitzky-Golay smoothing of the truck pressure/depth signal (non-zero to enable; default 0/off). This also affects downstream salinity/density/sound-velocity corrections and FlightModel fits, not just the displayed depth/pressure - the pre-processing signal is preserved as pressure_raw."
             },
-            nc_scalar,
-        ],
-        "sg_cal_smooth_truck_pressure_window_secs": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_smooth_truck_pressure_window_secs": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Savitzky-Golay smoothing window length, in seconds, used when smooth_truck_pressure is enabled (default 42)."
             },
-            nc_scalar,
-        ],
-        "sg_cal_smooth_truck_pressure_polyorder": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_smooth_truck_pressure_polyorder": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Savitzky-Golay polynomial order used when smooth_truck_pressure is enabled (default 3)."
             },
-            nc_scalar,
-        ],
-        "sg_cal_depth_slope_correction_gold_standard": [
-            False,
-            "c",
-            {
+            dims=nc_scalar,
+        ),
+        "sg_cal_depth_slope_correction_gold_standard": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "Name of a netCDF pressure variable (e.g. ad2cp_pressure) to treat as ground truth and auto-fit a depth_slope_correction against (applied after smooth_truck_pressure, if also enabled). Ignored if depth_slope_correction is explicitly set - that always wins."
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # log file header values
-        "log_version": [
-            False,
-            "d",
-            {"description": "Version of glider software"},
-            nc_scalar,
-        ],
-        "log_glider": [False, "i", {"description": "Glider three digit id"}, nc_scalar],
-        "log_mission": [False, "i", {"description": "Mission number"}, nc_scalar],
-        "log_dive": [False, "i", {"description": "Dive number"}, nc_scalar],
-        "log_start": [False, "d", {"description": "Dive start time"}, nc_scalar],
+        "log_version": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Version of glider software"},
+            dims=nc_scalar,
+        ),
+        "log_glider": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Glider three digit id"},
+            dims=nc_scalar,
+        ),
+        "log_mission": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Mission number"},
+            dims=nc_scalar,
+        ),
+        "log_dive": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Dive number"},
+            dims=nc_scalar,
+        ),
+        "log_start": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Dive start time"},
+            dims=nc_scalar,
+        ),
         # log file parameters (alphabetically)
         # as a rule control and AD parameters are 'i' type, strings are 'c' and the rest should be 'd'
         # even times and depths
-        "log_10V_AH": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_24V_AH": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_MAXI_10V": [False, "d", {}, nc_scalar],
-        "log_MAXI_24V": [False, "d", {}, nc_scalar],
-        "log_AD7714Ch0Gain": [False, "i", {}, nc_scalar],
-        "log_AH0_10V": [False, "d", {}, nc_scalar],
-        "log_AH0_24V": [False, "d", {}, nc_scalar],
-        "log_ALTIM_BOTTOM_PING": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_ALTIM_BOTTOM_PING_RANGE": [False, "d", {}, nc_scalar],
-        "log_ALTIM_BOTTOM_TURN_MARGIN": [False, "d", {}, nc_scalar],
-        "log_ALTIM_FREQUENCY": [False, "d", {}, nc_scalar],
-        "log_ALTIM_PING_DELTA": [False, "d", {}, nc_scalar],
-        "log_ALTIM_PING_DEPTH": [False, "d", {}, nc_scalar],
-        "log_ALTIM_PING_N": [False, "d", {}, nc_scalar],
-        "log_ALTIM_PING_FIT": [False, "d", {}, nc_scalar],
-        "log_ALTIM_PULSE": [False, "d", {}, nc_scalar],
-        "log_ALTIM_SENSITIVITY": [False, "d", {}, nc_scalar],
-        "log_ALTIM_TOP_MIN_OBSTACLE": [False, "d", {}, nc_scalar],
-        "log_ALTIM_TOP_PING": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_ALTIM_TOP_PING_RANGE": [False, "d", {}, nc_scalar],
-        "log_ALTIM_TOP_TURN_MARGIN": [False, "d", {}, nc_scalar],
-        "log_APOGEE_PITCH": [False, "d", {}, nc_scalar],
-        "log_CALL_NDIVES": [False, "i", {}, nc_scalar],
-        "log_CALL_TRIES": [False, "i", {}, nc_scalar],
-        "log_CALL_WAIT": [False, "i", {}, nc_scalar],
-        "log_N_CYCLES": [False, "i", {}, nc_scalar],
-        "log_CAPMAXSIZE": [False, "i", {}, nc_scalar],
-        "log_CAPUPLOAD": [False, "i", {}, nc_scalar],
-        "log_CAP_FILE_SIZE": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_CF8_MAXERRORS": [False, "i", {}, nc_scalar],
-        "log_CFSIZE": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_COMM_SEQ": [False, "i", {}, nc_scalar],
-        "log_COMPASS2_DEVICE": [False, "d", {}, nc_scalar],
-        "log_COMPASS_DEVICE": [False, "d", {}, nc_scalar],
-        "log_COMPASS_USE": [False, "i", {}, nc_scalar],
-        "log_COURSE_BIAS": [False, "d", {}, nc_scalar],
-        "log_CURRENT": [False, "c", {}, nc_scalar],
-        "log_CT_PROFILE": [False, None, {}, nc_scalar],
-        "log_CT_RECORDABOVE": [False, None, {}, nc_scalar],
-        "log_CT_XMITABOVE": [False, None, {}, nc_scalar],
-        "log_C_PITCH": [False, "i", {}, nc_scalar],
-        "log_C_PITCH_AUTO_DELTA": [False, "d", {}, nc_scalar],
-        "log_C_PITCH_AUTO_MAX": [False, "d", {}, nc_scalar],
-        "log_C_ROLL_CLIMB": [False, "d", {}, nc_scalar],
-        "log_C_ROLL_DIVE": [False, "d", {}, nc_scalar],
-        "log_C_VBD": [False, "i", {}, nc_scalar],
-        "log_C_VBD_AUTO_DELTA": [False, "i", {}, nc_scalar],
-        "log_C_VBD_AUTO_MAX": [False, "i", {}, nc_scalar],
-        "log_DATA_FILE_SIZE": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_DBDW": [False, "d", {}, nc_scalar],
-        "log_DEEPGLIDER": [False, "i", {}, nc_scalar],
-        "log_DEEPGLIDERMB": [False, "i", {}, nc_scalar],
-        "log_DEVICE1": [False, "d", {}, nc_scalar],
-        "log_DEVICE2": [False, "d", {}, nc_scalar],
-        "log_DEVICE3": [False, "d", {}, nc_scalar],
-        "log_DEVICE4": [False, "d", {}, nc_scalar],
-        "log_DEVICE5": [False, "d", {}, nc_scalar],
-        "log_DEVICE6": [False, "d", {}, nc_scalar],
-        "log_DEVICES": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_DEVICE_MAMPS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_DEVICE_MAX_MAMPS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_DEVICE_SECS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_DIVE": [False, "i", {}, nc_scalar],
-        "log_D_ABORT": [False, "d", {}, nc_scalar],
-        "log_D_BOOST": [False, "d", {}, nc_scalar],
-        "log_D_CALL": [False, "d", {}, nc_scalar],
-        "log_D_FINISH": [False, "d", {}, nc_scalar],
-        "log_D_FLARE": [False, "d", {}, nc_scalar],
-        "log_D_GRID": [False, "d", {}, nc_scalar],
-        "log_D_NO_BLEED": [False, "d", {}, nc_scalar],
-        "log_D_OFFGRID": [False, "d", {}, nc_scalar],
-        "log_D_PITCH": [False, "d", {}, nc_scalar],
-        "log_D_SAFE": [False, "d", {}, nc_scalar],
-        "log_D_SURF": [False, "d", {}, nc_scalar],
-        "log_D_TGT": [False, "d", {}, nc_scalar],
-        "log_EOP_CODE": [False, "c", {}, nc_scalar],
-        "log_ERRORS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_ESCAPE_HEADING": [False, "d", {}, nc_scalar],
-        "log_ESCAPE_HEADING_DELTA": [False, "d", {}, nc_scalar],
-        "log_ESCAPE_REASON": [False, "c", {}, nc_scalar],
-        "log_ESCAPE_STARTED_DIVE": [False, "d", {}, nc_scalar],
-        "log_EXED__exec_file": [
-            False,
-            "c",
-            {"description": "Name of file executed"},
-            ("log_EXED_info",),
-        ],
-        "log_EXED__seq_num": [
-            False,
-            "i",
-            {"description": "Sequence number"},
-            ("log_EXED_info",),
-        ],
-        "log_EXED__why": [
-            False,
-            "c",
-            {"description": "Reason for exed"},
-            ("log_EXED_info",),
-        ],
-        "log_FERRY_MAX": [False, "d", {}, nc_scalar],
-        "log_FG_AHR_10V": [False, "d", {}, nc_scalar],
-        "log_FG_AHR_10Vo": [False, "d", {}, nc_scalar],
-        "log_FG_AHR_24V": [False, "d", {}, nc_scalar],
-        "log_FG_AHR_24Vo": [False, "d", {}, nc_scalar],
-        "log_FILEMGR": [False, "i", {}, nc_scalar],
-        "log_FINISH": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_FINISH1": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_FINISH2": [False, "d", {}, nc_scalar],
-        "log_FIX_MISSING_TIMEOUT": [False, "d", {}, nc_scalar],
-        "log_FREEZE__depth": [
-            False,
-            "f",
-            {"description": "Depth of observation", "units": "m"},
-            ("log_FREEZE_info",),
-        ],
-        "log_FREEZE__temp": [
-            False,
-            "f",
-            {"description": "Measured temperature", "units": "C"},
-            ("log_FREEZE_info",),
-        ],
-        "log_FREEZE__Tf": [
-            False,
-            "f",
-            {},
-            ("log_FREEZE_info",),
-        ],
-        "log_FREEZE__ice": [
-            False,
-            "f",
-            {"description": ""},
-            ("log_FREEZE_info",),
-        ],
-        "log_FREEZE__call": [
-            False,
-            "f",
-            {"description": ""},
-            ("log_FREEZE_info",),
-        ],
-        "log_FREEZE__urgent": [
-            False,
-            "f",
-            {"description": ""},
-            ("log_FREEZE_info",),
-        ],
-        "log_GCHEAD": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_GLIDE_SLOPE": [False, "d", {}, nc_scalar],
-        "log_GPS": [
-            False,
-            "c",
-            {
+        "log_10V_AH": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_24V_AH": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_MAXI_10V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_MAXI_24V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_AD7714Ch0Gain": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_AH0_10V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_AH0_24V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_ALTIM_BOTTOM_PING": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_ALTIM_BOTTOM_PING_RANGE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_BOTTOM_TURN_MARGIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_FREQUENCY": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_PING_DELTA": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_PING_DEPTH": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_PING_N": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_PING_FIT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_PULSE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_ALTIM_SENSITIVITY": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_TOP_MIN_OBSTACLE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_TOP_PING": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_ALTIM_TOP_PING_RANGE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ALTIM_TOP_TURN_MARGIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_APOGEE_PITCH": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_CALL_NDIVES": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_CALL_TRIES": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_CALL_WAIT": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_N_CYCLES": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_CAPMAXSIZE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_CAPUPLOAD": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_CAP_FILE_SIZE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_CF8_MAXERRORS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_CFSIZE": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_COMM_SEQ": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_COMPASS2_DEVICE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_COMPASS_DEVICE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_COMPASS_USE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_COURSE_BIAS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_CURRENT": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_CT_PROFILE": NcVarMeta(include_in_mission_profile=False, nc_data_type=None, attributes={}, dims=nc_scalar),
+        "log_CT_RECORDABOVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=None,
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_CT_XMITABOVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=None,
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_C_PITCH": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_C_PITCH_AUTO_DELTA": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_C_PITCH_AUTO_MAX": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_C_ROLL_CLIMB": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_C_ROLL_DIVE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_C_VBD": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_C_VBD_AUTO_DELTA": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_C_VBD_AUTO_MAX": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_DATA_FILE_SIZE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_DBDW": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEEPGLIDER": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_DEEPGLIDERMB": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_DEVICE1": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEVICE2": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEVICE3": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEVICE4": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEVICE5": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEVICE6": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DEVICES": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_DEVICE_MAMPS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_DEVICE_MAX_MAMPS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_DEVICE_SECS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_DIVE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_D_ABORT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_BOOST": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_CALL": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_FINISH": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_FLARE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_GRID": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_NO_BLEED": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_OFFGRID": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_PITCH": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_SAFE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_SURF": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_D_TGT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_EOP_CODE": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_ERRORS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_ESCAPE_HEADING": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ESCAPE_HEADING_DELTA": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ESCAPE_REASON": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ESCAPE_STARTED_DIVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_EXED__exec_file": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Name of file executed"},
+            dims=("log_EXED_info",),
+        ),
+        "log_EXED__seq_num": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Sequence number"},
+            dims=("log_EXED_info",),
+        ),
+        "log_EXED__why": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Reason for exed"},
+            dims=("log_EXED_info",),
+        ),
+        "log_FERRY_MAX": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_FG_AHR_10V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_FG_AHR_10Vo": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_FG_AHR_24V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_FG_AHR_24Vo": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_FILEMGR": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_FINISH": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_FINISH1": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_FINISH2": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_FIX_MISSING_TIMEOUT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_FREEZE__depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={"description": "Depth of observation", "units": "m"},
+            dims=("log_FREEZE_info",),
+        ),
+        "log_FREEZE__temp": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={"description": "Measured temperature", "units": "C"},
+            dims=("log_FREEZE_info",),
+        ),
+        "log_FREEZE__Tf": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_FREEZE_info",),
+        ),
+        "log_FREEZE__ice": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={"description": ""},
+            dims=("log_FREEZE_info",),
+        ),
+        "log_FREEZE__call": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={"description": ""},
+            dims=("log_FREEZE_info",),
+        ),
+        "log_FREEZE__urgent": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={"description": ""},
+            dims=("log_FREEZE_info",),
+        ),
+        "log_GCHEAD": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_GLIDE_SLOPE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_GPS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "String reported in logfile for GPS fix (first surface position after dive)"
             },
-            nc_scalar,
-        ],
-        "log_GPS1": [
-            False,
-            "c",
-            {
+            dims=nc_scalar,
+        ),
+        "log_GPS1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "String reported in logfile for GPS1 fix (first surface position before dive)"
             },
-            nc_scalar,
-        ],
-        "log_GPS2": [
-            False,
-            "c",
-            {
+            dims=nc_scalar,
+        ),
+        "log_GPS2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "String reported in logfile for GPS2 fix (last surface position before dive)"
             },
-            nc_scalar,
-        ],
-        "log_GPS_DEVICE": [False, "d", {}, nc_scalar],
-        "log_HD_A": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "log_GPS_DEVICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_HD_A": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Hydrodynamic lift factor for given hull shape (1/degrees of attack angle)"
             },
-            nc_scalar,
-        ],
-        "log_HD_B": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "log_HD_B": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Hydrodynamic drag factor for given hull shape (Pa^(-1/4))"
             },
-            nc_scalar,
-        ],
-        "log_HD_C": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "log_HD_C": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Hydrodynamic induced drag factor for given hull shape (1/degrees^2 of attack angle)"
             },
-            nc_scalar,
-        ],
-        "log_HEADING": [False, "d", {}, nc_scalar],
-        "log_HEAD_ERRBAND": [False, "d", {}, nc_scalar],
-        "log_HEAPDBG": [False, "i", {}, nc_scalar],
-        "log_HUMID": [False, "d", {}, nc_scalar],
-        "log_HUMID_LIMIT": [False, "d", {}, nc_scalar],
-        "log_HUMID_MIN": [False, "d", {}, nc_scalar],
-        "log_HUMID_MAX": [False, "d", {}, nc_scalar],
-        "log_ICE_FREEZE_MARGIN": [False, "d", {}, nc_scalar],
-        "log_ID": [False, "i", {}, nc_scalar],
-        "log_IMPLIED_C_PITCH": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_IMPLIED_C_VBD": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_INTERNAL_PRESSURE": [
-            False,
-            "d",
-            {},
-            nc_scalar,
-        ],
-        "log_INTERNAL_PRESSURE_LATCH": [
-            False,
-            "d",
-            {},
-            nc_scalar,
-        ],
-        "log_INTERNAL_PRESSURE_MIN": [
-            False,
-            "d",
-            {},
-            nc_scalar,
-        ],
-        "log_INTERNAL_PRESSURE_MAX": [
-            False,
-            "d",
-            {},
-            nc_scalar,
-        ],
-        "log_INT_PRESSURE_SLOPE": [False, "d", {}, nc_scalar],
-        "log_INT_PRESSURE_YINT": [False, "d", {}, nc_scalar],
-        "log_IRIDIUM_FIX": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_IRON": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_KALMAN_ARGS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_KALMAN_CONTROL": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_KALMAN_USE": [False, "i", {}, nc_scalar],
-        "log_KALMAN_X": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_KALMAN_Y": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_KERMIT": [False, "i", {}, nc_scalar],
-        "log_LOGGERDEVICE1": [False, "d", {}, nc_scalar],
-        "log_LOGGERDEVICE2": [False, "d", {}, nc_scalar],
-        "log_LOGGERDEVICE3": [False, "d", {}, nc_scalar],
-        "log_LOGGERDEVICE4": [False, "d", {}, nc_scalar],
-        "log_LOGGERS": [False, "d", {}, nc_scalar],
-        "log_LOITER_D_NO_PUMP": [False, "d", {}, nc_scalar],
-        "log_LOITER_DBDW": [False, "d", {}, nc_scalar],
-        "log_LOITER_W_DBAND": [False, "d", {}, nc_scalar],
-        "log_LOITER_D_TOP": [False, "d", {}, nc_scalar],
-        "log_LOITER_D_BOTTOM": [False, "d", {}, nc_scalar],
-        "log_LOITER_N_DIVE": [False, "d", {}, nc_scalar],
-        "log_MAGCAL": [False, "c", {}, nc_scalar],
-        "log_MAGERROR": [False, "d", {}, nc_scalar],
-        "log_MASS": [False, "d", {}, nc_scalar],
-        "log_MASS_COMP": [False, "d", {}, nc_scalar],
-        "log_MAX_BUOY": [False, "d", {}, nc_scalar],
+            dims=nc_scalar,
+        ),
+        "log_HEADING": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_HEAD_ERRBAND": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_HEAPDBG": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_HUMID": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_HUMID_LIMIT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_HUMID_MIN": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_HUMID_MAX": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_ICE_FREEZE_MARGIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ID": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_IMPLIED_C_PITCH": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_IMPLIED_C_VBD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_INTERNAL_PRESSURE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_INTERNAL_PRESSURE_LATCH": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_INTERNAL_PRESSURE_MIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_INTERNAL_PRESSURE_MAX": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_INT_PRESSURE_SLOPE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_INT_PRESSURE_YINT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_IRIDIUM_FIX": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_IRON": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_KALMAN_ARGS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_KALMAN_CONTROL": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_KALMAN_USE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_KALMAN_X": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_KALMAN_Y": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_KERMIT": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_LOGGERDEVICE1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOGGERDEVICE2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOGGERDEVICE3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOGGERDEVICE4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOGGERS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_LOITER_D_NO_PUMP": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOITER_DBDW": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_LOITER_W_DBAND": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOITER_D_TOP": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOITER_D_BOTTOM": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LOITER_N_DIVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_MAGCAL": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_MAGERROR": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_MASS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_MASS_COMP": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_MAX_BUOY": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
         #'log_MEM' : [False, 'd', {}, nc_scalar],
-        "log_MEM": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  # Multi-valued string for version 67.00 and later
-        "log_MEM0": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  # Multi-valued string for version 67.00 and later
-        "log_MEM1": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  # Multi-valued string for version 67.00 and later
-        "log_MEM2": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  # Multi-valued string for version 67.00 and later
-        "log_MHEAD_RNG_PITCHd_Wd": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_MINV_10V": [False, "d", {}, nc_scalar],
-        "log_MINV_24V": [False, "d", {}, nc_scalar],
-        "log_MISSION": [False, "i", {}, nc_scalar],
-        "log_MOTHERBOARD": [False, "i", {}, nc_scalar],
-        "log_NAV__start_t": [
-            False,
-            "d",
-            {
+        "log_MEM": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string for version 67.00 and later
+        "log_MEM0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string for version 67.00 and later
+        "log_MEM1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string for version 67.00 and later
+        "log_MEM2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string for version 67.00 and later
+        "log_MHEAD_RNG_PITCHd_Wd": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_MINV_10V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_MINV_24V": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_MISSION": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_MOTHERBOARD": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NAV__start_t": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Time of NAV start",
             },
-            ("log_NAV_info",),
-        ],
-        "log_NAV__stop_t": [
-            False,
-            "d",
-            {
+            dims=("log_NAV_info",),
+        ),
+        "log_NAV__stop_t": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Time of NAV end",
             },
-            ("log_NAV_info",),
-        ],
-        "log_NAV__start_d": [
-            False,
-            "f",
-            {
+            dims=("log_NAV_info",),
+        ),
+        "log_NAV__start_d": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={
                 "units": "m",
                 "description": "Depth at NAV start",
             },
-            ("log_NAV_info",),
-        ],
-        "log_NAV__stop_d": [
-            False,
-            "f",
-            {
+            dims=("log_NAV_info",),
+        ),
+        "log_NAV__stop_d": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={
                 "units": "m",
                 "description": "Depth at NAV end",
             },
-            ("log_NAV_info",),
-        ],
-        "log_NAV__n_msgs": [
-            False,
-            "i",
-            {
+            dims=("log_NAV_info",),
+        ),
+        "log_NAV__n_msgs": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Number of messages",
             },
-            ("log_NAV_info",),
-        ],
-        "log_NAV_DEVICE": [False, "i", {}, nc_scalar],
-        "log_NAV2_DEVICE": [False, "i", {}, nc_scalar],
-        "log_NAV3_DEVICE": [False, "i", {}, nc_scalar],
-        "log_NAV4_DEVICE": [False, "i", {}, nc_scalar],
-        "log_NAV_MODE": [False, "i", {}, nc_scalar],
-        "log_N_FILEKB": [False, "i", {}, nc_scalar],
-        "log_N_GPS": [False, "i", {}, nc_scalar],
-        "log_N_NOCOMM": [False, "i", {}, nc_scalar],
-        "log_N_NOCOMM_RESUME": [False, "i", {}, nc_scalar],
-        "log_N_NOSURFACE": [False, "i", {}, nc_scalar],
-        "log_N_DIVES": [False, "i", {}, nc_scalar],
-        "log_NET": [False, "c", {}, nc_scalar],
-        "log_NETWORK_DEVICE": [False, "c", {}, nc_scalar],
-        "log_NOCOMM_ACTION": [False, "i", {}, nc_scalar],
-        "log_PHONE_DEVICE": [False, "d", {}, nc_scalar],
-        "log_PHONE_SUPPLY": [False, "i", {}, nc_scalar],
-        "log_OPTIONS": [False, "i", {}, nc_scalar],
-        "log_PITCH_ADJ_DBAND": [False, "d", {}, nc_scalar],
-        "log_PITCH_ADJ_GAIN": [False, "d", {}, nc_scalar],
-        "log_PITCH_AD_RATE": [False, "d", {}, nc_scalar],
-        "log_PITCH_CNV": [False, "d", {}, nc_scalar],
-        "log_PITCH_DBAND": [False, "d", {}, nc_scalar],
-        "log_PITCH_GAIN": [False, "d", {}, nc_scalar],
-        "log_PITCH_GAIN_AUTO_DELTA": [False, "d", {}, nc_scalar],
-        "log_PITCH_GAIN_AUTO_MAX": [False, "d", {}, nc_scalar],
-        "log_PITCH_MAX": [False, "d", {}, nc_scalar],
-        "log_PITCH_MAXERRORS": [False, "i", {}, nc_scalar],
-        "log_PITCH_MIN": [False, "i", {}, nc_scalar],
-        "log_PITCH_TIMEOUT": [False, "d", {}, nc_scalar],
-        "log_PITCH_VBD_SHIFT": [False, "d", {}, nc_scalar],
-        "log_PITCH_W_DBAND": [False, "d", {}, nc_scalar],
-        "log_PITCH_W_GAIN": [False, "d", {}, nc_scalar],
-        "log_PRESSURE_DEVICE": [False, "c", {}, nc_scalar],
-        "log_PRESSURE_SLOPE": [False, "d", {}, nc_scalar],
-        "log_PRESSURE_YINT": [False, "d", {}, nc_scalar],
-        "log_PROTOCOL": [False, "i", {}, nc_scalar],
-        "log_P_OVSHOOT": [False, "d", {}, nc_scalar],
-        "log_P_OVSHOOT_WITHG": [False, "d", {}, nc_scalar],
-        "log_RAFOS_CLK": [False, "d", {}, nc_scalar],
-        "log_RAFOS_CORR_THRESH": [False, "d", {}, nc_scalar],
-        "log_RAFOS_DEVICE": [False, "d", {}, nc_scalar],
-        "log_RAFOS_FIX": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_RAFOS_HIT_WINDOW": [False, "d", {}, nc_scalar],
-        "log_RAFOS_PEAK_OFFSET": [False, "d", {}, nc_scalar],
-        "log_RAFOS_MMODEM": [False, "d", {}, nc_scalar],
-        "log_RAFOS__src": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__listen_s": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__listen_ms": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__source_s": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__c1": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__c2": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__c3": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__c4": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__c5": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__c6": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__i1": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__i2": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__i3": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__i4": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__i5": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_RAFOS__i6": [
-            False,
-            "i",
-            {},
-            ("log_RAFOS_info",),
-        ],
-        "log_NETBOX": [False, "i", {}, nc_scalar],
-        "log_RELAUNCH": [False, "i", {}, nc_scalar],
-        "log_RECOV_CODE": [False, "c", {}, nc_scalar],
-        "log_RESTART_TIME": [False, "c", {}, nc_scalar],
-        "log_RHO": [
-            False,
-            "d",
-            {
+            dims=("log_NAV_info",),
+        ),
+        "log_NAV_DEVICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NAV2_DEVICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NAV3_DEVICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NAV4_DEVICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NAV_MODE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_N_FILEKB": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_N_GPS": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_N_NOCOMM": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_N_NOCOMM_RESUME": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_N_NOSURFACE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_N_DIVES": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NET": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_NETWORK_DEVICE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_NOCOMM_ACTION": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PHONE_DEVICE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PHONE_SUPPLY": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_OPTIONS": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_PITCH_ADJ_DBAND": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_ADJ_GAIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_AD_RATE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_CNV": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_PITCH_DBAND": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_PITCH_GAIN": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_PITCH_GAIN_AUTO_DELTA": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_GAIN_AUTO_MAX": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_MAX": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_PITCH_MAXERRORS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_MIN": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_PITCH_TIMEOUT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_VBD_SHIFT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_W_DBAND": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PITCH_W_GAIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PRESSURE_DEVICE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PRESSURE_SLOPE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PRESSURE_YINT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_PROTOCOL": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_P_OVSHOOT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_P_OVSHOOT_WITHG": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RAFOS_CLK": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_RAFOS_CORR_THRESH": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RAFOS_DEVICE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RAFOS_FIX": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_RAFOS_HIT_WINDOW": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RAFOS_PEAK_OFFSET": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RAFOS_MMODEM": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RAFOS__src": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__listen_s": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__listen_ms": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__source_s": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__c1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__c2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__c3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__c4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__c5": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__c6": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__i1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__i2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__i3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__i4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__i5": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_RAFOS__i6": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=("log_RAFOS_info",),
+        ),
+        "log_NETBOX": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_RELAUNCH": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_RECOV_CODE": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_RESTART_TIME": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_RHO": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Expected density at deepest point over the deployment",
                 "units": "gram/cc",
             },
-            nc_scalar,
-        ],  # not kg/m^3!
-        "log_ROLL_ADJ_DBAND": [False, "d", {}, nc_scalar],
-        "log_ROLL_ADJ_GAIN": [False, "d", {}, nc_scalar],
-        "log_ROLL_AD_RATE": [False, "d", {}, nc_scalar],
-        "log_ROLL_CNV": [False, "d", {}, nc_scalar],
-        "log_ROLL_DEG": [False, "d", {}, nc_scalar],
-        "log_ROLL_MAX": [False, "i", {}, nc_scalar],
-        "log_ROLL_MAXERRORS": [False, "i", {}, nc_scalar],
-        "log_ROLL_MIN": [False, "i", {}, nc_scalar],
-        "log_ROLL_TIMEOUT": [False, "d", {}, nc_scalar],
-        "log_R_PORT_OVSHOOT": [False, "d", {}, nc_scalar],
-        "log_R_STBD_OVSHOOT": [False, "d", {}, nc_scalar],
-        "log_SDSIZE": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  # Multi-valued string for version 67.00 and later
-        "log_SDFILEDIR": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  #  RevE - Number of files and directories on the sd card
-        "log_SEABIRD_C_Z": [
-            False,
-            "d",
-            {"description": "Conductivity zero frequency"},
-            nc_scalar,
-        ],
-        "log_SEABIRD_C_G": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_C_H": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_C_I": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_C_J": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_T_G": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_T_H": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_T_I": [False, "d", {}, nc_scalar],
-        "log_SEABIRD_T_J": [False, "d", {}, nc_scalar],
-        "log_SENSORS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_SENSOR_MAMPS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_SENSOR_SECS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_SHORTING_PLUG": [False, "d", {}, nc_scalar],  # From Kongsberg firmware
-        "log_SIM_PITCH": [False, "d", {}, nc_scalar],
-        "log_SIM_W": [False, "d", {}, nc_scalar],
-        "log_SMARTDEVICE1": [False, "d", {}, nc_scalar],
-        "log_SMARTDEVICE2": [False, "d", {}, nc_scalar],
-        "log_SMARTS": [False, "d", {}, nc_scalar],
-        "log_SM_CC": [False, "d", {}, nc_scalar],
-        "log_SM_CCo": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_SM_GC": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_SM_PING": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_SOUNDSPEED": [False, "d", {}, nc_scalar],
-        "log_SPEED_FACTOR": [False, "d", {}, nc_scalar],
-        "log_SPEED_LIMITS": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_STARTED": [False, None, {}, nc_scalar],  # ??
-        "log_STROBE": [False, "i", {}, nc_scalar],
-        "log_SURF": [False, "c", {}, nc_scalar],
-        "log_SURFACE_URGENCY": [False, "i", {}, nc_scalar],
-        "log_SURFACE_URGENCY_FORCE": [False, "i", {}, nc_scalar],
-        "log_SURFACE_URGENCY_TRY": [False, "i", {}, nc_scalar],
-        "log_SUPER": [False, "c", {}, nc_scalar],
-        "log_TCM_PITCH_OFFSET": [False, "d", {}, nc_scalar],
-        "log_TCM_ROLL_OFFSET": [False, "d", {}, nc_scalar],
-        "log_TCM_TEMP": [False, "d", {}, nc_scalar],
-        "log_TEMP": [
-            False,
-            "d",
-            {"description": "Temperature inside pressure hull", "units": "C"},
-            nc_scalar,
-        ],
-        "log_TGT_AUTO_DEFAULT": [False, "i", {}, nc_scalar],
-        "log_TGT_DEFAULT_LAT": [False, "d", {}, nc_scalar],
-        "log_TGT_DEFAULT_LON": [False, "d", {}, nc_scalar],
-        "log_TGT_LATLONG": [False, "c", {}, nc_scalar],  # Multi-valued string
-        "log_TGT_NAME": [False, "c", {}, nc_scalar],
-        "log_TGT_RADIUS": [False, "d", {}, nc_scalar],
-        "log_TT8_MAMPS": [
-            False,
-            "c",
-            {},
-            nc_scalar,
-        ],  # Multi-valued string (2 values in later versions)
-        "log_T_ABORT": [False, "d", {}, nc_scalar],
-        "log_T_BOOST": [False, "d", {}, nc_scalar],
-        "log_T_DIVE": [False, "d", {}, nc_scalar],
-        "log_T_EPIRB": [False, "d", {}, nc_scalar],
-        "log_T_GPS": [False, "d", {}, nc_scalar],
-        "log_T_GPS_ALMANAC": [False, "d", {}, nc_scalar],
-        "log_T_GPS_CHARGE": [False, "d", {}, nc_scalar],
-        "log_T_LOITER": [False, "d", {}, nc_scalar],
-        "log_T_SLOITER": [False, "d", {}, nc_scalar],
-        "log_T_MISSION": [False, "d", {}, nc_scalar],
-        "log_T_NO_W": [False, "d", {}, nc_scalar],
-        "log_T_RSLEEP": [False, "d", {}, nc_scalar],
-        "log_T_TURN": [False, "d", {}, nc_scalar],
-        "log_T_TURN_SAMPINT": [False, "d", {}, nc_scalar],
-        "log_T_WATCHDOG": [False, "d", {}, nc_scalar],
-        "log_UNCOM_BLEED": [False, "i", {}, nc_scalar],
-        "log_UPLOAD_DIVES_MAX": [False, "i", {}, nc_scalar],
-        "log_USE_BATHY": [False, "i", {}, nc_scalar],
-        "log_D_BATHY_OFFSET": [False, "d", {}, nc_scalar],
-        "log_USE_ICE": [False, "i", {}, nc_scalar],
-        "log_VBD_BLEED_AD_RATE": [False, "d", {}, nc_scalar],
-        "log_VBD_CNV": [False, "d", {}, nc_scalar],
-        "log_VBD_DBAND": [False, "d", {}, nc_scalar],
-        "log_VBD_MAX": [False, "i", {}, nc_scalar],
-        "log_VBD_MAXERRORS": [False, "i", {}, nc_scalar],
-        "log_VBD_MIN": [False, "i", {}, nc_scalar],
-        "log_VBD_PUMP_AD_RATE_APOGEE": [False, "d", {}, nc_scalar],
-        "log_VBD_PUMP_AD_RATE_SURFACE": [False, "d", {}, nc_scalar],
-        "log_VBD_TIMEOUT": [False, "d", {}, nc_scalar],
-        "log_VBD_LP_IGNORE": [False, "d", {}, nc_scalar],
-        "log_STOP_T": [False, "d", {}, nc_scalar],
-        "log_W_ADJ_DBAND": [False, "d", {}, nc_scalar],
-        "log_XPDR_DEVICE": [False, "d", {}, nc_scalar],
-        "log_XPDR_INHIBIT": [False, "d", {}, nc_scalar],
-        "log_XPDR_INT": [False, "d", {}, nc_scalar],
-        "log_XPDR_PINGS": [False, "c", {}, nc_scalar],
-        "log_XPDR_REP": [False, "d", {}, nc_scalar],
-        "log_XPDR_VALID": [False, "d", {}, nc_scalar],
-        "log_OSC": [False, "i", {}, nc_scalar],
-        "log__CALLS": [False, "d", {}, nc_scalar],
-        "log__SM_ANGLEo": [False, "d", {}, nc_scalar],
-        "log__SM_DEPTHo": [False, "d", {}, nc_scalar],
-        "log__XMS_NAKs": [False, "d", {}, nc_scalar],
-        "log__XMS_TOUTs": [False, "d", {}, nc_scalar],
+            dims=nc_scalar,
+        ),  # not kg/m^3!
+        "log_ROLL_ADJ_DBAND": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ROLL_ADJ_GAIN": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ROLL_AD_RATE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ROLL_CNV": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_ROLL_DEG": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_ROLL_MAX": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_ROLL_MAXERRORS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ROLL_MIN": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_ROLL_TIMEOUT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_R_PORT_OVSHOOT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_R_STBD_OVSHOOT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SDSIZE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string for version 67.00 and later
+        "log_SDFILEDIR": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  #  RevE - Number of files and directories on the sd card
+        "log_SEABIRD_C_Z": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Conductivity zero frequency"},
+            dims=nc_scalar,
+        ),
+        "log_SEABIRD_C_G": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_C_H": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_C_I": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_C_J": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_T_G": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_T_H": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_T_I": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SEABIRD_T_J": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SENSORS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_SENSOR_MAMPS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_SENSOR_SECS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_SHORTING_PLUG": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),  # From Kongsberg firmware
+        "log_SIM_PITCH": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SIM_W": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SMARTDEVICE1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SMARTDEVICE2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SMARTS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SM_CC": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SM_CCo": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_SM_GC": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_SM_PING": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_SOUNDSPEED": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_SPEED_FACTOR": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SPEED_LIMITS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string
+        "log_STARTED": NcVarMeta(include_in_mission_profile=False, nc_data_type=None, attributes={}, dims=nc_scalar),  # ??
+        "log_STROBE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_SURF": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_SURFACE_URGENCY": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SURFACE_URGENCY_FORCE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SURFACE_URGENCY_TRY": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_SUPER": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_TCM_PITCH_OFFSET": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_TCM_ROLL_OFFSET": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_TCM_TEMP": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_TEMP": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Temperature inside pressure hull", "units": "C"},
+            dims=nc_scalar,
+        ),
+        "log_TGT_AUTO_DEFAULT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_TGT_DEFAULT_LAT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_TGT_DEFAULT_LON": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_TGT_LATLONG": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # Multi-valued string
+        "log_TGT_NAME": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_TGT_RADIUS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_TT8_MAMPS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=nc_scalar,
+        ),  # Multi-valued string (2 values in later versions)
+        "log_T_ABORT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_BOOST": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_DIVE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_EPIRB": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_GPS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_GPS_ALMANAC": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_T_GPS_CHARGE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_T_LOITER": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_SLOITER": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_MISSION": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_NO_W": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_RSLEEP": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_TURN": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_T_TURN_SAMPINT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_T_WATCHDOG": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_UNCOM_BLEED": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_UPLOAD_DIVES_MAX": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_USE_BATHY": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_D_BATHY_OFFSET": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_USE_ICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_VBD_BLEED_AD_RATE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_VBD_CNV": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_VBD_DBAND": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_VBD_MAX": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_VBD_MAXERRORS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_VBD_MIN": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_VBD_PUMP_AD_RATE_APOGEE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_VBD_PUMP_AD_RATE_SURFACE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_VBD_TIMEOUT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_VBD_LP_IGNORE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_STOP_T": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_W_ADJ_DBAND": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_XPDR_DEVICE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_XPDR_INHIBIT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_XPDR_INT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_XPDR_PINGS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_XPDR_REP": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_XPDR_VALID": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_OSC": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log__CALLS": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log__SM_ANGLEo": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log__SM_DEPTHo": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log__XMS_NAKs": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log__XMS_TOUTs": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
         # These are found on iRobot versions of the software
-        "log_T_BOOST_BLACKOUT": [False, "d", {}, nc_scalar],
-        "log_LENGTH": [False, "d", {}, nc_scalar],
-        "log_DIRECT_CONTROL": [False, "d", {}, nc_scalar],
-        "log_ROLL_GAIN_P": [False, "d", {}, nc_scalar],
-        "log_EBE_ENABLE": [False, "d", {}, nc_scalar],
-        "log_GC_WINDOW": [False, "d", {}, nc_scalar],
-        "log_GC_LAST_COLLECTION": [False, "d", {}, nc_scalar],
-        "log_EXEC_P": [False, "d", {}, nc_scalar],
-        "log_EXEC_DT": [False, "d", {}, nc_scalar],
-        "log_EXEC_T": [False, "d", {}, nc_scalar],
-        "log_EXEC_N": [False, "d", {}, nc_scalar],
-        "log_PING": [False, "c", {}, nc_scalar],
-        "log_SIMULATE": [False, "i", {}, nc_scalar],
-        "log_NET_PING": [False, "c", {}, nc_scalar],  # multi-valued string in gc table
-        "log_TS": [False, "c", {}, nc_scalar],  # multi-valued string in gc table
-        "log_TE": [False, "c", {}, nc_scalar],  # multi-valued string in gc table
-        "log_MODEM__src": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__arr_s": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__arr_ms": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__srcLa": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__srcLo": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__trav": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__rng": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM__corr1": [
-            False,
-            "f",
-            {},
-            ("log_MODEM_info",),
-        ],
-        "log_MODEM_MSG__msg": [
-            False,
-            "c",
-            {"description": "Messages direct from the micro modem"},
-            ("log_MODEM_MSG_info",),
-        ],
-        "log_MODEM_NOISE__t": [
-            False,
-            "d",
-            {
+        "log_T_BOOST_BLACKOUT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_LENGTH": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_DIRECT_CONTROL": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_ROLL_GAIN_P": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_EBE_ENABLE": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_GC_WINDOW": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_GC_LAST_COLLECTION": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=nc_scalar,
+        ),
+        "log_EXEC_P": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_EXEC_DT": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_EXEC_T": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_EXEC_N": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
+        "log_PING": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),
+        "log_SIMULATE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_NET_PING": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string in gc table
+        "log_TS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string in gc table
+        "log_TE": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string in gc table
+        "log_MODEM__src": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__arr_s": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__arr_ms": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__srcLa": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__srcLo": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__trav": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__rng": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM__corr1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={},
+            dims=("log_MODEM_info",),
+        ),
+        "log_MODEM_MSG__msg": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Messages direct from the micro modem"},
+            dims=("log_MODEM_MSG_info",),
+        ),
+        "log_MODEM_NOISE__t": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Time of noise report",
             },
-            ("log_MODEM_NOISE_info",),
-        ],
-        "log_MODEM_NOISE__noise": [
-            False,
-            "f",
-            {"description": "Reported noise"},
-            ("log_MODEM_NOISE_info",),
-        ],
-        "log_CKPRE": [False, "i", {}, nc_scalar],
-        "log_CKPOST": [False, "c", {}, nc_scalar],  # multi-valued string
-        "log_MAMPS": [False, "c", {}, nc_scalar],  # multi-valued string
-        "log_MAMPS10": [False, "f", {}, nc_scalar],
-        "log_MAMPS15": [False, "c", {}, nc_scalar],  # multi-valued string
-        "log_MAMPS24": [False, "f", {}, nc_scalar],
-        "log_VOC": [False, "d", {}, nc_scalar],
+            dims=("log_MODEM_NOISE_info",),
+        ),
+        "log_MODEM_NOISE__noise": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="f",
+            attributes={"description": "Reported noise"},
+            dims=("log_MODEM_NOISE_info",),
+        ),
+        "log_CKPRE": NcVarMeta(include_in_mission_profile=False, nc_data_type="i", attributes={}, dims=nc_scalar),
+        "log_CKPOST": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        "log_MAMPS": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        "log_MAMPS10": NcVarMeta(include_in_mission_profile=False, nc_data_type="f", attributes={}, dims=nc_scalar),
+        "log_MAMPS15": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        "log_MAMPS24": NcVarMeta(include_in_mission_profile=False, nc_data_type="f", attributes={}, dims=nc_scalar),
+        "log_VOC": NcVarMeta(include_in_mission_profile=False, nc_data_type="d", attributes={}, dims=nc_scalar),
         # $STATE line entries (gc_state)
-        "gc_state_secs": [
-            True,
-            "d",
-            {
+        "gc_state_secs": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Start of STATE time in GMT epoch format",
             },
-            (nc_gc_state_info,),
-        ],
-        "gc_state_state": [
-            True,
-            "i",
-            {"description": "Name of the GC state"},
-            (nc_gc_state_info,),
-        ],
-        "gc_state_eop_code": [
-            True,
-            "i",
-            {"description": "GC states end of phase (EOP) code"},
-            (nc_gc_state_info,),
-        ],
+            dims=(nc_gc_state_info,),
+        ),
+        "gc_state_state": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={"description": "Name of the GC state"},
+            dims=(nc_gc_state_info,),
+        ),
+        "gc_state_eop_code": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={"description": "GC states end of phase (EOP) code"},
+            dims=(nc_gc_state_info,),
+        ),
         # GC table messages
-        "gc_msg_NEWHEAD_secs": [
-            True,
-            "d",
-            {
+        "gc_msg_NEWHEAD_secs": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Start of NEWHEAD time in GMT epoch format",
             },
-            (f"{nc_gc_msg_prefix}NEWHEAD_info",),
-        ],
-        "gc_msg_NEWHEAD_depth": [
-            "f",
-            "d",
-            {
+            dims=(f"{nc_gc_msg_prefix}NEWHEAD_info",),
+        ),
+        "gc_msg_NEWHEAD_depth": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "positive": "down",
                 "units": "meters",
                 "description": "Measured vertical distance below the surface",
             },
-            (f"{nc_gc_msg_prefix}NEWHEAD_info",),
-        ],
-        "gc_msg_NEWHEAD_heading": [
-            "f",
-            "d",
-            {
+            dims=(f"{nc_gc_msg_prefix}NEWHEAD_info",),
+        ),
+        "gc_msg_NEWHEAD_heading": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "description": "New vehicle heading (true)",
                 "units": "decimal degrees",
             },
-            (f"{nc_gc_msg_prefix}NEWHEAD_info",),
-        ],
+            dims=(f"{nc_gc_msg_prefix}NEWHEAD_info",),
+        ),
         # $GC line entries (gc_event)
-        "gc_st_secs": [
-            True,
-            "d",
-            {
+        "gc_st_secs": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Start of GC time in GMT epoch format",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_pitch_ctl": [False, "d", {"units": "cm"}, (nc_gc_event_info,)],
-        "gc_vbd_ctl": [False, "d", {"units": "cm"}, (nc_gc_event_info,)],
-        "gc_roll_ctl": [False, "d", {"units": "cm"}, (nc_gc_event_info,)],
-        "gc_depth": [False, "d", {"units": "meters"}, (nc_gc_event_info,)],
-        "gc_ob_vertv": [False, "d", {"units": "cm/s"}, (nc_gc_event_info,)],
-        "gc_data_pts": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_end_secs": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_ctl": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "cm"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_ctl": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "cm"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_ctl": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "cm"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_ob_vertv": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "cm/s"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_data_pts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_end_secs": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds  since 1970-1-1 00:00:00",
                 "description": "End of GC time in GMT epoch format",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_pitch_secs": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_secs": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Elapsed seconds since start of this pitch change",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_roll_secs": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_secs": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Elapsed seconds since start of this roll change",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_vbd_secs": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_secs": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Elapsed seconds since start of this VBD change",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_vbd_st": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_st": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Time since st_secs for start of VBD move",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_pitch_st": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_st": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Time since st_secs for start of pitch move",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_roll_st": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_st": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Time since st_secs for start of roll move",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_vbd_start_time": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_start_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Start of VBD motor move time in GMT epoch format",
                 "_FillValue": nc_nan,
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_pitch_start_time": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_start_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Start of pitch motor move time in GMT epoch format",
                 "_FillValue": nc_nan,
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_roll_start_time": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_start_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Start of roll motor move time in GMT epoch format",
                 "_FillValue": nc_nan,
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_vbd_end_time": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_end_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "End of VBD motor move time in GMT epoch format",
                 "_FillValue": nc_nan,
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_pitch_end_time": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_end_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "End of pitch motor move time in GMT epoch format",
                 "_FillValue": nc_nan,
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_roll_end_time": [
-            False,
-            "d",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_end_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "End of roll motor move time in GMT epoch format",
                 "_FillValue": nc_nan,
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_vbd_i": [False, "d", {"units": "A"}, (nc_gc_event_info,)],
-        "gc_gcphase": [
-            False,
-            "i",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_i": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "A"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_gcphase": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "flag_values": [1, 2, 3, 4, 5, 6],
                 "flag_meanings": "pitch vbd active_roll passive_roll roll_back passive",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_flags": [
-            False,
-            "i",
-            {
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_flags": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "flag_values": [1, 2, 3, 4, 5, 6],
                 "flag_meanings": "pitch vbd active_roll passive_roll roll_back passive",
             },
-            (nc_gc_event_info,),
-        ],
-        "gc_pitch_i": [False, "d", {"units": "A"}, (nc_gc_event_info,)],
-        "gc_roll_i": [False, "d", {"units": "A"}, (nc_gc_event_info,)],
-        "gc_pitch_ad": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_roll_ad": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_pitch_ad_start": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_roll_ad_start": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_ad": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_ad_start": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_pot1_ad": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_pot2_ad": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_pot1_ad_start": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_pot2_ad_start": [False, "d", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_pitch_retries": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_pitch_errors": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_roll_retries": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_roll_errors": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_retries": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_vbd_errors": [False, "i", {"units": "1"}, (nc_gc_event_info,)],
-        "gc_pitch_volts": [False, "d", {"units": "V"}, (nc_gc_event_info,)],
-        "gc_roll_volts": [False, "d", {"units": "V"}, (nc_gc_event_info,)],
-        "gc_vbd_volts": [False, "d", {"units": "V"}, (nc_gc_event_info,)],
-        "gc_int_press": [
-            False,
-            "d",
-            {"description": "Internal pressure", "units": "psia"},
-            (nc_gc_event_info,),
-        ],
-        "gc_humidity": [
-            False,
-            "d",
-            {"description": "Internal relative humidity", "units": "percent"},
-            (nc_gc_event_info,),
-        ],
-        "gc_intP": [
-            False,
-            "d",
-            {"description": "Internal pressure", "units": "psia"},
-            (nc_gc_event_info,),
-        ],
-        "gc_intT": [
-            False,
-            "d",
-            {"description": "Internal temperature", "units": "C"},
-            (nc_gc_event_info,),
-        ],
-        "gc_humid": [
-            False,
-            "d",
-            {"description": "Internal relative humidity", "units": "percent"},
-            (nc_gc_event_info,),
-        ],
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_i": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "A"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_i": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "A"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_ad": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_ad": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_ad_start": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_ad_start": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_ad": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_ad_start": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_pot1_ad": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_pot2_ad": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_pot1_ad_start": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_pot2_ad_start": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_retries": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_errors": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_retries": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_errors": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_retries": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_errors": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"units": "1"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_pitch_volts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "V"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_roll_volts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "V"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_vbd_volts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "V"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_int_press": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Internal pressure", "units": "psia"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_humidity": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Internal relative humidity", "units": "percent"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_intP": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Internal pressure", "units": "psia"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_intT": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Internal temperature", "units": "C"},
+            dims=(nc_gc_event_info,),
+        ),
+        "gc_humid": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Internal relative humidity", "units": "percent"},
+            dims=(nc_gc_event_info,),
+        ),
         # Turn controller
-        "log_TS_HEAD": [False, "c", {}, nc_scalar],  # multi-valued string
-        "log_TE_HEAD": [False, "c", {}, nc_scalar],  # multi-valued string
-        "log_TSHEAD": [False, "c", {}, nc_scalar],  # multi-valued string
-        "log_TEHEAD": [False, "c", {}, nc_scalar],  # multi-valued string
-        f"{nc_tc_prefix}start_time": [
-            False,
-            "d",
-            {
+        "log_TS_HEAD": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        "log_TE_HEAD": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        "log_TSHEAD": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        "log_TEHEAD": NcVarMeta(include_in_mission_profile=False, nc_data_type="c", attributes={}, dims=nc_scalar),  # multi-valued string
+        f"{nc_tc_prefix}start_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Start of TC event in GMT epoch format",
             },
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}t": [
-            False,
-            "d",
-            {
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}t": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Start of TC event in GMT epoch format",
             },
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}end_time": [
-            False,
-            "d",
-            {
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}end_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "End of TC event in GMT epoch format",
             },
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}start_time_est": [
-            False,
-            "d",
-            {
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}start_time_est": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Estimated start of TC event in GMT epoch format",
             },
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}p": [
-            False,
-            "d",
-            {"description": "Difference in heading from desired", "units": "degrees"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}d": [
-            False,
-            "d",
-            {"description": "Rate of heading error change", "units": "degrees/second"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}i": [
-            False,
-            "d",
-            {"description": "Integral of heading error", "units": "degree seconds"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}rollDeg": [
-            False,
-            "d",
-            {"description": "Heading correction", "units": "degrees"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}rollAD": [
-            False,
-            "d",
-            {"description": "Starting AD position", "units": "AD counts"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}startAD": [
-            False,
-            "d",
-            {"description": "Starting AD position", "units": "AD counts"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}targetAD": [
-            False,
-            "d",
-            {"description": "Target AD for turn", "units": "AD counts"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}sec": [
-            False,
-            "d",
-            {"description": "Duration of the turn event", "units": "seconds"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}destAD": [
-            False,
-            "d",
-            {"description": "Desitination AD for turn event", "units": "AD counts"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}endAD": [
-            False,
-            "d",
-            {"description": "Final AD for the turn event", "units": "AD counts"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}amps": [
-            False,
-            "d",
-            {"description": "Average current for the turn event", "units": "amps"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}maxAmps": [
-            False,
-            "d",
-            {"description": "Max current for the turn event", "units": "amps"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}volts": [
-            False,
-            "d",
-            {"description": "Measured voltage for the turn event", "units": "amps"},
-            (nc_tc_event_info,),
-        ],
-        f"{nc_tc_prefix}errors": [
-            False,
-            "d",
-            {"description": "Errors for the turn event"},
-            (nc_tc_event_info,),
-        ],
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}p": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Difference in heading from desired", "units": "degrees"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}d": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Rate of heading error change", "units": "degrees/second"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}i": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Integral of heading error", "units": "degree seconds"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}rollDeg": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Heading correction", "units": "degrees"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}rollAD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Starting AD position", "units": "AD counts"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}startAD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Starting AD position", "units": "AD counts"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}targetAD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Target AD for turn", "units": "AD counts"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}sec": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Duration of the turn event", "units": "seconds"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}destAD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Desitination AD for turn event", "units": "AD counts"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}endAD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Final AD for the turn event", "units": "AD counts"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}amps": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Average current for the turn event", "units": "amps"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}maxAmps": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Max current for the turn event", "units": "amps"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}volts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Measured voltage for the turn event", "units": "amps"},
+            dims=(nc_tc_event_info,),
+        ),
+        f"{nc_tc_prefix}errors": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Errors for the turn event"},
+            dims=(nc_tc_event_info,),
+        ),
         # Columns in the engineering file
-        "eng_elaps_t_0000": [
-            False,
-            "d",
-            {
+        "eng_elaps_t_0000": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds",
                 "description": "Elapsed seconds since start of mission",
             },
-            (nc_sg_data_info,),
-        ],
-        "eng_elaps_t": [
-            False,
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_elaps_t": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds",
                 "description": "Elapsed seconds since start of dive",
             },
-            (nc_sg_data_info,),
-        ],
-        "eng_rec": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_GC_phase": [
-            False,
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_rec": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_GC_phase": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "flag_values": [1, 2, 3, 4, 5, 6],
                 "flag_meanings": "pitch vbd active_roll passive_roll roll_back passive",
             },
-            (nc_sg_data_info,),
-        ],
-        "eng_GC_state": [
-            False,
-            "i",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_GC_state": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 # "flag_values": [1, 2, 3, 4, 5, 6],
                 # "flag_meanings": "pitch vbd active_roll passive_roll roll_back passive",
                 "description": "Motor status byte",
             },
-            (nc_sg_data_info,),
-        ],
-        "eng_GC_flags": [
-            False,
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_GC_flags": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "flag_values": [1, 2, 3, 4, 5, 6],
                 "flag_meanings": "pitch vbd active_roll passive_roll roll_back passive",
             },
-            (nc_sg_data_info,),
-        ],
-        "eng_pressure": [
-            False,
-            "d",
-            {"description": "Reported pressure", "units": "psia"},
-            (nc_sg_data_info,),
-        ],
-        "eng_press_counts": [
-            False,
-            "d",
-            {"description": "Pressure sensor AD counts"},
-            (nc_sg_data_info,),
-        ],
-        "eng_depth": [
-            False,
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_pressure": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Reported pressure", "units": "psia"},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_press_counts": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Pressure sensor AD counts"},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "positive": "down",
                 "units": "cm",
                 "description": "Measured vertical distance below the surface",
             },
-            (nc_sg_data_info,),
-        ],
-        "eng_head": [
-            "f",
-            "d",
-            {"description": "Vehicle heading (magnetic)", "units": "degrees"},
-            (nc_sg_data_info,),
-        ],
-        "eng_pitchAng": [
-            "f",
-            "d",
-            {"description": "Vehicle pitch", "units": "degrees"},
-            (nc_sg_data_info,),
-        ],
-        "eng_rollAng": [
-            False,
-            "d",
-            {"description": "Vehicle roll", "units": "degrees"},
-            (nc_sg_data_info,),
-        ],
-        "eng_pitchCtl": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_rollCtl": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_vbdCC": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_volt1": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_volt2": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_curr1": [False, "d", {}, (nc_sg_data_info,)],
-        "eng_curr2": [False, "d", {}, (nc_sg_data_info,)],
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_head": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle heading (magnetic)", "units": "degrees"},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_pitchAng": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle pitch", "units": "degrees"},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_rollAng": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Vehicle roll", "units": "degrees"},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_pitchCtl": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_rollCtl": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_vbdCC": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_volt1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_volt2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_curr1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
+        "eng_curr2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=(nc_sg_data_info,),
+        ),
         # Declaration of eng-based CT freq (normal unpumped sbect and SailCT)
         # are in Sensors/sbect_ext.py, as are scicon unpumped CT freq vars.
         # gpctd (pumped sbect) variables are declared in Sensors/payload_ext.py
@@ -2840,190 +3702,190 @@ def set_globals() -> None:
         # and created for any cnf sensor definition
         # Per-profile derived results
         # QC status variables and vectors
-        "reviewed": [
-            False,
-            "i",
-            {
+        "reviewed": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Whether a scientist has reviewed and approved this profile"
             },
-            nc_scalar,
-        ],
-        "directives": [
-            False,
-            "c",
-            {
+            dims=nc_scalar,
+        ),
+        "directives": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "The control directives supplied by the scientist for this profile"
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # These are written only if they are true
-        "skipped_profile": [
-            False,
-            "i",
-            {
+        "skipped_profile": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Whether a scientist decided to skip processing this profile"
             },
-            nc_scalar,
-        ],
-        "processing_error": [
-            False,
-            "i",
-            {
+            dims=nc_scalar,
+        ),
+        "processing_error": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Whether an error was encountered while processing this profile"
             },
-            nc_scalar,
-        ],
-        "test_tank_dive": [
-            False,
-            "i",
-            {"description": "Whether this is a test tank dive"},
-            nc_scalar,
-        ],
-        "deck_dive": [
-            False,
-            "i",
-            {"description": "Whether this is a deck dive"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
+        "test_tank_dive": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Whether this is a test tank dive"},
+            dims=nc_scalar,
+        ),
+        "deck_dive": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Whether this is a deck dive"},
+            dims=nc_scalar,
+        ),
         # In spite of their prefix, access as results_d['log_gps_lat']
-        "log_gps_lat": [
-            False,
-            "d",
-            {
+        "log_gps_lat": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "latitude",
                 "units": "degrees_north",
                 "description": "GPS latitudes",
             },
-            (nc_gps_info_info,),
-        ],
-        "log_gps_lon": [
-            False,
-            "d",
-            {
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_lon": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "longitude",
                 "units": "degrees_east",
                 "description": "GPS longitudes",
             },
-            (nc_gps_info_info,),
-        ],
-        "log_gps_time": [
-            True,
-            "d",
-            {
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_time": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "GPS times in GMT epoch format",
             },
-            (nc_gps_info_info,),
-        ],
-        "log_gps_first_fix_time": [
-            False,
-            "d",
-            {"units": "seconds", "description": "Time to first fix"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_final_fix_time": [
-            False,
-            "d",
-            {"units": "seconds", "description": "Time to fix"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_hdop": [
-            False,
-            "d",
-            {"description": "Horizontal Dilution Of Precision"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_magvar": [
-            False,
-            "d",
-            {
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_first_fix_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "seconds", "description": "Time to first fix"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_final_fix_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "seconds", "description": "Time to fix"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_hdop": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Horizontal Dilution Of Precision"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_magvar": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees",
                 "description": "Magnetic variance (degrees, positive E)",
             },
-            (nc_gps_info_info,),
-        ],
-        "log_gps_driftspeed": [
-            False,
-            "d",
-            {"units": "knots", "description": "Estimated surface drift speed"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_driftheading": [
-            False,
-            "d",
-            {"units": "degrees true", "description": "Estimated drift direction"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_n_satellites": [
-            False,
-            "d",
-            {"description": "Number of satellites contributing to the final fix"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_hpe": [
-            False,
-            "d",
-            {"units": "meters", "description": "Horizontal position error"},
-            (nc_gps_info_info,),
-        ],
-        "log_gps_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_driftspeed": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "knots", "description": "Estimated surface drift speed"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_driftheading": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "degrees true", "description": "Estimated drift direction"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_n_satellites": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Number of satellites contributing to the final fix"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_hpe": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "meters", "description": "Horizontal position error"},
+            dims=(nc_gps_info_info,),
+        ),
+        "log_gps_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the GPS1 information",
             },
-            (nc_gps_info_info,),
-        ],
-        "magnetic_variation": [
-            False,
-            "d",
-            {"description": "The magnetic variance from true north (degrees)"},
-            nc_scalar,
-        ],
-        "avg_latitude": [
-            False,
-            "d",
-            {
+            dims=(nc_gps_info_info,),
+        ),
+        "magnetic_variation": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "The magnetic variance from true north (degrees)"},
+            dims=nc_scalar,
+        ),
+        "avg_latitude": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_north",
                 "description": "The average latitude of the dive",
             },
-            nc_scalar,
-        ],
-        "avg_longitude": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "avg_longitude": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_east",
                 "description": "The average longitude of the dive",
             },
-            nc_scalar,
-        ],
-        nc_sg_time_var: [
-            True,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        nc_sg_time_var: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "axis": "T",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Time of the [P] in GMT epoch format",
             },
-            (nc_sg_data_info,),
-        ],
-        "pressure": [
-            "f",
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "pressure": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "units": "dbar",
                 "description": "Uncorrected sea-water pressure at pressure sensor",
             },
-            (nc_sg_data_info,),
-        ],
-        "pressure_raw": [
-            "f",
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "pressure_raw": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "units": "dbar",
                 "description": "Uncorrected sea-water pressure at pressure sensor, prior to "
                 "smooth_truck_pressure/depth_slope_correction_gold_standard processing "
@@ -3032,878 +3894,875 @@ def set_globals() -> None:
                 "density, sound-velocity corrections and FlightModel fits) reflect the "
                 "processed signal, not this raw one.",
             },
-            (nc_sg_data_info,),
-        ],
-        "depth": [
-            "f",
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "depth": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "axis": "Z",
                 "units": "meters",
                 "positive": "down",
                 "description": "Depth below the surface, corrected for average latitude",
             },
-            (nc_sg_data_info,),
-        ],
-        "GPS1_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "GPS1_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the GPS1 information",
             },
-            nc_scalar,
-        ],
-        "GPS2_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=nc_scalar,
+        ),
+        "GPS2_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the GPS2 information",
             },
-            nc_scalar,
-        ],
-        "GPSE_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=nc_scalar,
+        ),
+        "GPSE_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the final GPS information",
             },
-            nc_scalar,
-        ],
-        "start_of_climb_time": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "start_of_climb_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "seconds",
                 "description": "Elapsed seconds after dive start when second (positive) apogee pump starts",
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # CT values (missing values are marked in parallel _qc variable as QC_MISSING)
-        nc_ctd_time_var: [
-            True,
-            "d",
-            {
+        nc_ctd_time_var: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "axis": "T",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Time of CTD [P] in GMT epoch format",
             },
-            (nc_ctd_results_info,),
-        ],
-        "ctd_depth": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "ctd_depth": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "axis": "Z",
                 "units": "meters",
                 "positive": "down",
                 "description": "CTD thermistor depth corrected for average latitude",
             },
-            (nc_ctd_results_info,),
-        ],
-        "ctd_pressure": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "ctd_pressure": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_pressure",
                 "units": "dbar",
                 "description": "Pressure at CTD thermistor",
             },
-            (nc_ctd_results_info,),
-        ],
-        "ctd_pressure_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "ctd_pressure_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust pressure - legato only",
             },
-            (nc_ctd_results_info,),
-        ],
+            dims=(nc_ctd_results_info,),
+        ),
         # TODO: parse the field and test in MMP and MMT if all are included...
-        "temperature_raw": [
-            "f",
-            "d",
-            {
+        "temperature_raw": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius",
                 "description": "Uncorrected temperature (in situ)",
             },
-            (nc_ctd_results_info,),
-        ],
-        "conductivity_raw": [
-            "f",
-            "d",
-            {"units": "S/m", "description": "Uncorrected conductivity"},
-            (nc_ctd_results_info,),
-        ],
-        "salinity_raw": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "conductivity_raw": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"units": "S/m", "description": "Uncorrected conductivity"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "salinity_raw": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "units": "PSU",
                 "description": "Uncorrected salinity derived from temperature_raw and conductivity_raw (PSU)",
             },
-            (nc_ctd_results_info,),
-        ],
-        "temperature_raw_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "temperature_raw_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each raw temperature value",
             },
-            (nc_ctd_results_info,),
-        ],
-        "conductivity_raw_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "conductivity_raw_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each raw conductivity value",
             },
-            (nc_ctd_results_info,),
-        ],
-        "salinity_raw_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "salinity_raw_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each raw salinity value",
             },
-            (nc_ctd_results_info,),
-        ],
+            dims=(nc_ctd_results_info,),
+        ),
         # CT adjusted values (missing values are marked in parallel _qc variable as QC_MISSING)
-        "temperature": [
-            "f",
-            "d",
-            {
+        "temperature": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_temperature",
                 "units": "degrees_Celsius",
                 "description": "Termperature (in situ) corrected for thermistor first-order lag",
             },
-            (nc_ctd_results_info,),
-        ],
-        "conductivity": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "conductivity": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_electrical_conductivity",
                 "units": "S/m",
                 "description": "Conductivity corrected for anomalies",
             },
-            (nc_ctd_results_info,),
-        ],
-        "salinity": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "salinity": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_salinity",
                 "units": "PSU",
                 "description": "Salinity corrected for thermal-inertia effects (PSU)",
             },
-            (nc_ctd_results_info,),
-        ],
-        "conservative_temperature": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "conservative_temperature": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius",
                 "description": "Conservative termperature per TEOS-10",
             },
-            (nc_ctd_results_info,),
-        ],
-        "absolute_salinity": [
-            "f",
-            "d",
-            {"units": "g/kg", "description": "Absolute salinity per TEOS-10"},
-            (nc_ctd_results_info,),
-        ],
-        "gsw_sigma0": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "absolute_salinity": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"units": "g/kg", "description": "Absolute salinity per TEOS-10"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "gsw_sigma0": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_theta",
                 "ref_pressure": "0",
                 "units": "kg/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "gsw_sigma3": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "gsw_sigma3": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_theta",
                 "ref_pressure": "3000",
                 "units": "kg/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "gsw_sigma4": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "gsw_sigma4": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_theta",
                 "ref_pressure": "4000",
                 "units": "kg/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "temperature_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "temperature_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each corrected temperature value",
             },
-            (nc_ctd_results_info,),
-        ],
-        "conductivity_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "conductivity_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each corrected conductivity value",
             },
-            (nc_ctd_results_info,),
-        ],
-        "salinity_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "salinity_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each corrected salinity value",
             },
-            (nc_ctd_results_info,),
-        ],
-        "CTD_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "CTD_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the corrected CTD values",
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # Derived seawater properties from salinity
-        "density": [
-            False,
-            "d",
-            {
+        "density": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_density",
                 "ref_pressure": "0",
                 "units": "g/m^3",
                 "description": "Sea water potential density",
             },
-            (nc_ctd_results_info,),
-        ],
-        "density_insitu": [
-            False,
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "density_insitu": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "g/m^3",
                 "description": "Sea water in-situ density based on pressure",
             },
-            (nc_ctd_results_info,),
-        ],
-        "sigma_t": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "sigma_t": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_t",
                 "ref_pressure": "0",
                 "description": "Sigma based on density",
                 "units": "g/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "theta": [
-            False,
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "theta": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_potential_temperature",
                 "units": "degrees_Celsius",
                 "description": "Potential temperature based on corrected salinity",
             },
-            (nc_ctd_results_info,),
-        ],
-        "sigma_theta": [
-            False,
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "sigma_theta": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_theta",
                 "ref_pressure": "0",
                 "units": "kg/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "sigma3": [
-            False,
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "sigma3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_theta",
                 "ref_pressure": "3000",
                 "units": "kg/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "sigma4": [
-            False,
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "sigma4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_sigma_theta",
                 "ref_pressure": "4000",
                 "units": "kg/m^3",
             },
-            (nc_ctd_results_info,),
-        ],
-        "sound_velocity": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "sound_velocity": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "speed_of_sound_in_sea_water",
                 "description": "Sound velocity",
                 "units": "m/s",
             },
-            (nc_ctd_results_info,),
-        ],
+            dims=(nc_ctd_results_info,),
+        ),
         # Vehicle speed and glide angle data
-        "hdm_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+        "hdm_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether corrected temperatures, salinities, and velocities from the hydrodynamic model converged on a consistent solution",
             },
-            nc_scalar,
-        ],
-        "buoyancy": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "buoyancy": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "g",
                 "description": "Buoyancy of vehicle, corrected for compression effects",
             },
-            (nc_ctd_results_info,),
-        ],
+            dims=(nc_ctd_results_info,),
+        ),
         # Based on eng data (pitch, depth) only
-        "speed_gsm": [
-            "f",
-            "d",
-            {"description": "Vehicle speed based on gsm", "units": "cm/s"},
-            (nc_ctd_results_info,),
-        ],
-        "glide_angle_gsm": [
-            False,
-            "d",
-            {"description": "Glide angle based on gsm", "units": "degrees"},
-            (nc_ctd_results_info,),
-        ],
-        "horz_speed_gsm": [
-            "f",
-            "d",
-            {"description": "Vehicle horizontal speed based on gsm", "units": "cm/s"},
-            (nc_ctd_results_info,),
-        ],
-        "vert_speed_gsm": [
-            "f",
-            "d",
-            {"description": "Vehicle vertical speed based on gsm", "units": "cm/s"},
-            (nc_ctd_results_info,),
-        ],
-        "flight_avg_speed_east_gsm": [
-            False,
-            "d",
-            {
+        "speed_gsm": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle speed based on gsm", "units": "cm/s"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "glide_angle_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Glide angle based on gsm", "units": "degrees"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "horz_speed_gsm": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle horizontal speed based on gsm", "units": "cm/s"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "vert_speed_gsm": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle vertical speed based on gsm", "units": "cm/s"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "flight_avg_speed_east_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Eastward component of flight average speed based on gsm",
             },
-            nc_scalar,
-        ],
-        "flight_avg_speed_north_gsm": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "flight_avg_speed_north_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Northward component of flight average speed based on gsm",
             },
-            nc_scalar,
-        ],
-        "north_displacement_gsm": [
-            False,
-            "d",
-            {"description": "Northward displacement from gsm", "units": "meters"},
-            (nc_ctd_results_info,),
-        ],
-        "east_displacement_gsm": [
-            False,
-            "d",
-            {"description": "Eastward displacement from gsm", "units": "meters"},
-            (nc_ctd_results_info,),
-        ],
-        "speed": [
-            "f",
-            "d",
-            {"description": "Vehicle speed based on hdm", "units": "cm/s"},
-            (nc_ctd_results_info,),
-        ],
-        "glide_angle": [
-            False,
-            "d",
-            {"description": "Glide angle based on hdm", "units": "degrees"},
-            (nc_ctd_results_info,),
-        ],
-        "horz_speed": [
-            "f",
-            "d",
-            {"description": "Vehicle horizontal speed based on hdm", "units": "cm/s"},
-            (nc_ctd_results_info,),
-        ],
-        "vert_speed": [
-            "f",
-            "d",
-            {"description": "Vehicle vertical speed based on hdm", "units": "cm/s"},
-            (nc_ctd_results_info,),
-        ],
-        "speed_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=nc_scalar,
+        ),
+        "north_displacement_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Northward displacement from gsm", "units": "meters"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "east_displacement_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Eastward displacement from gsm", "units": "meters"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "speed": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle speed based on hdm", "units": "cm/s"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "glide_angle": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Glide angle based on hdm", "units": "degrees"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "horz_speed": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle horizontal speed based on hdm", "units": "cm/s"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "vert_speed": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Vehicle vertical speed based on hdm", "units": "cm/s"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "speed_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each hdm speed value",
             },
-            (nc_ctd_results_info,),
-        ],
-        "flight_avg_speed_east": [
-            False,
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "flight_avg_speed_east": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Eastward component of flight average speed based on hdm",
             },
-            nc_scalar,
-        ],
-        "flight_avg_speed_north": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "flight_avg_speed_north": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Northward component of flight average speed based on hdm",
             },
-            nc_scalar,
-        ],
-        "north_displacement": [
-            False,
-            "d",
-            {"description": "Northward displacement from hdm", "units": "meters"},
-            (nc_ctd_results_info,),
-        ],
-        "east_displacement": [
-            False,
-            "d",
-            {"description": "Eastward displacement from hdm", "units": "meters"},
-            (nc_ctd_results_info,),
-        ],
+            dims=nc_scalar,
+        ),
+        "north_displacement": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Northward displacement from hdm", "units": "meters"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "east_displacement": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Eastward displacement from hdm", "units": "meters"},
+            dims=(nc_ctd_results_info,),
+        ),
         # depth-average current
         # NOTE: these are scalar in a profile but a vector in mission_timeseries, etc.
-        "depth_avg_curr_east_gsm": [
-            False,
-            "d",
-            {
+        "depth_avg_curr_east_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Eastward component of depth-average current based on gsm",
             },
-            nc_scalar,
-        ],
-        "depth_avg_curr_north_gsm": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "depth_avg_curr_north_gsm": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Northward component of depth-average current based on gsm",
             },
-            nc_scalar,
-        ],
-        "depth_avg_curr_east": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "depth_avg_curr_east": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "eastward_sea_water_velocity",
                 "units": "m/s",
                 "description": "Eastward component of the [D] depth-average current based on hdm",
             },
-            nc_scalar,
-        ],
-        "depth_avg_curr_north": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "depth_avg_curr_north": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "northward_sea_water_velocity",
                 "units": "m/s",
                 "description": "Northward component of the [D] depth-average current based on hdm",
             },
-            nc_scalar,
-        ],
-        "depth_avg_curr_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=nc_scalar,
+        ),
+        "depth_avg_curr_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the [D] depth-average current values and displacements",
             },
-            nc_scalar,
-        ],
-        "depth_avg_curr_error": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "depth_avg_curr_error": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Expected error of depth-average current from GPS",
             },
-            nc_scalar,
-        ],
-        "delta_time_s": [
-            False,
-            "d",
-            {"units": "s", "description": "Difference between sample times"},
-            (nc_ctd_results_info,),
-        ],
-        "polar_heading": [
-            False,
-            "d",
-            {"units": "radians", "description": "Vehicle heading from the east"},
-            (nc_ctd_results_info,),
-        ],
-        "GPS_east_displacement_m": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "delta_time_s": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "s", "description": "Difference between sample times"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "polar_heading": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "radians", "description": "Vehicle heading from the east"},
+            dims=(nc_ctd_results_info,),
+        ),
+        "GPS_east_displacement_m": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m",
                 "description": "Total vehicle eastward displacement based on GPS2 and GPSE locations",
             },
-            nc_scalar,
-        ],
-        "GPS_north_displacement_m": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "GPS_north_displacement_m": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m",
                 "description": "Total vehicle northward displacement based on GPS2 and GPSE locations",
             },
-            nc_scalar,
-        ],
-        "total_flight_time_s": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "total_flight_time_s": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "s",
                 "description": "Total flight time seconds including surface maneuver drift time",
             },
-            nc_scalar,
-        ],
-        "latitude_gsm": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "latitude_gsm": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "units": "degrees_north",
                 "description": "Latitude of the [P] based on gsm DAC",
             },
-            (nc_ctd_results_info,),
-        ],
-        "longitude_gsm": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "longitude_gsm": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "units": "degrees_east",
                 "description": "Longitude of the [P] based on gsm DAC",
             },
-            (nc_ctd_results_info,),
-        ],
-        "latitude": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "latitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "latitude",
                 "axis": "Y",
                 "units": "degrees_north",
                 "description": "Latitude of the [P] based on hdm DAC",
             },
-            (nc_ctd_results_info,),
-        ],
-        "longitude": [
-            "f",
-            "d",
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "longitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "longitude",
                 "axis": "X",
                 "units": "degrees_east",
                 "description": "Longitude of the [P] based on hdm DAC",
             },
-            (nc_ctd_results_info,),
-        ],
-        "latlong_qc": [
-            True,
-            QC.nc_qc_type,
-            {
+            dims=(nc_ctd_results_info,),
+        ),
+        "latlong_qc": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the [D] estimated latitude and longitude estimates",
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
         # surface drift current
-        "surface_curr_east": [
-            False,
-            "d",
-            {
+        "surface_curr_east": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "surface_eastward_sea_water_velocity",
                 "units": "cm/s",
                 "description": "Eastward component of surface current",
             },
-            nc_scalar,
-        ],
-        "surface_curr_north": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "surface_curr_north": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "surface_northward_sea_water_velocity",
                 "units": "cm/s",
                 "description": "Northward component of surface current",
             },
-            nc_scalar,
-        ],
-        "surface_curr_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=nc_scalar,
+        ),
+        "surface_curr_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the surface current values",
             },
-            nc_scalar,
-        ],
-        "surface_curr_error": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "surface_curr_error": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "m/s",
                 "description": "Expected error of surface drift current from GPS",
             },
-            nc_scalar,
-        ],
-        "dissolved_oxygen_sat": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "dissolved_oxygen_sat": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "units": "micromoles/kg",
                 "description": "Calculated saturation value for oxygen given measured presure and corrected temperature, and salinity",
             },
-            (nc_ctd_results_info,),
-        ],
+            dims=(nc_ctd_results_info,),
+        ),
         # This variable is an alias to dive_number below; required for CF compliance.
-        "trajectory": [
-            False,
-            "i",
-            {
+        "trajectory": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Dive number for observations",
                 "long_name": "Unique identifier for each feature instance",
                 "cf_role": "trajectory_id",
             },
-            (nc_trajectory_info,),
-        ],
+            dims=(nc_trajectory_info,),
+        ),
         # Variables used in make_mission_timeseries() make_mission_profiles()
         # These deliberately have nc_scalar for mdp_dim_info.  This is calculated and set by MMT and MMP
-        "dive_number": [
-            True,
-            "i",
-            {"description": "Dive number for given observation"},
-            nc_scalar,
-        ],
+        "dive_number": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={"description": "Dive number for given observation"},
+            dims=nc_scalar,
+        ),
         # make_mission_profile()
         # over all the dives collected (nc_dim_dives)
-        "GPS2_lat": ["f", "d", {}, nc_scalar],
-        "GPS2_lon": ["f", "d", {}, nc_scalar],
-        "GPS2_time": ["f", "d", {}, nc_scalar],
-        "GPSEND_lat": ["f", "d", {}, nc_scalar],
-        "GPSEND_lon": ["f", "d", {}, nc_scalar],
-        "GPSEND_time": ["f", "d", {}, nc_scalar],
-        "mean_latitude": [
-            "f",
-            "d",
-            {
+        "GPS2_lat": NcVarMeta(include_in_mission_profile="f", nc_data_type="d", attributes={}, dims=nc_scalar),
+        "GPS2_lon": NcVarMeta(include_in_mission_profile="f", nc_data_type="d", attributes={}, dims=nc_scalar),
+        "GPS2_time": NcVarMeta(include_in_mission_profile="f", nc_data_type="d", attributes={}, dims=nc_scalar),
+        "GPSEND_lat": NcVarMeta(include_in_mission_profile="f", nc_data_type="d", attributes={}, dims=nc_scalar),
+        "GPSEND_lon": NcVarMeta(include_in_mission_profile="f", nc_data_type="d", attributes={}, dims=nc_scalar),
+        "GPSEND_time": NcVarMeta(include_in_mission_profile="f", nc_data_type="d", attributes={}, dims=nc_scalar),
+        "mean_latitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "latitude",
                 "units": "degrees_north",
                 "description": "Mean latitude of the [D]",
             },
-            nc_scalar,
-        ],
-        "mean_longitude": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "mean_longitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "longitude",
                 "units": "degrees_east",
                 "description": "Mean longitude of the [D]",
             },
-            nc_scalar,
-        ],
-        "mean_time": [
-            True,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "mean_time": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Mean time of the [D] in GMT epoch format",
             },
-            nc_scalar,
-        ],
-        "deepest_sample_time": [
-            True,
-            "d",
-            {"description": "Time for the deepest sample in the given dive"},
-            nc_scalar,
-        ],
-        "obs_bin": [
-            "f",
-            "d",
-            {"description": "Number of CT observations for this bin"},
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
+        "deepest_sample_time": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={"description": "Time for the deepest sample in the given dive"},
+            dims=nc_scalar,
+        ),
+        "obs_bin": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"description": "Number of CT observations for this bin"},
+            dims=nc_scalar,
+        ),
         # Mission profile variables
-        "year": [
-            True,
-            "i",
-            {"_FillValue": -1, "description": "Year of the [D]"},
-            nc_scalar,
-        ],
-        "month": [
-            True,
-            "i",
-            {
+        "year": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={"_FillValue": -1, "description": "Year of the [D]"},
+            dims=nc_scalar,
+        ),
+        "month": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={
                 "_FillValue": -1,
                 "description": "Month of the year of the [D] - one based",
             },
-            nc_scalar,
-        ],
-        "date": [
-            True,
-            "i",
-            {
+            dims=nc_scalar,
+        ),
+        "date": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={
                 "_FillValue": -1,
                 "description": "Month date of the month of the [D] - one based",
             },
-            nc_scalar,
-        ],
-        "hour": [
-            True,
-            "i",
-            {
+            dims=nc_scalar,
+        ),
+        "hour": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={
                 "_FillValue": -1,
                 "description": "Decimal hour of the day of the [D] - zero based",
             },
-            nc_scalar,
-        ],  # BUG? why not mv:-1?
-        "dd": [
-            True,
-            "i",
-            {
+            dims=nc_scalar,
+        ),  # BUG? why not mv:-1?
+        "dd": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="i",
+            attributes={
                 "_FillValue": -1,
                 "description": "Decimal day of the year of the [D] - zero based",
             },
-            nc_scalar,
-        ],  # BUG? why not mv:-1?
+            dims=nc_scalar,
+        ),  # BUG? why not mv:-1?
         # must have same mdp_info as nc_sg_time_var, see MMP
-        "bin_time": [
-            True,
-            "d",
-            {
+        "bin_time": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "mean time for the bin in GMT epoch format",
             },
-            (nc_sg_data_info,),
-        ],
-        "start_time": [
-            False,
-            "d",
-            {
+            dims=(nc_sg_data_info,),
+        ),
+        "start_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Starting time of the [D] in GMT epoch format",
             },
-            nc_scalar,
-        ],
-        "end_time": [
-            False,
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "end_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Ending time of the [D] in GMT epoch format",
             },
-            nc_scalar,
-        ],
-        "start_latitude": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "start_latitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "latitude",
                 "units": "degrees_north",
                 "description": "Starting latitude of the [D]",
             },
-            nc_scalar,
-        ],
-        "end_latitude": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "end_latitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "latitude",
                 "units": "degrees_north",
                 "description": "Ending latitude of the [D]",
             },
-            nc_scalar,
-        ],
-        "start_longitude": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "start_longitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "longitude",
                 "units": "degrees_east",
                 "description": "Starting longitude of the [D]",
             },
-            nc_scalar,
-        ],
-        "end_longitude": [
-            "f",
-            "d",
-            {
+            dims=nc_scalar,
+        ),
+        "end_longitude": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": nc_nan,
                 "standard_name": "longitude",
                 "units": "degrees_east",
                 "description": "Ending longitude of the [D]",
             },
-            nc_scalar,
-        ],
+            dims=nc_scalar,
+        ),
     }
 
     # Neither long_name nor standard_name are required (consumers just use the variable name instead) but it silences the compliance checker
-    # An entry that isn't valid raises here, at import
-    nc_var_metadata = {name: NcVarMeta.from_entry(name, entry) for name, entry in table.items()}
-
     ensure_long_names = (
         False  # CF1.4 just a WARNING ensure compliance at the expense of space
     )
