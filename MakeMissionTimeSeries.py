@@ -478,7 +478,9 @@ def make_mission_timeseries(
             dive.scalars["year"] = profile_t.tm_year
             dive.scalars["month"] = profile_t.tm_mon
             dive.scalars["date"] = profile_t.tm_mday
-            dive.scalars["hour"] = profile_t.tm_hour + (profile_t.tm_sec / 60.0)
+            dive.scalars["hour"] = (
+                profile_t.tm_hour + (profile_t.tm_min / 60.0) + (profile_t.tm_sec / 3600.0)
+            )
             dive.scalars["dd"] = (
                 (profile_t.tm_yday - 1)
                 + (profile_t.tm_hour / 24.0)

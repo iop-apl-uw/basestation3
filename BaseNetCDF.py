@@ -4667,7 +4667,7 @@ def set_globals() -> None:
         ),
         "hour": NcVarMeta(
             include_in_mission_profile=True,
-            nc_data_type="i",
+            nc_data_type="d",
             attributes={
                 "_FillValue": -1,
                 "description": "Decimal hour of the day of the [D] - zero based",
@@ -4676,7 +4676,7 @@ def set_globals() -> None:
         ),  # BUG? why not mv:-1?
         "dd": NcVarMeta(
             include_in_mission_profile=True,
-            nc_data_type="i",
+            nc_data_type="d",
             attributes={
                 "_FillValue": -1,
                 "description": "Decimal day of the year of the [D] - zero based",

@@ -1292,8 +1292,8 @@ def make_mission_profile(
             mission_nc_var_d["year"][nc_profile] = profile_t.tm_year
             mission_nc_var_d["month"][nc_profile] = profile_t.tm_mon
             mission_nc_var_d["date"][nc_profile] = profile_t.tm_mday
-            mission_nc_var_d["hour"][nc_profile] = profile_t.tm_hour + (
-                profile_t.tm_sec / 60.0
+            mission_nc_var_d["hour"][nc_profile] = (
+                profile_t.tm_hour + (profile_t.tm_min / 60.0) + (profile_t.tm_sec / 3600.0)
             )
             mission_nc_var_d["dd"][nc_profile] = (
                 (profile_t.tm_yday - 1)

@@ -35,6 +35,8 @@ import shutil
 import time
 from collections.abc import Callable, Sequence
 
+import netCDF4
+import numpy as np
 import pytest
 
 import Base
@@ -145,6 +147,18 @@ def run_mission(
             pytest.fail(f"Failed to find required message {msg} in output")  # ty: ignore[invalid-argument-type]
     if bad_errors:
         pytest.fail(bad_errors)  # ty: ignore[invalid-argument-type]
+
+
+def check_decimal_times(nc_file: pathlib.Path, time_var: str) -> None:
+    """hour and dd are the decimal hour of the day and (zero based) day of the year of time_var, as doubles."""
+    with netCDF4.Dataset(nc_file) as ds:
+        ds.set_auto_mask(False)
+        times, hour, dd = (ds.variables[name][:] for name in (time_var, "hour", "dd"))
+    assert hour.dtype == dd.dtype == np.float64
+    day_secs = np.floor(times) % 86400  # gmtime drops the fraction of a second
+    np.testing.assert_allclose(hour, day_secs / 3600)
+    assert (hour % 1 != 0).any()
+    np.testing.assert_allclose(dd, [time.gmtime(t).tm_yday - 1 for t in times] + day_secs / 86400)
 
 
 def is_logging_configured() -> bool:

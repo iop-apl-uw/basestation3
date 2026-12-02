@@ -85,6 +85,7 @@ def test_mission_config(
         assert dsi.variables[v].dtype == t
 
     assert "wlbb2fl_sig470nm" not in dsi.variables
+    testutils.check_decimal_times(mission_dir / "sg249_NANOOS_Apr-2024_timeseries.nc", "mean_time")
 
 
 def test_gzip_netcdf_writes_nc_gz(

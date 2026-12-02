@@ -74,6 +74,7 @@ def test_mission_config(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
         assert dsi.variables[v].dtype == t
 
     assert "wlbb2fl_sig695nm" not in dsi.variables
+    testutils.check_decimal_times(mission_dir / "sg249_NANOOS_Apr-2024_1.0m_up_and_down_profile.nc", "time")
 
 
 def test_gzip_netcdf_writes_nc_gz(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:

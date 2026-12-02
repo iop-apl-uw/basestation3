@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file.
 ### User-Facing Changes
 - Whole-mission files (timeseries and profile): `standard_name` was latitude for a longitude, or the reverse, on `start_longitude`, `end_latitude`, `mean_latitude` and `mean_longitude`. The data and units were right
 - Whole-mission timeseries: variables could be in the file with no data behind them (reading as NaN, zeros or whatever was in memory), when a sensor was on for only part of the mission, or a dive brought in a new instrument on an existing dimension. A dive with no data for a variable now has missing values in it (its `_FillValue`, else NaN, or QC 9), and the other dives' data is kept. A dive that can't be used is left out whole. Missions whose CTD moved between scicon and the truck lost the dives after the move if they had `ctd_pressure_qc` - fixed
+- Whole-mission files (timeseries and profile): `hour` and `dd` are the decimal hour of the day and day of the year they're described as, stored as doubles. They were int32, which dropped the fraction, and `hour` was computed from the seconds instead of the minutes. Scripts that read them should expect float64
 - Path options (in `.conf` files and on the command line) can start with a placeholder: `${mission_dir}`, `${group_etc}`, `${basestation_dir}` or `${basestation_etc}` - e.g. `gliderdac_deployment_config = ${mission_dir}/sg123.yml`. Each expands to its option's final value; an unknown or unset placeholder is a usage error. See the header of sg000/sg000.conf
 
 ### Engineering / Internal Changes
