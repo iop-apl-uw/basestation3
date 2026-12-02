@@ -123,3 +123,31 @@ def test_loadmodule_imports_once(tmp_path: pathlib.Path, capsys: pytest.CaptureF
     bad.write_text("raise RuntimeError('broken extension')\n")
     assert BaseOpts.loadmodule(str(bad)) is None
     assert "loadmodule_bad_ext" not in sys.modules and "broken extension" in capsys.readouterr().err
+
+
+def test_load_additional_arguments_mismatch_skipped(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A load_additional_arguments that can't be called with no arguments is skipped with one stderr line (no
+    traceback); the other extensions' options still load."""
+    install = tmp_path / "install"
+    (install / "etc").mkdir(parents=True)
+    mission_dir = tmp_path / "mission_dir"
+    mission_dir.mkdir()
+    (mission_dir / ".extensions").write_text("[dive]\nladdsig_bad.py\nladdsig_good.py\n")
+    (mission_dir / "laddsig_bad.py").write_text(
+        "def load_additional_arguments(x):\n    raise AssertionError('called')\n"
+    )
+    (mission_dir / "laddsig_good.py").write_text(
+        "def load_additional_arguments(other: Undefined = None):\n    return (['laddsig_opt'], {}, {})\n"
+    )
+    try:
+        add_arguments, _, _ = BaseOpts.find_additional_options(install, ["--mission_dir", str(mission_dir)])
+        err = capsys.readouterr().err
+        assert add_arguments == {"laddsig_good": ["laddsig_opt"]}
+        assert "laddsig_bad.py load_additional_arguments() can't be called with no arguments" in err
+        assert "missing a required argument: 'x'" in err
+        assert "Traceback" not in err
+    finally:
+        for name in ("laddsig_bad", "laddsig_good"):
+            sys.modules.pop(name, None)

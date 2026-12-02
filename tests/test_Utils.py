@@ -399,3 +399,44 @@ def test_fix_gps_rollover_leaves_other_years() -> None:
     """Dates outside 1999-2001 are returned as they are."""
     stamp = time.strptime("2026-11-21 00:16:00", "%Y-%m-%d %H:%M:%S")
     assert Utils.fix_gps_rollover(stamp) == stamp
+
+
+def _hook_kw(a, *, base_opts, session=None):  # noqa: ANN001, ANN202 - signature under test
+    return a
+
+
+def _hook_var_kw(**kwargs):  # noqa: ANN003, ANN202 - signature under test
+    return kwargs
+
+
+@pytest.mark.parametrize(
+    ("func", "n_positional", "keywords", "expected"),
+    [
+        (_hook_kw, 1, ("base_opts",), None),
+        (_hook_kw, 1, ("base_opts", "session"), None),
+        (_hook_kw, 2, ("base_opts",), "too many positional arguments"),
+        (_hook_kw, 1, ("base_opts", "init_dict"), "got an unexpected keyword argument 'init_dict'"),
+        (_hook_kw, 0, ("base_opts",), "missing a required argument: 'a'"),
+        (_hook_kw, 1, (), "missing a required keyword-only argument: 'base_opts'"),
+        (_hook_var_kw, 0, ("anything", "at_all"), None),
+        (_hook_var_kw, 1, (), "too many positional arguments"),
+    ],
+)
+def test_call_mismatch(
+    func: Callable[..., object], n_positional: int, keywords: tuple[str, ...], expected: str | None
+) -> None:
+    assert Utils.call_mismatch(func, n_positional, keywords) == expected
+
+
+def test_call_mismatch_no_signature() -> None:
+    why = Utils.call_mismatch(42, 0, ())  # ty: ignore[invalid-argument-type] - not callable on purpose
+    assert why is not None and why.startswith("no signature")
+
+
+def test_call_mismatch_unevaluated_annotations() -> None:
+    """An extension's annotations may name TYPE_CHECKING-only imports - they mustn't be evaluated."""
+    namespace: dict[str, object] = {}
+    exec("def hook(session: CommLog.ConnectSession | None = None) -> int:\n    return 0\n", namespace)  # noqa: S102
+    hook = namespace["hook"]
+    assert callable(hook)
+    assert Utils.call_mismatch(hook, 0, ("session",)) is None

@@ -39,6 +39,7 @@ Default values supplemented by option processing, both config file and command l
 # TODO Write a script to generate all the help output into files in help directory
 # TODO Figure out how to show defaults in option help (https://stackoverflow.com/questions/12151306/argparse-way-to-include-default-values-in-help)
 
+import annotationlib
 import argparse
 import configparser
 import copy
@@ -537,6 +538,19 @@ def find_additional_options(
                                 ):
                                     continue
                                 else:
+                                    # A hook that can't be called with no arguments is skipped, not a
+                                    # traceback (logging isn't set up yet - hence stderr)
+                                    try:
+                                        inspect.signature(
+                                            extension_module.load_additional_arguments,
+                                            annotation_format=annotationlib.Format.FORWARDREF,
+                                        ).bind()
+                                    except (TypeError, ValueError) as exc:
+                                        sys.stderr.write(
+                                            f"Extension {extension_module_name} load_additional_arguments() "
+                                            f"can't be called with no arguments: {exc} - skipping\n"
+                                        )
+                                        continue
                                     try:
                                         extension_ret_val = (
                                             extension_module.load_additional_arguments()

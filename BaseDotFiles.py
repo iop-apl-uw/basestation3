@@ -2045,6 +2045,16 @@ def process_extensions(
                             if f_init_extension:
                                 if not hasattr(extension_module, "init_extension"):
                                     continue
+                                # A hook that can't take this call is logged and skipped, not a traceback
+                                why = Utils.call_mismatch(
+                                    extension_module.init_extension, 1, ("base_opts", *kwargs)
+                                )
+                                if why:
+                                    log_error(
+                                        f"Extension {extension_module_name} init_extension() can't be called: {why} - skipping"
+                                    )
+                                    ret_val |= 1
+                                    continue
                                 log_info(
                                     f"Calling init_extension on {extension_module_name}"
                                 )
@@ -2056,7 +2066,7 @@ def process_extensions(
                                     )
                                 except Exception:
                                     log_error(
-                                        f"Extension {extension_module_name} raisedb an exception callinig init_extension",
+                                        f"Extension {extension_module_name} raised an exception calling init_extension",
                                         "exc",
                                     )
                                     extension_ret_val = 1
@@ -2067,19 +2077,33 @@ def process_extensions(
                                     )
                                     ret_val |= extension_ret_val
                             else:
+                                if not hasattr(extension_module, "main"):
+                                    log_error(
+                                        f"Extension {extension_module_name} has no main() - skipping"
+                                    )
+                                    ret_val |= 1
+                                    continue
+                                main_kwargs = {
+                                    "base_opts": base_opts,
+                                    "sg_calib_file_name": sg_calib_file_name,
+                                    "dive_nc_file_names": dive_nc_file_names,
+                                    "nc_files_created": nc_files_created,
+                                    "processed_other_files": processed_other_files,
+                                    "known_mailer_tags": known_mailer_tags,
+                                    "known_ftp_tags": known_ftp_tags,
+                                    "processed_file_names": processed_file_names,
+                                    **kwargs,
+                                }
+                                why = Utils.call_mismatch(extension_module.main, 0, main_kwargs)
+                                if why:
+                                    log_error(
+                                        f"Extension {extension_module_name} main() can't be called for section [{section}]: {why} - skipping"
+                                    )
+                                    ret_val |= 1
+                                    continue
                                 try:
                                     # Invoke the extension
-                                    extension_ret_val = extension_module.main(
-                                        base_opts=base_opts,
-                                        sg_calib_file_name=sg_calib_file_name,
-                                        dive_nc_file_names=dive_nc_file_names,
-                                        nc_files_created=nc_files_created,
-                                        processed_other_files=processed_other_files,
-                                        known_mailer_tags=known_mailer_tags,
-                                        known_ftp_tags=known_ftp_tags,
-                                        processed_file_names=processed_file_names,
-                                        **kwargs,
-                                    )
+                                    extension_ret_val = extension_module.main(**main_kwargs)
                                 except Exception:
                                     log_error(
                                         "Extension %s raised an exception"

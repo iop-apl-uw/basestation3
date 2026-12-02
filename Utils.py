@@ -37,6 +37,7 @@
 # Utils2.py is the place to put routines that depend on other infrastructure (such as
 # BaseNetCDF)
 
+import annotationlib
 import bz2
 import calendar
 import collections
@@ -45,6 +46,7 @@ import errno
 import functools
 import importlib.metadata
 import importlib.util
+import inspect
 import io
 import math
 import os
@@ -2249,6 +2251,31 @@ def loadmodule(pathname: str | pathlib.Path) -> types.ModuleType | None:
     except Exception:
         log_error(f"Error loading {pathname}", "exc")
         log_info("No module loaded")
+    return None
+
+
+def call_mismatch(func: Callable[..., object], n_positional: int, keywords: Iterable[str]) -> str | None:
+    """Why a call to func wouldn't bind - for checking an extension hook before calling it.
+
+    Checks only that the arguments fit the signature (count, names, required ones), not their types.
+
+    Args:
+        func: The function about to be called.
+        n_positional: The number of positional arguments the call passes.
+        keywords: The keyword argument names the call passes.
+
+    Returns:
+        None when the call would bind, else the reason (e.g. "got an unexpected keyword argument 'session'").
+    """
+    try:
+        # FORWARDREF: annotations aren't evaluated (an extension's TYPE_CHECKING-only imports aren't defined)
+        sig = inspect.signature(func, annotation_format=annotationlib.Format.FORWARDREF)
+    except (TypeError, ValueError) as exc:
+        return f"no signature ({exc})"
+    try:
+        sig.bind(*([None] * n_positional), **dict.fromkeys(keywords))
+    except TypeError as exc:
+        return str(exc)
     return None
 
 

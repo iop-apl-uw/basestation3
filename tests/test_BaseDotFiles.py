@@ -31,6 +31,8 @@ import ftplib
 import logging
 import os
 import pathlib
+import sys
+import types
 from typing import Literal
 from unittest.mock import MagicMock, patch
 
@@ -42,6 +44,7 @@ import BaseDotFiles
 
 # Assuming your function lives in a module named BaseDotFiles
 import BaseLog
+import Utils
 
 
 @pytest.fixture
@@ -803,3 +806,153 @@ def test_send_email_text_strips_control_characters(monkeypatch: pytest.MonkeyPat
         assert BaseDotFiles.send_email_text(opts, "sg238@x", "pilot@x", "SG238", "Subject\x00", TAR_HEADER_BODY) == 0
     sent = smtp.return_value.sendmail.call_args.args[2]
     assert "\x00" not in sent
+
+
+# --- extension hooks checked before they're called ---------------------------
+
+_STANDARD_MAIN = (
+    "base_opts=None, sg_calib_file_name=None, dive_nc_file_names=None, nc_files_created=None,"
+    " processed_other_files=None, known_mailer_tags=None, known_ftp_tags=None, processed_file_names=None"
+)
+
+
+def _extension_mission(tmp_path: pathlib.Path, extensions: str, modules: dict[str, str]) -> MagicMock:
+    """A mission dir with a .extensions file and extension modules; base_opts pointing at it.
+
+    Module stems must be unique across the suite - loadmodule caches by stem.
+    """
+    mission_dir = tmp_path / "mission_dir"
+    mission_dir.mkdir()
+    (mission_dir / ".extensions").write_text(extensions)
+    for name, text in modules.items():
+        (mission_dir / name).write_text(text)
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    base_opts = MagicMock()
+    base_opts.basestation_directory = tmp_path / "no_install"
+    base_opts.basestation_etc = etc
+    base_opts.group_etc = None
+    base_opts.mission_dir = mission_dir
+    return base_opts
+
+
+def test_process_extensions_skips_mismatched_main(tmp_path: pathlib.Path, caplog: LogCaptureFixture) -> None:
+    """A main that can't take its section's call is logged in one line and skipped - no traceback; a good
+    one (exact, or **kwargs) still runs."""
+    base_opts = _extension_mission(
+        tmp_path,
+        "[commloggps]\nextsig_good.py\nextsig_nosession.py\nextsig_varkw.py\n",
+        {
+            "extsig_good.py": f"import sys\ndef main({_STANDARD_MAIN}, session=None):\n"
+            "    sys.extsig_good = session\n    return 0\n",
+            "extsig_nosession.py": f"def main({_STANDARD_MAIN}):\n    raise AssertionError('called')\n",
+            "extsig_varkw.py": "import sys\ndef main(**kwargs):\n    sys.extsig_varkw = kwargs['session']\n"
+            "    return 0\n",
+        },
+    )
+    try:
+        with caplog.at_level("INFO"):
+            ret = BaseDotFiles.process_extensions(("commloggps",), base_opts, session="the session")
+        assert ret == 1
+        assert sys.extsig_good == "the session"  # ty: ignore[unresolved-attribute]
+        assert sys.extsig_varkw == "the session"  # ty: ignore[unresolved-attribute]
+        errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len(errors) == 1
+        assert "extsig_nosession.py main() can't be called for section [commloggps]" in errors[0]
+        assert "unexpected keyword argument 'session'" in errors[0]
+        assert "Traceback" not in caplog.text and "raised an exception" not in caplog.text
+    finally:
+        for name in ("extsig_good", "extsig_nosession", "extsig_varkw"):
+            sys.modules.pop(name, None)
+            if hasattr(sys, name):
+                delattr(sys, name)
+
+
+def test_process_extensions_no_main(tmp_path: pathlib.Path, caplog: LogCaptureFixture) -> None:
+    base_opts = _extension_mission(tmp_path, "[dive]\nextsig_nomain.py\n", {"extsig_nomain.py": "X = 1\n"})
+    try:
+        with caplog.at_level("ERROR"):
+            assert BaseDotFiles.process_extensions(("dive",), base_opts) == 1
+        assert "extsig_nomain.py has no main() - skipping" in caplog.text
+    finally:
+        sys.modules.pop("extsig_nomain", None)
+
+
+def test_process_extensions_skips_mismatched_init_extension(
+    tmp_path: pathlib.Path, caplog: LogCaptureFixture
+) -> None:
+    base_opts = _extension_mission(
+        tmp_path,
+        "[dive]\nextsig_init_bad.py\nextsig_init_good.py\n",
+        {
+            "extsig_init_bad.py": "def init_extension(module_name, base_opts=None):\n"
+            "    raise AssertionError('called')\n",
+            "extsig_init_good.py": "import sys\ndef init_extension(module_name, base_opts=None, init_dict=None):\n"
+            "    sys.extsig_init_good = init_dict\n    return 0\n",
+        },
+    )
+    try:
+        with caplog.at_level("INFO"):
+            ret = BaseDotFiles.process_extensions(("init_extension",), base_opts, init_dict={"k": 1})
+        assert ret == 1
+        assert sys.extsig_init_good == {"k": 1}  # ty: ignore[unresolved-attribute]
+        errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len(errors) == 1
+        assert "extsig_init_bad.py init_extension() can't be called" in errors[0]
+        assert "unexpected keyword argument 'init_dict'" in errors[0]
+    finally:
+        for name in ("extsig_init_bad", "extsig_init_good"):
+            sys.modules.pop(name, None)
+        if hasattr(sys, "extsig_init_good"):
+            del sys.extsig_init_good
+
+
+# --- the shipped extensions take the calls their sections make --------------
+
+_REPO = pathlib.Path(__file__).resolve().parent.parent
+_MAIN_KEYWORDS = (
+    "base_opts",
+    "sg_calib_file_name",
+    "dive_nc_file_names",
+    "nc_files_created",
+    "processed_other_files",
+    "known_mailer_tags",
+    "known_ftp_tags",
+    "processed_file_names",
+)
+_POSTLOADPROFILEDATA_KEYWORDS = ("nc_dive_file_name", "stats", "globals_d", "log_f", "eng_f", "results_d")
+
+# module (relative to the repo) -> the keywords its main must take beyond the standard set
+_SHIPPED_EXTENSIONS: dict[str, tuple[str, ...]] = {
+    "KKYY.py": (),
+    "SimpleNetCDF.py": (),
+    "GliderDAC.py": (),
+    "MakePositions.py": (),
+    "MakePlotTSProfile.py": (),
+    "BaseNetwork.py": (),
+    "SimpleExtension.py": ("session",),
+    "SimplePlotExtension.py": (),
+    "CTDAdjustment.py": (),
+    "tools/CorrectSciconTime.py": _POSTLOADPROFILEDATA_KEYWORDS,
+    "adcp/BaseADCP.py": (),
+    "adcp/BaseADCPMission.py": ("session",),
+}
+
+
+def _shipped(rel: str) -> types.ModuleType:
+    path = _REPO / rel
+    if not path.exists():
+        pytest.skip(f"{rel} isn't in this checkout")  # ty: ignore[too-many-positional-arguments]
+    module = Utils.loadmodule(path)
+    assert module is not None
+    return module
+
+
+@pytest.mark.parametrize("rel", list(_SHIPPED_EXTENSIONS))
+def test_shipped_extension_hooks_bind(rel: str) -> None:
+    module = _shipped(rel)
+    assert Utils.call_mismatch(module.main, 0, (*_MAIN_KEYWORDS, *_SHIPPED_EXTENSIONS[rel])) is None
+    if hasattr(module, "init_extension"):
+        assert Utils.call_mismatch(module.init_extension, 1, ("base_opts", "init_dict")) is None
+    if hasattr(module, "load_additional_arguments"):
+        assert Utils.call_mismatch(module.load_additional_arguments, 0, ()) is None
