@@ -43,7 +43,6 @@ import time
 import traceback
 import typing
 
-import netCDF4
 import numpy as np
 
 import BaseDotFiles
@@ -54,7 +53,6 @@ import FileMgr
 import Globals
 import GPS
 import MakeDiveProfiles
-import QC
 import Sensors
 import Utils
 import Utils2
@@ -104,20 +102,11 @@ def missing_value(var_name: str, timeseries_val: bool | str = True) -> typing.An
         timeseries_val: The whole-mission config's setting for it - a type code overrides the metadata's.
 
     Returns:
-        Its _FillValue, if it has one; else QC_MISSING for a QC variable, a blank for characters, netCDF's default
-        fill value for an integer and NaN for anything else.
+        The value (see BaseNetCDF.missing_value).
     """
     md = BaseNetCDF.nc_var_metadata[var_name]
-    if "_FillValue" in md.attributes:
-        return md.attributes["_FillValue"]
-    if md.nc_data_type == "Q":
-        return QC.QC_MISSING
     nc_type = timeseries_val if isinstance(timeseries_val, str) else md.mission_type or md.nc_data_type
-    if nc_type == "c":
-        return b" "
-    if nc_type == "i":
-        return netCDF4.default_fillvals["i4"]
-    return BaseNetCDF.nc_nan
+    return BaseNetCDF.missing_value(md, nc_type)
 
 
 def log_padded(var_name: str, dive_nums: list[int]) -> None:

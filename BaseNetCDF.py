@@ -5168,6 +5168,62 @@ def find_string_dim(string_size: int, nc_file: netCDF4.Dataset) -> str:
     return var_dims
 
 
+def missing_value(md: NcVarMeta, nc_type: str | None) -> typing.Any:  # noqa: ANN401 - by the variable's type
+    """The value that stands for "no data" in a variable.
+
+    Args:
+        md: Its declaration.
+        nc_type: The type it's written as (a whole-mission file can override the declaration's).
+
+    Returns:
+        Its _FillValue, if it has one; else QC_MISSING for a QC variable, a blank for characters, netCDF's default
+        fill value for an integer and NaN for anything else.
+    """
+    if "_FillValue" in md.attributes:
+        return md.attributes["_FillValue"]
+    if md.nc_data_type == "Q":
+        return QC.QC_MISSING
+    if nc_type in ("c", "S1"):
+        return b" "
+    if nc_type and np.dtype(nc_type).kind in "iu":
+        return netCDF4.default_fillvals[np.dtype(nc_type).str[1:]]
+    return nc_nan
+
+
+def can_assign(value: typing.Any, nc_data_type: str, sizes: tuple[int | None, ...]) -> bool:  # noqa: ANN401 - see create_nc_var
+    """Whether a value's shape fits a variable's dimensions, by netCDF4's rules.
+
+    Args:
+        value: The value.
+        nc_data_type: The variable's type code.
+        sizes: Its dimensions' sizes, None for an unlimited one; () for a scalar.
+
+    Returns:
+        False if assigning it is sure to fail on its shape. netCDF4 ignores length-1 dimensions and broadcasts, but
+        doesn't spread a length-1 vector over a longer one.
+    """
+    if isinstance(value, (str, bytes)):
+        if nc_data_type != "c":
+            return True  # one value, converted to a number
+        shape: tuple[int, ...] = () if len(value) == 1 else (len(value),)
+    else:
+        try:
+            shape = np.shape(value)
+        except ValueError:  # rows of different lengths
+            return False
+        if shape == (1,) and len(sizes) == 1 and sizes[0] not in (None, 1):
+            return False
+    fixed = tuple(n for n in sizes if n is not None)
+    if len(fixed) < len(sizes):
+        return True  # an unlimited dimension takes any length
+    squeezed = tuple(n for n in shape if n != 1), tuple(n for n in fixed if n != 1)
+    for source, target in ((shape, fixed), squeezed):
+        with contextlib.suppress(ValueError):
+            if np.broadcast_shapes(source, target) == target:
+                return True
+    return False
+
+
 def create_nc_var(
     nc_file: netCDF4.Dataset,
     var_name: str,
@@ -5195,7 +5251,8 @@ def create_nc_var(
             "c") to store it as.
 
     Returns:
-        The variable, or None if it can't be created (logged).
+        The variable, or None if it can't be created or assigned (logged). One whose value doesn't fit its dimensions
+        isn't in the file; if the assignment fails for another reason, the variable is there, with missing values.
     """
     if var_name in nc_file.variables:
         log_debug(f"{var_name} already defined")
@@ -5263,12 +5320,31 @@ def create_nc_var(
             meta_data_d,
             md.dims,
         )
+        if md is None:
+            return None  # form_nc_metadata logged why
 
     log_debug(f"Creating netCDF var {var_name} nc_type={nc_data_type}")
 
     if nc_data_type == "Q":  # Handle QC encoding
         nc_data_type = "c"  # coerce type and value
         value = typing.cast(typing.Any, QC.encode_qc(value))
+
+    # A variable can't be taken out of the file again, so check first. (A string scalar's dimension is made to fit.)
+    # A dimension that isn't in the file is left for createVariable to refuse.
+    if (
+        value is not None
+        and not (var_dims == nc_scalar and nc_data_type == "c")
+        and all(dim in nc_file.dimensions for dim in var_dims)
+    ):
+        dims = [nc_file.dimensions[dim] for dim in var_dims]
+        sizes = tuple(None if dim.isunlimited() else len(dim) for dim in dims)
+        if not can_assign(value, nc_data_type, sizes):
+            log_error(
+                f"Unable to assign value to nc var {var_name} {var_dims} - value of shape"
+                f" {getattr(value, 'shape', None) or (len(value),)} doesn't fit {sizes}"
+                " - variable not created"
+            )
+            return None
 
     if var_dims == nc_scalar:  # scalar variable?
         # DEBUG print "create_dim: %s None" % var_name
@@ -5353,6 +5429,7 @@ def create_nc_var(
                 complevel=9,
                 fill_value=meta_data_d.get("_FillValue", False),
             )
+    assigned = True
     if value is not None:
         try:
             if var_dims == nc_scalar:
@@ -5366,12 +5443,15 @@ def create_nc_var(
                     nc_var[:] = value  # array
         except ValueError as exception:
             log_error(
-                f"Unable to assign value to nc var {var_name} {var_dims} ({exception.args})"
+                f"Unable to assign value to nc var {var_name} {var_dims} ({exception.args}) - filled with missing values"
             )
-            return None
+            assigned = False
         except Exception:
-            log_error(f"Unable to assign value to nc var {var_name} {var_dims}")
-            return None
+            log_error(f"Unable to assign value to nc var {var_name} {var_dims} - filled with missing values")
+            assigned = False
+        if not assigned:
+            missing = missing_value(md, nc_data_type)
+            nc_var[...] = QC.encode_qc(missing) if md.nc_data_type == "Q" else missing
 
     # update the metadata on variable
     if additional_meta_data_d or remove_meta_data:
@@ -5417,4 +5497,4 @@ def create_nc_var(
             nc_var.__setattr__(attr_name, vvalue)  # assert the metdata attribute
         # to fetch, use getattr(nc_var,attr_name) or nc_var.__getattribute__(attr_name)
 
-    return nc_var
+    return nc_var if assigned else None
