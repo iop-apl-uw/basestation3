@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### User-Facing Changes
+- Whole-mission files (timeseries and profile): `standard_name` was latitude for a longitude, or the reverse, on `start_longitude`, `end_latitude`, `mean_latitude` and `mean_longitude`. The data and units were right
 - Path options (in `.conf` files and on the command line) can start with a placeholder: `${mission_dir}`, `${group_etc}`, `${basestation_dir}` or `${basestation_etc}` - e.g. `gliderdac_deployment_config = ${mission_dir}/sg123.yml`. Each expands to its option's final value; an unknown or unset placeholder is a usage error. See the header of sg000/sg000.conf
 
 ### Engineering / Internal Changes

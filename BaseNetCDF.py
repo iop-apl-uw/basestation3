@@ -3738,7 +3738,7 @@ def set_globals() -> None:
             "d",
             {
                 "_FillValue": nc_nan,
-                "standard_name": "longitude",
+                "standard_name": "latitude",
                 "units": "degrees_north",
                 "description": "Mean latitude of the [D]",
             },
@@ -3749,7 +3749,7 @@ def set_globals() -> None:
             "d",
             {
                 "_FillValue": nc_nan,
-                "standard_name": "latitude",
+                "standard_name": "longitude",
                 "units": "degrees_east",
                 "description": "Mean longitude of the [D]",
             },
@@ -3870,7 +3870,7 @@ def set_globals() -> None:
             "d",
             {
                 "_FillValue": nc_nan,
-                "standard_name": "longitude",
+                "standard_name": "latitude",
                 "units": "degrees_north",
                 "description": "Ending latitude of the [D]",
             },
@@ -3881,7 +3881,7 @@ def set_globals() -> None:
             "d",
             {
                 "_FillValue": nc_nan,
-                "standard_name": "latitude",
+                "standard_name": "longitude",
                 "units": "degrees_east",
                 "description": "Starting longitude of the [D]",
             },
