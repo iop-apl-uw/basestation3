@@ -39,6 +39,7 @@ import FileMgr
 import QC
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -64,268 +65,268 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
         return -1
 
     netcdf_metadata_adds = {
-        "log_PM_RECORDABOVE": [
-            False,
-            "d",
-            {
+        "log_PM_RECORDABOVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Depth above above which data is recorded",
                 "units": "meters",
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_PROFILE": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_PROFILE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_XMITPROFILE": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_XMITPROFILE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_XMITRAW": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_XMITRAW": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which part of the dive data to transmit - 0 none, 1 dive, 2 climb, 3 both."
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_FREEKB": [
-            False,
-            "d",
-            {"description": "Free diskspace on PMAR, in kBytes"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_ACTIVECARD": [
-            False,
-            "d",
-            {"description": "Currently active card"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_MOTORS": [
-            False,
-            "d",
-            {"description": "Send motor notifacations to PMAR"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_SENDDEPTH": [
-            False,
-            "d",
-            {"description": "Send depth notifacations to PMAR"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_PM_NDIVE": [
-            False,
-            "d",
-            {"description": "Dive multiplier for PMAR"},
-            BaseNetCDF.nc_scalar,
-        ],
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_FREEKB": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Free diskspace on PMAR, in kBytes"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_ACTIVECARD": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Currently active card"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_MOTORS": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Send motor notifacations to PMAR"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_SENDDEPTH": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Send depth notifacations to PMAR"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_PM_NDIVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Dive multiplier for PMAR"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
     }
     for dd in range(8):
-        netcdf_metadata_adds[f"log_PM_FREEKB_{dd:02d}"] = [
-            False,
-            "d",
-            {"description": f"Free diskspace on PMAR disk {dd:02d}, in kBytes"},
-            BaseNetCDF.nc_scalar,
-        ]
+        netcdf_metadata_adds[f"log_PM_FREEKB_{dd:02d}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": f"Free diskspace on PMAR disk {dd:02d}, in kBytes"},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     for cast, _ in FileMgr.cast_descr:
         for ch in ("", "_ch00", "_ch01"):
-            netcdf_metadata_adds[f"pmar_motordroppedblocks_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Number of blocks dropped due to motor moves"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_clipdroppedblocks_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Number of blocks dropped due to clipping"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_goodblocks_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Number of good blocks"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_totalclip_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Total number of samples clipped"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_totaldespike_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Total number of samples despiked"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_samplesprocessed_{cast}{ch}"] = [
-                False,
-                "i",
-                {
+            netcdf_metadata_adds[f"pmar_motordroppedblocks_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of blocks dropped due to motor moves"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_clipdroppedblocks_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of blocks dropped due to clipping"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_goodblocks_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of good blocks"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_totalclip_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of samples clipped"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_totaldespike_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of samples despiked"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_samplesprocessed_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": "Total number of samples processed (always a multiple of nfft/2)"
                 },
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_writeerrors_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Total number of file write errors"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_bufferfull_{cast}{ch}"] = [
-                False,
-                "i",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_writeerrors_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of file write errors"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_bufferfull_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": "Total number of samples dropped due to buffer overflow"
                 },
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_datafiles_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Total number of data files created"},
-                BaseNetCDF.nc_scalar,
-            ]
-            netcdf_metadata_adds[f"pmar_datafailedfiles_{cast}{ch}"] = [
-                False,
-                "i",
-                {"description": "Total number of data files that failed"},
-                BaseNetCDF.nc_scalar,
-            ]
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_datafiles_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of data files created"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            netcdf_metadata_adds[f"pmar_datafailedfiles_{cast}{ch}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of data files that failed"},
+                dims=BaseNetCDF.nc_scalar,
+            )
 
     for ch in ("", "_ch00", "_ch01"):
-        netcdf_metadata_adds[f"pmar_nfft{ch}"] = [
-            False,
-            "i",
-            {"description": "Size of FFT"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_navg{ch}"] = [
-            False,
-            "i",
-            {"description": "Number of blocks per ensemble"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_samplerate{ch}"] = [
-            False,
-            "d",
-            {"description": "Actual sample rate"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_container{ch}"] = [
-            False,
-            "c",
-            {"description": "Name of the containing directory"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_comment{ch}"] = [
-            False,
-            "c",
-            {"description": "Comment field"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_serialnum{ch}"] = [
-            False,
-            "c",
-            {"description": "PMAR boards serial number"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_osc{ch}"] = [
-            False,
-            "i",
-            {"description": "Oscillator setting"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_datawindow{ch}"] = [
-            False,
-            "d",
-            {"description": "Size in seconds of the signal stats window"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_clipmin{ch}"] = [
-            False,
-            "i",
-            {"description": "Signal value below which a negative clip is counted"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_clipmax{ch}"] = [
-            False,
-            "i",
-            {"description": "Signal value above which a postivie clip is counted"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_maxclipcount{ch}"] = [
-            False,
-            "i",
-            {"description": "Max number of clips allowed in a block"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_minblocksensemble{ch}"] = [
-            False,
-            "i",
-            {"description": "Minimum number of blocks contained in an ensemble"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_num_blocks{ch}"] = [
-            False,
-            "i",
-            {"description": "Number of blocks included in the ensemble"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_logmap{ch}"] = [
-            False,
-            "c",
-            {
+        netcdf_metadata_adds[f"pmar_nfft{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Size of FFT"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_navg{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Number of blocks per ensemble"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_samplerate{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Actual sample rate"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_container{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Name of the containing directory"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_comment{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Comment field"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_serialnum{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "PMAR boards serial number"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_osc{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Oscillator setting"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_datawindow{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Size in seconds of the signal stats window"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_clipmin{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Signal value below which a negative clip is counted"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_clipmax{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Signal value above which a postivie clip is counted"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_maxclipcount{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Max number of clips allowed in a block"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_minblocksensemble{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Minimum number of blocks contained in an ensemble"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_num_blocks{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Number of blocks included in the ensemble"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_logmap{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "Array describing the mapping from frequency to log averaged"
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_gain{ch}"] = [
-            False,
-            "d",
-            {"description": "Gain setting for recording (0 - 4)"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_gain0{ch}"] = [
-            False,
-            "d",
-            {"description": "Setting gain stage 0 in dB"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_gain1{ch}"] = [
-            False,
-            "d",
-            {"description": "Setting gain stage 1 in dB"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_cutoff{ch}"] = [
-            False,
-            "d",
-            {"description": "Low pass frequency in Hz"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_despikethreshold{ch}"] = [
-            False,
-            "d",
-            {"description": "Threshold for despiking in standard deviations"},
-            BaseNetCDF.nc_scalar,
-        ]
-        netcdf_metadata_adds[f"pmar_despikepasses{ch}"] = [
-            False,
-            "d",
-            {"description": "Number of times data depiker has been run"},
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_gain{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Gain setting for recording (0 - 4)"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_gain0{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Setting gain stage 0 in dB"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_gain1{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Setting gain stage 1 in dB"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_cutoff{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Low pass frequency in Hz"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_despikethreshold{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Threshold for despiking in standard deviations"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        netcdf_metadata_adds[f"pmar_despikepasses{ch}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Number of times data depiker has been run"},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     #       'pmar_nfft_ch01': [False, 'i', {'description':'Size of FFT'}, BaseNetCDF.nc_scalar],
     #       'pmar_navg_ch01': [False, 'i', {'description':'Number of blocks per ensemble'}, BaseNetCDF.nc_scalar],

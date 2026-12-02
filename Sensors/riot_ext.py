@@ -30,6 +30,7 @@ import typing
 
 import BaseNetCDF
 from BaseLog import log_debug, log_error, log_info
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -61,55 +62,55 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
         "known_files": [],
         # "known_files": ["atm.cfg", "riot.cfg", "rtcc.cfg"],
         "netcdf_metadata_adds": {
-            "log_RI_RECORDABOVE": [
-                False,
-                "d",
-                {
+            "log_RI_RECORDABOVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Depth above above which data is recorded",
                     "units": "meters",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RI_PROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RI_PROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RI_XMITPROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RI_XMITPROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RI_UPLOADMAX": [
-                False,
-                "d",
-                {"description": "Max size of file to upload"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RI_FREE": [
-                False,
-                "d",
-                {"description": "Free diskspace on CP, in bytes"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RI_STARTS": [
-                False,
-                "d",
-                {"description": "Number of times instrument was started"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RI_NDIVE": [
-                False,
-                "d",
-                {"description": "Instrumet active every nth dive"},
-                BaseNetCDF.nc_scalar,
-            ],
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RI_UPLOADMAX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Max size of file to upload"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RI_FREE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Free diskspace on CP, in bytes"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RI_STARTS": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Number of times instrument was started"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RI_NDIVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Instrumet active every nth dive"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
         },
     }
 

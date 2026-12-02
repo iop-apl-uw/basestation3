@@ -32,6 +32,7 @@ import typing
 import BaseNetCDF
 import Utils
 from BaseLog import log_error, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -100,172 +101,172 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
         "is_profile_ct": True,
         "eng_file_reader": eng_file_reader,
         "netcdf_metadata_adds": {
-            "legato": [
-                False,
-                "c",
-                {
+            "legato": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={
                     "long_name": "RBR Legato",
                     "nodc_name": "thermosalinograph",
                     "make_model": "RBR Legato",
                 },
-                BaseNetCDF.nc_scalar,
-            ],  # always scalar
-            f"{BaseNetCDF.nc_sg_cal_prefix}legato_sealevel": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),  # always scalar
+            f"{BaseNetCDF.nc_sg_cal_prefix}legato_sealevel": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Assumed value pressure reading at sealevel",
                     "units": "dbar * 1000",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            f"{BaseNetCDF.nc_sg_cal_prefix}legato_config": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            f"{BaseNetCDF.nc_sg_cal_prefix}legato_config": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Bitfield describing the legato configuration when run as a logdev",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_RECORDABOVE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_RECORDABOVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Depth above above which data is recorded",
                     "units": "meters",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_PROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_PROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_XMITPROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_XMITPROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which profile to transmit snippet file back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_INTERVAL": [
-                False,
-                "d",
-                {"description": "Sampling rate (seconds)"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_UPLOADMAX": [
-                False,
-                "d",
-                {"description": "Max upload size (bytes)"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_STARTS": [
-                False,
-                "d",
-                {"description": "Numbers of times started"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RB_NDIVE": [
-                False,
-                "d",
-                {"description": "Dive multiplier"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "legato_time": [
-                True,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_INTERVAL": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Sampling rate (seconds)"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_UPLOADMAX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Max upload size (bytes)"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_STARTS": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Numbers of times started"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RB_NDIVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Dive multiplier"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "legato_time": NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "time",
                     "units": "seconds since 1970-1-1 00:00:00",
                     "description": "CTD sample time in GMT epoch format",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_conductivity": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_conductivity": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_electrical_conductivity",
                     "units": "mS/cm",
                     "description": "CTD reported conductivity",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_temperature": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_temperature": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_temperature",
                     "units": "degrees_Celsius",
                     "description": "CTD reported temperature",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_pressure": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_pressure": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "pressure",
                     "units": "dbar",
                     "description": "CTD reported pressure",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_sea_pressure": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_sea_pressure": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_pressure",
                     "units": "dbar",
                     "description": "CTD reported sea pressure",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_depth": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_depth": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "depth",
                     "units": "meters",
                     "description": "CTD reported depth",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_salinity": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_salinity": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "salinity",
                     "units": "PSU",
                     "description": "CTD calculated salinity",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_counts": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_counts": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "counts",
                     "units": "counts",
                     "description": "CTD reported counts",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
-            "legato_cond_cell_temp": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
+            "legato_cond_cell_temp": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "cond_cell_temp",
                     "units": "dbar",
                     "description": "CTD cell temperature",
                 },
-                (BaseNetCDF.nc_legato_data_info,),
-            ],
+                dims=(BaseNetCDF.nc_legato_data_info,),
+            ),
         },
     }
 

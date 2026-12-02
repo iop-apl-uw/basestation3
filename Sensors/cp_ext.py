@@ -34,6 +34,7 @@ from scipy.io import loadmat
 import BaseNetCDF
 import Utils
 from BaseLog import log_debug, log_error, log_info
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -76,157 +77,157 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
         "known_files": ["NCP_GO"],
         "known_mailer_tags": ["mat", "ad2cp"],
         "netcdf_metadata_adds": {
-            "log_CP_RECORDABOVE": [
-                False,
-                "d",
-                {
+            "log_CP_RECORDABOVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Depth above above which data is recorded",
                     "units": "meters",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_CP_PROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_CP_PROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_CP_XMITPROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_CP_XMITPROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_CP_UPLOADMAX": [
-                False,
-                "d",
-                {"description": "Max size of file to upload"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_CP_FREE": [
-                False,
-                "d",
-                {"description": "Free diskspace on CP, in bytes"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_CP_STARTS": [
-                False,
-                "d",
-                {"description": "Number of times instrument was started"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_CP_NDIVE": [
-                False,
-                "d",
-                {"description": "Instrumet active every nth dive"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "cp_pressure": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_CP_UPLOADMAX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Max size of file to upload"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_CP_FREE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Free diskspace on CP, in bytes"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_CP_STARTS": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Number of times instrument was started"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_CP_NDIVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Instrumet active every nth dive"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "cp_pressure": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_pressure",
                     "units": "dbar",
                     "description": "Pressure as reported by the CP",
                 },
-                (nc_cp_data_info,),
-            ],
-            "cp_heading": [
-                False,
-                "d",
-                {"standard_name": "heading", "units": "degrees", "description": " "},
-                (nc_cp_data_info,),
-            ],
-            "cp_pitch": [
-                False,
-                "d",
-                {"standard_name": "pitch", "units": "degrees", "description": " "},
-                (nc_cp_data_info,),
-            ],
-            "cp_roll": [
-                False,
-                "d",
-                {"standard_name": "roll", "units": "degrees", "description": " "},
-                (nc_cp_data_info,),
-            ],
-            "cp_temperature": [
-                False,
-                "d",
-                {
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_heading": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"standard_name": "heading", "units": "degrees", "description": " "},
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_pitch": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"standard_name": "pitch", "units": "degrees", "description": " "},
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_roll": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"standard_name": "roll", "units": "degrees", "description": " "},
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_temperature": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_temperature",
                     "units": "degrees_Celsius",
                     "description": "Termperature as reported by the CP",
                 },
-                (nc_cp_data_info,),
-            ],
-            "cp_magX": [
-                False,
-                "d",
-                {"units": "counts", "description": "Magnetometer X"},
-                (nc_cp_data_info,),
-            ],
-            "cp_magY": [
-                False,
-                "d",
-                {"units": "counts", "description": "Magnetometer Y"},
-                (nc_cp_data_info,),
-            ],
-            "cp_magZ": [
-                False,
-                "d",
-                {"units": "counts", "description": "Magnetometer Z"},
-                (nc_cp_data_info,),
-            ],
-            "cp_time": [
-                False,
-                "d",
-                {
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_magX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"units": "counts", "description": "Magnetometer X"},
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_magY": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"units": "counts", "description": "Magnetometer Y"},
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_magZ": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"units": "counts", "description": "Magnetometer Z"},
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_time": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "time",
                     "units": "seconds since 1970-1-1 00:00:00",
                     "description": "CP time in GMT epoch format",
                 },
-                (nc_cp_data_info,),
-            ],
-            "cp_velX": [
-                False,
-                "d",
-                {"units": "???", "description": "Velocity along X-axis"},
-                (nc_cp_data_info, nc_cp_cell_info),
-            ],
-            "cp_velY": [
-                False,
-                "d",
-                {"units": "???", "description": "Velocity along Y-axis"},
-                (nc_cp_data_info, nc_cp_cell_info),
-            ],
-            "cp_velZ": [
-                False,
-                "d",
-                {"units": "???", "description": "Velocity along Z-azis"},
-                (nc_cp_data_info, nc_cp_cell_info),
-            ],
-            "cp_blanking": [
-                False,
-                "d",
-                {"description": "Blanking distance", "units": "cm"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "cp_cellSize": [
-                False,
-                "d",
-                {"description": "Size of cells", "units": "mm"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "cp_coordinateSystem": [
-                False,
-                "d",
-                {"description": "Coordinate system for velocity"},
-                BaseNetCDF.nc_scalar,
-            ],
+                dims=(nc_cp_data_info,),
+            ),
+            "cp_velX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"units": "???", "description": "Velocity along X-axis"},
+                dims=(nc_cp_data_info, nc_cp_cell_info),
+            ),
+            "cp_velY": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"units": "???", "description": "Velocity along Y-axis"},
+                dims=(nc_cp_data_info, nc_cp_cell_info),
+            ),
+            "cp_velZ": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"units": "???", "description": "Velocity along Z-azis"},
+                dims=(nc_cp_data_info, nc_cp_cell_info),
+            ),
+            "cp_blanking": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Blanking distance", "units": "cm"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "cp_cellSize": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Size of cells", "units": "mm"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "cp_coordinateSystem": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Coordinate system for velocity"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
         },
     }
 

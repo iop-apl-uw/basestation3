@@ -30,6 +30,7 @@ import BaseNetCDF
 import Utils
 import Utils2
 from BaseLog import log_error
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -61,77 +62,77 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
 
     # results are computed in MDP
     meta_data_adds = {
-        "legato": [
-            False,
-            "c",
-            {
+        "legato": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": "underway thermosalinograph",
                 "nodc_name": "thermosalinograph",
                 "make_model": "unpumped RBR Legato",
             },
-            BaseNetCDF.nc_scalar,
-        ],  # always scalar
+            dims=BaseNetCDF.nc_scalar,
+        ),  # always scalar
         # legato via truck
-        "eng_rbr_conduc": [
-            "f",
-            "d",
-            {
+        "eng_rbr_conduc": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_electrical_conductivity",
                 "units": "mS/cm",
                 "description": "Conductivity as reported by the instrument",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_rbr_temp": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_rbr_temp": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_temperature",
                 "units": "degrees_Celsius",
                 "description": "Termperature (in situ) as reported by the instrument",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_rbr_salnity": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_rbr_salnity": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_salinity",
                 "units": "PSU",
                 "description": "Salinity as reported by the instrument",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_rbr_conducTemp": [
-            False,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_rbr_conducTemp": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_rbr_pressure": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_rbr_pressure": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_pressure",
                 "units": "dbar",
                 "description": "CTD reported pressure",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_rbr_depth": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_rbr_depth": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "positive": "down",
                 "units": "m",
                 "description": "Measured vertical distance below the surface",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
         # legato via truck, but ignored: with ignore_truck_legato set in
         # sg_calib_constants, remap_engfile_columns_netcdf() renames the truck
         # rbr_* columns to ignore_rbr_* so nothing processes them (e.g. a
@@ -141,15 +142,15 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
         # for every dive. No standard_name, so CF tools don't mistake them
         # for the glider's primary T/S; not included in mission profiles.
         **{
-            f"eng_ignore_rbr_{col}": [
-                False,
-                "d",
-                {
+            f"eng_ignore_rbr_{col}": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "units": units,
                     "description": f"{desc} (truck legato - ignored for processing: ignore_truck_legato set)",
                 },
-                (BaseNetCDF.nc_sg_data_info,),
-            ]
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            )
             for col, units, desc in (
                 ("conduc", "mS/cm", "Conductivity as reported by the instrument"),
                 ("temp", "degrees_Celsius", "Temperature (in situ) as reported by the instrument"),
@@ -158,76 +159,76 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             )
         },
         # legato via scicon
-        "legato_time": [
-            True,
-            "d",
-            {
+        "legato_time": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "legato time in GMT epoch format",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
-        "legato_conduc": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
+        "legato_conduc": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_electrical_conductivity",
                 "units": "mS/cm",
                 "description": "Conductivity as reported by the instrument",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
-        "legato_temp": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
+        "legato_temp": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_temperature",
                 "units": "degrees_Celsius",
                 "description": "Temperature (in situ) as reported by the instrument",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
-        "legato_salinity": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
+        "legato_salinity": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_salinity",
                 "units": "PSU",
                 "description": "Salinity as reported by the instrument",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
-        "legato_conducTemp": [
-            False,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
+        "legato_conducTemp": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
-        "legato_pressure": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
+        "legato_pressure": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_pressure",
                 "units": "dbar",
                 "description": "CTD reported pressure",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
-        "legato_depth": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
+        "legato_depth": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "positive": "down",
                 "units": "m",
                 "description": "Measured vertical distance below the surface",
             },
-            (BaseNetCDF.nc_legato_data_info,),
-        ],
+            dims=(BaseNetCDF.nc_legato_data_info,),
+        ),
     }
     meta_data_adds |= Utils2.add_scicon_stats("legato")
     init_dict[module_name] = {"netcdf_metadata_adds": meta_data_adds}

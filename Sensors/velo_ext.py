@@ -30,6 +30,7 @@ import numpy as np
 import BaseNetCDF
 from BaseLog import log_error, log_warning
 from MakeDiveProfiles import compute_dac, compute_displacements
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -67,166 +68,176 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
     )  # could be scicon or eng
     init_dict[module_name] = {
         "netcdf_metadata_adds": {
-            "velo": [
-                False,
-                "c",
-                {"long_name": "speed measurement", "make_model": "AEM1-G-ZR"},
-                BaseNetCDF.nc_scalar,
-            ],  # always scalar
-            "sg_cal_velo_A": [False, "d", {}, BaseNetCDF.nc_scalar],
-            "sg_cal_velo_B": [False, "d", {}, BaseNetCDF.nc_scalar],
-            "eng_velo_c0": [
-                "f",
-                "d",
-                {
+            "velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"long_name": "speed measurement", "make_model": "AEM1-G-ZR"},
+                dims=BaseNetCDF.nc_scalar,
+            ),  # always scalar
+            "sg_cal_velo_A": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "sg_cal_velo_B": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "eng_velo_c0": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "units": "counts",
                     "description": "Counts",
                     "instrument": "velo",
                 },
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
-            "eng_velo_c1": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
+            "eng_velo_c1": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "units": "counts",
                     "description": "Counts",
                     "instrument": "velo",
                 },
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
-            "eng_velo_c2": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
+            "eng_velo_c2": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "units": "counts",
                     "description": "Counts",
                     "instrument": "velo",
                 },
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
-            "eng_velo_c3": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
+            "eng_velo_c3": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "units": "counts",
                     "description": "Counts",
                     "instrument": "velo",
                 },
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
-            "velo_time": [
-                True,
-                "d",
-                {
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
+            "velo_time": NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "time",
                     "units": "seconds since 1970-1-1 00:00:00",
                     "description": "Velo time in GMT epoch format",
                 },
-                (nc_velo_data_info,),
-            ],
+                dims=(nc_velo_data_info,),
+            ),
             # derived results
-            nc_velo_time_var: [
-                True,
-                "d",
-                {
+            nc_velo_time_var: NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "time",
                     "units": "seconds since 1970-1-1 00:00:00",
                     "description": "time for AEM velocometer in GMT epoch format",
                 },
-                (nc_velo_results_info,),
-            ],
-            "velo_speed": [
-                "f",
-                "d",
-                {
+                dims=(nc_velo_results_info,),
+            ),
+            "velo_speed": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "standard_name": "speed",
                     "units": "cm/s",
                     "description": "Mean raw speed of vehicle along its axis",
                 },
-                (nc_velo_results_info,),
-            ],
-            "velo_speed_std": [
-                "f",
-                "d",
-                {
+                dims=(nc_velo_results_info,),
+            ),
+            "velo_speed_std": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "units": "cm/s",
                     "description": "Standard deviation of raw speeds of vehicle along its axis",
                 },
-                (nc_velo_results_info,),
-            ],
-            "horz_speed_velo": [
-                False,
-                "d",
-                {
+                dims=(nc_velo_results_info,),
+            ),
+            "horz_speed_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Vehicle horizontal speed based on velo",
                     "units": "cm/s",
                 },
-                (nc_velo_results_info,),
-            ],
-            "vert_speed_velo": [
-                False,
-                "d",
-                {
+                dims=(nc_velo_results_info,),
+            ),
+            "vert_speed_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Vehicle vertical speed based on velo",
                     "units": "cm/s",
                 },
-                (nc_velo_results_info,),
-            ],
-            "flight_avg_speed_east_velo": [
-                False,
-                "d",
-                {
+                dims=(nc_velo_results_info,),
+            ),
+            "flight_avg_speed_east_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "units": "m/s",
                     "description": "Eastward component of flight average speed based on velo",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "flight_avg_speed_north_velo": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "flight_avg_speed_north_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "units": "m/s",
                     "description": "Northward component of flight average speed based on velo",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "north_displacement_velo": [
-                False,
-                "d",
-                {"description": "Northward displacement from velo", "units": "meters"},
-                (nc_velo_results_info,),
-            ],
-            "east_displacement_velo": [
-                False,
-                "d",
-                {"description": "Eastward displacement from velo", "units": "meters"},
-                (nc_velo_results_info,),
-            ],
-            "depth_avg_curr_east_velo": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "north_displacement_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Northward displacement from velo", "units": "meters"},
+                dims=(nc_velo_results_info,),
+            ),
+            "east_displacement_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Eastward displacement from velo", "units": "meters"},
+                dims=(nc_velo_results_info,),
+            ),
+            "depth_avg_curr_east_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "units": "m/s",
                     "description": "Eastward component of depth-average current based on velo",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "depth_avg_curr_north_velo": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "depth_avg_curr_north_velo": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "units": "m/s",
                     "description": "Northward component of depth-average current based on velo",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
+                dims=BaseNetCDF.nc_scalar,
+            ),
         }
     }
     return 0

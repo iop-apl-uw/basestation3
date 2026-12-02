@@ -177,6 +177,26 @@ initialization.  Serdev devices can supply the meta data as part of the .cnf
 file in specially formatted comments.  Scicon based instruments and loggers
 require a python based extension to provide this meta data.
 
+In an extension, each variable is a `NcVarMeta` (`NcVarMeta.py`) in the `netcdf_metadata_adds` dictionary:
+
+```python
+from NcVarMeta import NcVarMeta
+
+"eng_mysensor_volts": NcVarMeta(
+    include_in_mission_profile=False,  # True: in the mission files; a type code ("f"): yes, as that type
+    nc_data_type="d",
+    attributes={"units": "V", "description": "Sensor voltage", "_FillValue": BaseNetCDF.nc_nan},
+    dims=(BaseNetCDF.nc_sg_data_info,),  # BaseNetCDF.nc_scalar for a single value
+),
+```
+
+The older 4-element list (the same four values, in that order) is still accepted. An entry that isn't valid is
+logged as an error naming the extension, variable and field, and only that variable is skipped.
+
+In a `.cnf` file, each comment line is a variable name and the four values, e.g.
+`#('eng_mysensor_volts', [True, 'd', {'units': 'V', '_FillValue': nc_nan}, (nc_sg_data_info,)])`. The values are
+python literals, plus the names `nc_nan`, `nc_scalar` and `nc_sg_data_info`; calls and expressions aren't allowed.
+
 ## .dat to .eng conversion
 
 ### Serdev and Scicon

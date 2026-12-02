@@ -47,6 +47,7 @@ import QC
 import Sensors
 import Utils
 from BaseLog import BaseLogger, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 DEBUG_PDB = False
 
@@ -133,44 +134,44 @@ def init_extension(
 
     init_dict[module_name] = {
         "netcdf_metadata_adds": {
-            "temperature_adjusted": [
-                "f",
-                "d",
-                {
+            "temperature_adjusted": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_temperature",
                     "units": "degrees_Celsius",
                     "description": "Termperature (in situ) corrected for thermistor first-order lag, with offset applied",
                 },
-                (BaseNetCDF.nc_ctd_results_info,),
-            ],
-            "salinity_adjusted": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_ctd_results_info,),
+            ),
+            "salinity_adjusted": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_salinity",
                     "units": "PSU",
                     "description": "Salinity corrected for thermal-inertia effects (PSU)",
                 },
-                (BaseNetCDF.nc_ctd_results_info,),
-            ],
-            "temperature_adjusted_qc": [
-                True,
-                QC.nc_qc_type,
-                {
+                dims=(BaseNetCDF.nc_ctd_results_info,),
+            ),
+            "temperature_adjusted_qc": NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type=QC.nc_qc_type,
+                attributes={
                     "units": "qc_flag",
                     "description": "Whether to trust each corrected temperature_adjusted value",
                 },
-                (BaseNetCDF.nc_ctd_results_info,),
-            ],
-            "salinity_adjusted_qc": [
-                True,
-                QC.nc_qc_type,
-                {
+                dims=(BaseNetCDF.nc_ctd_results_info,),
+            ),
+            "salinity_adjusted_qc": NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type=QC.nc_qc_type,
+                attributes={
                     "units": "qc_flag",
                     "description": "Whether to trust each corrected salinity_adjusted value",
                 },
-                (BaseNetCDF.nc_ctd_results_info,),
-            ],
+                dims=(BaseNetCDF.nc_ctd_results_info,),
+            ),
         }
     }
 

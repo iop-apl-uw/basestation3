@@ -32,6 +32,7 @@ import typing
 import BaseNetCDF
 import Strip1A
 from BaseLog import log_error
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -57,39 +58,49 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
     init_dict[module_name] = {
         "logger_prefix": "rs",
         "netcdf_metadata_adds": {
-            "log_RS_RECORDABOVE": [
-                False,
-                "d",
-                {
+            "log_RS_RECORDABOVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Depth above above which data is recorded",
                     "units": "meters",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RS_PROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RS_PROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RS_XMITPROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RS_XMITPROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RS_UPLOADMAX": [
-                False,
-                "d",
-                {"description": "Max size in bytes to uplaod to the basestation"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_RS_STARTS": [False, "d", {}, BaseNetCDF.nc_scalar],
-            "log_RS_NDIVE": [False, "d", {}, BaseNetCDF.nc_scalar],
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RS_UPLOADMAX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Max size in bytes to uplaod to the basestation"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RS_STARTS": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_RS_NDIVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={},
+                dims=BaseNetCDF.nc_scalar,
+            ),
         },
     }
 

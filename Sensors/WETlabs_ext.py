@@ -31,6 +31,7 @@ import BaseNetCDF
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -252,13 +253,13 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
         log_error("No datafile supplied for init_sensors - version mismatch?")
         return -1
 
-    meta_data_adds: dict[str, list] = {
-        "sg_cal_remap_wetlabs_eng_cols": [
-            False,
-            "c",
-            {"description": "Dictionary for remapping eng files"},
-            BaseNetCDF.nc_scalar,
-        ],
+    meta_data_adds: dict[str, NcVarMeta] = {
+        "sg_cal_remap_wetlabs_eng_cols": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Dictionary for remapping eng files"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
     }
     for canonical_instrument, instrument_synonyms in instruments_d.items():
         # create data info
@@ -291,41 +292,41 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
         # create the instrument variable
         # NOTE can't add empty strings netcdf.py dies so
         # DEAD 'ancillary_variables':'', # no calib constants
-        md = [
-            False,
-            "c",
-            {
+        md = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": "underway backscatter fluorescence puck",
                 "make_model": "Wetlabs backscatter fluorescence puck",
             },
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
         meta_data_adds[canonical_instrument] = md
         # for scicon data time var
-        md = [
-            True,
-            "d",
-            {
+        md = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "%s time in GMT epoch format" % canonical_instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         meta_data_adds[data_time_var] = md
 
         # for any results
-        md = [
-            True,
-            "d",
-            {
+        md = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "%s result time in GMT epoch format"
                 % canonical_instrument,
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         meta_data_adds[results_time_var] = md
 
         meta_data_adds |= Utils2.add_scicon_stats(canonical_instrument)
@@ -338,29 +339,29 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             # CRITICAL this must match what the remapper produces
             data_var = "%s_%s" % (canonical_instrument, canonical_column)
             eng_data_var = "%s%s" % (BaseNetCDF.nc_sg_eng_prefix, data_var)
-            md = [
-                "f",
-                "d",
-                {
+            md = NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "description": "%s as reported by instrument" % name,
                     "instrument": canonical_instrument,
                 },
-                (BaseNetCDF.nc_sg_data_info,),
-            ]
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            )
             meta_data_adds[eng_data_var] = md
 
             scicon_data_var = "%s" % data_var
-            md = [
-                "f",
-                "d",
-                {
+            md = NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "_FillValue": BaseNetCDF.nc_nan,
                     "description": "%s as reported by instrument" % name,
                     "instrument": canonical_instrument,
                 },
-                (data_info,),
-            ]
+                dims=(data_info,),
+            )
             meta_data_adds[scicon_data_var] = md  # scicon
             units = defn_d["units"]
             if units is not None:
@@ -377,20 +378,25 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
                         "%s using manufacturer-supplied dark counts and scaling factor"
                         % name
                     )
-                md = [
-                    "f",
-                    "d",
-                    {
+                md = NcVarMeta(
+                    include_in_mission_profile="f",
+                    nc_data_type="d",
+                    attributes={
                         "_FillValue": BaseNetCDF.nc_nan,
                         "units": units,
                         "description": descr,
                     },
-                    (results_info,),
-                ]
+                    dims=(results_info,),
+                )
                 meta_data_adds[results_var] = md
                 # to support the adjusted variable above and record for posterity what the cal sheet said
                 # Not all of these are used for processing
-                md = [False, "d", {}, BaseNetCDF.nc_scalar]
+                md = NcVarMeta(
+                    include_in_mission_profile=False,
+                    nc_data_type="d",
+                    attributes={},
+                    dims=BaseNetCDF.nc_scalar,
+                )
                 dark_counts_var = "%s_%s_dark_counts" % (
                     canonical_instrument,
                     canonical_column,
@@ -440,12 +446,12 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
                 ]
 
     calib_var = "calibcomm_wetlabs"
-    meta_data_adds["%s%s" % (BaseNetCDF.nc_sg_cal_prefix, calib_var)] = [
-        False,
-        "c",
-        {},
-        BaseNetCDF.nc_scalar,
-    ]  # for all installed wetlabs
+    meta_data_adds["%s%s" % (BaseNetCDF.nc_sg_cal_prefix, calib_var)] = NcVarMeta(
+        include_in_mission_profile=False,
+        nc_data_type="c",
+        attributes={},
+        dims=BaseNetCDF.nc_scalar,
+    )  # for all installed wetlabs
     if display_sg_calib_vars:
         print("%% Declare sensor calibration information as shown")
         print(

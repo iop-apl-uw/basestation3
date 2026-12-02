@@ -33,6 +33,7 @@
 # This is the place for routines that depend on other basestation modules that in turn
 # depend on other modules (with possible circular references).
 
+import ast
 import collections
 import contextlib
 import pathlib
@@ -45,10 +46,36 @@ import BaseOpts
 import CalibConst
 import Utils
 from BaseLog import log_debug, log_error, log_warning
+from NcVarMeta import NcVarMeta
 
 col_ncmeta_map_type = collections.namedtuple(
     "col_ncmeta_map_type", ["nc_var_name", "nc_meta_str"]
 )
+
+
+def parse_cnf_metadata(text: str) -> tuple:
+    """Parses the netCDF metadata in a .cnf comment line: python literals, plus the names below.
+
+    Anything else (a call, an expression) is a ValueError from ast, and text that isn't python a SyntaxError.
+
+    Args:
+        text: The line's text, e.g. "('eng_x', [False, 'd', {'units': 'V'}, nc_scalar])".
+
+    Returns:
+        The variable's name and its declaration (or a register_sensor_dim_info... name and its arguments).
+    """
+    names = {
+        "nc_nan": BaseNetCDF.nc_nan,
+        "nc_scalar": BaseNetCDF.nc_scalar,
+        "nc_sg_data_info": BaseNetCDF.nc_sg_data_info,
+    }
+
+    class Names(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name) -> ast.expr:
+            # literal_eval gives back whatever value a Constant holds
+            return ast.Constant(names[node.id]) if node.id in names else node  # ty: ignore[invalid-argument-type]
+
+    return ast.literal_eval(Names().visit(ast.parse(text, mode="eval")))
 
 
 def read_cnf_file(
@@ -131,35 +158,22 @@ def read_cnf_file(
             if cl.startswith("(") and cl.endswith(")"):
                 # nc meta data adds are potentially included as comments
                 # Looks like dimension register - just stash the line
-                cnf_eval_dict = {
-                    "nc_nan": BaseNetCDF.nc_nan,
-                    "nc_scalar": BaseNetCDF.nc_scalar,
-                    "nc_sg_data_info": BaseNetCDF.nc_sg_data_info,
-                }
                 try:
-                    # pylint: disable=eval-used
-                    tmp = col_ncmeta_map_type(*eval(cl, cnf_eval_dict))
-                except Exception:
-                    log_error(
-                        "Error processing nc meta data in %s (%s)"
-                        % (conf_file_name, conf_line),
-                        "exc",
-                    )
+                    tmp = col_ncmeta_map_type(*parse_cnf_metadata(cl))
+                except Exception as e:
+                    log_error(f"Error processing nc meta data in {conf_file_name} ({conf_line}): {e}")
                 else:
-                    # Confirm format
-                    if tmp.nc_var_name.startswith("register_sensor_dim_info") or (
-                        len(tmp.nc_meta_str) == 4
-                        and isinstance(tmp.nc_meta_str[0], bool)
-                        and isinstance(tmp.nc_meta_str[1], str)
-                        and isinstance(tmp.nc_meta_str[2], dict)
-                        and isinstance(tmp.nc_meta_str[3], tuple)
-                    ):
+                    if tmp.nc_var_name.startswith("register_sensor_dim_info"):
                         nc_meta_dict[tmp.nc_var_name] = tmp.nc_meta_str
                     else:
-                        log_error(
-                            "netcdf meta data in %s (%s) is not formed correctly"
-                            % (conf_file_name, conf_line)
-                        )
+                        try:
+                            nc_meta_dict[tmp.nc_var_name] = NcVarMeta.from_entry(
+                                tmp.nc_var_name, tmp.nc_meta_str
+                            )
+                        except ValueError as e:
+                            log_error(
+                                f"netcdf meta data in {conf_file_name} ({conf_line}) is not formed correctly: {e}"
+                            )
             continue  # next line
         # parameter=value line
         conf_elts = conf_line.split("=")
@@ -290,18 +304,18 @@ def add_scicon_stats(instrument: str) -> dict:
         True,
         None,
     )
-    meta_data_adds[f"{instrument}_auxdata_time"] = [
-        False,
-        "d",
-        {"description": f"{instrument} epoch time for auxdat"},
-        (nc_instrument_auxdata_info,),
-    ]
-    meta_data_adds[f"{instrument}_auxdata_data"] = [
-        False,
-        "c",
-        {"description": f"{instrument} auxdata %s"},
-        (nc_instrument_auxdata_info,),
-    ]
+    meta_data_adds[f"{instrument}_auxdata_time"] = NcVarMeta(
+        include_in_mission_profile=False,
+        nc_data_type="d",
+        attributes={"description": f"{instrument} epoch time for auxdat"},
+        dims=(nc_instrument_auxdata_info,),
+    )
+    meta_data_adds[f"{instrument}_auxdata_data"] = NcVarMeta(
+        include_in_mission_profile=False,
+        nc_data_type="c",
+        attributes={"description": f"{instrument} auxdata %s"},
+        dims=(nc_instrument_auxdata_info,),
+    )
 
     for cast, tag in (
         ("truck", "truck"),
@@ -310,77 +324,77 @@ def add_scicon_stats(instrument: str) -> dict:
         ("c", "loiter"),
         ("d", "surfaceloiter"),
     ):
-        meta_data_adds["%s_ontime_%s" % (instrument, cast)] = [
-            False,
-            "d",
-            {
+        meta_data_adds["%s_ontime_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "%s total time turned on %s" % (instrument, tag),
                 "units": "secs",
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_pumptime_%s" % (instrument, cast)] = [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_pumptime_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "%s total time pump was turned on %s"
                 % (instrument, tag),
                 "units": "secs",
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_samples_%s" % (instrument, cast)] = [
-            False,
-            "i",
-            {"description": "%s total number of samples taken %s" % (instrument, tag)},
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_timeouts_%s" % (instrument, cast)] = [
-            False,
-            "i",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_samples_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "%s total number of samples taken %s" % (instrument, tag)},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_timeouts_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "%s total number of samples timed out on %s"
                 % (instrument, tag)
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_timeouts_times_%s" % (instrument, cast)] = [
-            False,
-            "c",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_timeouts_times_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 # Do not specify - xarray gets horribly confused if the units are supplied
                 # "units": "seconds since 1970-1-1 00:00:00",
                 "description": "%s epoch times for of timeouts %s" % (instrument, tag),
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_errors_%s" % (instrument, cast)] = [
-            False,
-            "i",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_errors_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "%s total number of samples errored out on %s"
                 % (instrument, tag)
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_starttime_%s" % (instrument, cast)] = [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_starttime_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "%s epoch time for start of profile %s"
                 % (instrument, tag),
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds["%s_stoptime_%s" % (instrument, cast)] = [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds["%s_stoptime_%s" % (instrument, cast)] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "%s epoch time for end of profile %s"
                 % (instrument, tag),
             },
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     return meta_data_adds
 

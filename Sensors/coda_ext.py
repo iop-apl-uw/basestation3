@@ -31,6 +31,7 @@ import BaseNetCDF
 import Utils
 import Utils2
 from BaseLog import log_error, log_warning
+from NcVarMeta import NcVarMeta
 from QC import (
     # QC_BAD,
     QC_GOOD,
@@ -68,18 +69,18 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
 
     for instrument in instruments:
         # Calibration string
-        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}calibcomm_{instrument}"] = [
-            False,
-            "c",
-            {},
-            BaseNetCDF.nc_scalar,
-        ]
-        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}{instrument}_c0"] = [
-            False,
-            "d",
-            {},
-            BaseNetCDF.nc_scalar,
-        ]
+        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}calibcomm_{instrument}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}{instrument}_c0"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
         # create data info
         data_info = f"{instrument}_data_info"
@@ -102,197 +103,197 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             instrument,
         )
 
-        md = [
-            False,
-            "c",
-            {
+        md = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": f"underway {instrument}",
                 "nodc_name": instrument,
                 "make_model": f"RBR {instrument}",
             },
-            BaseNetCDF.nc_scalar,
-        ]  # always scalar
+            dims=BaseNetCDF.nc_scalar,
+        )  # always scalar
         meta_data_adds[instrument] = md
 
         # instrument sensor inputs
         eng_tuple = (BaseNetCDF.nc_sg_eng_prefix, instrument)
         eng_uncomp_o2_var = f"{instrument}_uncompensated_O2"
         md_var = "%s%s" % (BaseNetCDF.nc_sg_eng_prefix, eng_uncomp_o2_var)
-        meta_data_adds[md_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[md_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data,"
                 + "assuming optode temperature but without pressure or salinity correction",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
 
         eng_comp_o2_var = f"{instrument}_compensated_O2"
         md_var = f"{BaseNetCDF.nc_sg_eng_prefix}{eng_comp_o2_var}"
-        meta_data_adds[md_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[md_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data,"
                 + "corrected with ctd temperature, pressure and salinity",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
-        meta_data_adds["%s%s_O2_sat" % eng_tuple] = [
-            False,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
+        meta_data_adds["%s%s_O2_sat" % eng_tuple] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
-        meta_data_adds["%s%s_temp" % eng_tuple] = [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
+        meta_data_adds["%s%s_temp" % eng_tuple] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
-        meta_data_adds["%s%s_phase" % eng_tuple] = [
-            False,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
+        meta_data_adds["%s%s_phase" % eng_tuple] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
 
         # from scicon eng file
         scicon_time_var = "%s_time" % instrument
-        meta_data_adds[scicon_time_var] = [
-            True,
-            "d",
-            {
+        meta_data_adds[scicon_time_var] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "%s time in GMT epoch format" % instrument,
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         scicon_uncomp_o2_var = "%s_uncompensated_O2" % instrument
-        meta_data_adds[scicon_uncomp_o2_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[scicon_uncomp_o2_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data,"
                 + " assuming coda temperature but without pressure or salinity correction",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         scicon_comp_o2_var = "%s_compensated_O2" % instrument
-        meta_data_adds[scicon_comp_o2_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[scicon_comp_o2_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data,"
                 + " assuming coda temperature with fixed pressure and salinity correction",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
-        meta_data_adds["%s_O2_sat" % instrument] = [
-            "f",
-            "d",
-            {
+            dims=(data_info,),
+        )
+        meta_data_adds["%s_O2_sat" % instrument] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         # NOTE scicon renaming: not, e.g., aa4330_Temp
-        meta_data_adds["%s_temp" % instrument] = [
-            "f",
-            "d",
-            {
+        meta_data_adds["%s_temp" % instrument] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
-        meta_data_adds["%s_phase" % instrument] = [
-            "f",
-            "d",
-            {
+            dims=(data_info,),
+        )
+        meta_data_adds["%s_phase" % instrument] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
 
         # derived results
-        meta_data_adds[results_time_var] = [
-            True,
-            "d",
-            {
+        meta_data_adds[results_time_var] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "time for %s in GMT epoch format" % instrument,
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         results_do_var = f"{instrument}_dissolved_oxygen"
-        meta_data_adds[results_do_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[results_do_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "standard_name": "mole_concentration_of_dissolved_molecular_oxygen_in_sea_water",
                 "units": "micromoles/kg",
                 "description": "Dissolved oxygen concentration, calculated from code uncompensated OS corrected for salininty and depth",
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         results_do_qc_var = "%s_dissolved_oxygen_qc" % instrument
-        meta_data_adds[results_do_qc_var] = [
-            False,
-            nc_qc_type,
-            {
+        meta_data_adds[results_do_qc_var] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each coda dissolved oxygen value",
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
 
         results_overall_qc_var = f"{instrument}_qc"
-        meta_data_adds[results_overall_qc_var] = [
-            False,
-            nc_qc_type,
-            {
+        meta_data_adds[results_overall_qc_var] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": f"Whether to trust the {instrument} results",
             },
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
 
         meta_data_adds |= Utils2.add_scicon_stats(instrument)
 

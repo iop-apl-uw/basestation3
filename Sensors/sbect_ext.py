@@ -29,6 +29,7 @@ import typing
 import BaseNetCDF
 import Utils2
 from BaseLog import log_error
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -56,68 +57,68 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
     # results are computed in MDP
     init_dict[module_name] = {
         "netcdf_metadata_adds": {
-            "sbe41": [
-                False,
-                "c",
-                {
+            "sbe41": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={
                     "long_name": "underway thermosalinograph",
                     "nodc_name": "thermosalinograph",
                     "make_model": "unpumped Seabird SBE41",
                 },
-                BaseNetCDF.nc_scalar,
-            ],  # always scalar
+                dims=BaseNetCDF.nc_scalar,
+            ),  # always scalar
             # TODO do we want to include these in MMP/MMT? NO, because there is derived data instead
             # add 'As reported by instrument'?
             # add 'comment':'Values are reported freqences'
             # standard unpumped CT in eng file
-            "eng_condFreq": [
-                False,
-                "d",
-                {"description": "As reported by the instrument", "instrument": "sbe41"},
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
-            "eng_tempFreq": [
-                False,
-                "d",
-                {"description": "As reported by the instrument", "instrument": "sbe41"},
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
+            "eng_condFreq": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "As reported by the instrument", "instrument": "sbe41"},
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
+            "eng_tempFreq": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "As reported by the instrument", "instrument": "sbe41"},
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
             # SailCT in eng file (only a few missions, rarely used. now part of scicon)
-            "eng_sbect_condFreq": [
-                False,
-                "d",
-                {"description": "As reported by the instrument", "instrument": "sbe41"},
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
-            "eng_sbect_tempFreq": [
-                False,
-                "d",
-                {"description": "As reported by the instrument", "instrument": "sbe41"},
-                (BaseNetCDF.nc_sg_data_info,),
-            ],
+            "eng_sbect_condFreq": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "As reported by the instrument", "instrument": "sbe41"},
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
+            "eng_sbect_tempFreq": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "As reported by the instrument", "instrument": "sbe41"},
+                dims=(BaseNetCDF.nc_sg_data_info,),
+            ),
             # SailCT via scicon
-            "sbect_time": [
-                True,
-                "d",
-                {
+            "sbect_time": NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "time",
                     "units": "seconds since 1970-1-1 00:00:00",
                     "description": "sbe41 time in GMT epoch format",
                 },
-                (BaseNetCDF.nc_sbect_data_info,),
-            ],
-            "sbect_condFreq": [
-                False,
-                "d",
-                {"description": "As reported by the instrument"},
-                (BaseNetCDF.nc_sbect_data_info,),
-            ],
-            "sbect_tempFreq": [
-                False,
-                "d",
-                {"description": "As reported by the instrument"},
-                (BaseNetCDF.nc_sbect_data_info,),
-            ],
+                dims=(BaseNetCDF.nc_sbect_data_info,),
+            ),
+            "sbect_condFreq": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "As reported by the instrument"},
+                dims=(BaseNetCDF.nc_sbect_data_info,),
+            ),
+            "sbect_tempFreq": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "As reported by the instrument"},
+                dims=(BaseNetCDF.nc_sbect_data_info,),
+            ),
             # gpctd (pumped sbect) variables are declared in Sensors/payload_ext.py
             # derived results from CT are declared in BaseNetCDF.py
         }

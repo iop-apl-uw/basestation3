@@ -29,6 +29,7 @@
 
 """netCDF variable declarations: NcVarMeta, and what's handed to BaseNetCDF's table."""
 
+import pathlib
 from collections.abc import Iterator
 
 import numpy as np
@@ -39,6 +40,7 @@ from pydantic import ValidationError
 import BaseNetCDF
 import BaseOpts
 import Sensors
+import Utils2
 from NcVarMeta import NcVarMeta
 
 
@@ -148,3 +150,30 @@ def test_shipped_extensions_valid(
     assert not [r.getMessage() for r in caplog.records if "Invalid netCDF metadata" in r.getMessage()]
     assert all(isinstance(md, NcVarMeta) for md in BaseNetCDF.nc_var_metadata.values())
     assert len(BaseNetCDF.nc_var_metadata) > 1500
+
+
+def test_cnf_metadata(fresh_tables: None, tmp_path: pathlib.Path, caplog: LogCaptureFixture) -> None:
+    """The .cnf comment lines: literals and the three known names; anything else is one error line, and not run."""
+    ran = tmp_path / "ran"
+    (tmp_path / "x.cnf").write_text(
+        "#('eng_x_a', [True, 'd', {'units': 'V', '_FillValue': nc_nan}, (nc_sg_data_info,)])\n"
+        "# ('eng_x_b', [False, 'i', {}, nc_scalar])\n"
+        "#('register_sensor_dim_info_x', ('x_info', 'x_point', 'x_time', True, 'x'))\n"
+        f"#('eng_x_c', [False, 'd', {{}}, open({str(ran)!r}, 'w')])\n"
+        "#('eng_x_d', [False, 'nope', {}, nc_scalar])\n"
+        "# (an ordinary comment)\n"
+        "name=x\n"
+    )
+    values, metadata = Utils2.read_cnf_file("x.cnf", mission_dir=tmp_path)
+    assert values == {"name": "x"}
+    assert metadata is not None
+    assert list(metadata) == ["eng_x_a", "eng_x_b", "register_sensor_dim_info_x"]
+    assert metadata["eng_x_a"].attributes["_FillValue"] is BaseNetCDF.nc_nan
+    assert metadata["eng_x_a"].dims == (BaseNetCDF.nc_sg_data_info,)
+    assert metadata["eng_x_b"].dims == BaseNetCDF.nc_scalar
+    assert metadata["register_sensor_dim_info_x"] == ("x_info", "x_point", "x_time", True, "x")
+    assert not ran.exists()
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert any("eng_x_d: nc_data_type" in e for e in errors)
+    assert len(errors) == 3
+    assert all("Traceback" not in e for e in errors)

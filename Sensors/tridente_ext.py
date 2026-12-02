@@ -33,6 +33,7 @@ import typing
 import BaseNetCDF
 import Utils2
 from BaseLog import log_debug, log_error, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -288,12 +289,12 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
 
     for instrument in instruments:
         # Calibration string
-        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}calibcomm_{instrument}"] = [
-            False,
-            "c",
-            {},
-            BaseNetCDF.nc_scalar,
-        ]
+        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}calibcomm_{instrument}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
         # create data info
         data_info = "%s_data_info" % instrument
@@ -316,28 +317,28 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             instrument,
         )
 
-        md = [
-            False,
-            "c",
-            {
+        md = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": "underway tridente",
                 "nodc_name": "tridente",
                 "make_model": "RBR %s" % instrument,
             },
-            BaseNetCDF.nc_scalar,
-        ]  # always scalar
+            dims=BaseNetCDF.nc_scalar,
+        )  # always scalar
         meta_data_adds[instrument] = md
 
-        meta_data_adds[results_time_var] = [
-            True,
-            "d",
-            {
+        meta_data_adds[results_time_var] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "time for %s in GMT epoch format" % instrument,
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
 
         # Instrument sensor inputs on truck and scicon
         for prefix, d_i in (
@@ -345,26 +346,26 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             ("", data_info),
         ):
             for channel, md in channels.items():
-                meta_data_adds[f"{prefix}{instrument}_{channel}"] = [
-                    "f",
-                    "d",
-                    md | {"instrument": instrument},
-                    (d_i,),
-                ]
+                meta_data_adds[f"{prefix}{instrument}_{channel}"] = NcVarMeta(
+                    include_in_mission_profile="f",
+                    nc_data_type="d",
+                    attributes=md | {"instrument": instrument},
+                    dims=(d_i,),
+                )
 
         # Time var for scicon
         scicon_time_var = "%s_time" % instrument
-        meta_data_adds[scicon_time_var] = [
-            True,
-            "d",
-            {
+        meta_data_adds[scicon_time_var] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "%s time in GMT epoch format" % instrument,
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
 
         meta_data_adds |= Utils2.add_scicon_stats(instrument)
 

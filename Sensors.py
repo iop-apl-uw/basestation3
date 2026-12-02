@@ -45,6 +45,7 @@ import LogFile
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 if TYPE_CHECKING:
     from BaseOpts import BaseOptions
@@ -813,49 +814,49 @@ def conf_file_init_logger(conf_file_name: str, init_dict: dict | None = None) ->
     params = {}
     if cmdprefix:
         cmdprefix = cmdprefix[1:3]
-        params["log_" + cmdprefix + "_RECORDABOVE"] = [
-            False,
-            "d",
-            {
+        params["log_" + cmdprefix + "_RECORDABOVE"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Depth above above which data is recorded",
                 "units": "meters",
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        params["log_" + cmdprefix + "_PROFILE"] = [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        params["log_" + cmdprefix + "_PROFILE"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        params["log_" + cmdprefix + "_XMITPROFILE"] = [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        params["log_" + cmdprefix + "_XMITPROFILE"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        params["log_" + cmdprefix + "_UPLOADMAX"] = [
-            False,
-            "d",
-            {"description": "Maximum upload size"},
-            BaseNetCDF.nc_scalar,
-        ]
-        params["log_" + cmdprefix + "_NDIVE"] = [
-            False,
-            "d",
-            {"description": "Dive multiplier"},
-            BaseNetCDF.nc_scalar,
-        ]
-        params["log_" + cmdprefix + "_STARTS"] = [
-            False,
-            "d",
-            {"description": "Auto-incremented count of instrument starts"},
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
+        params["log_" + cmdprefix + "_UPLOADMAX"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Maximum upload size"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        params["log_" + cmdprefix + "_NDIVE"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Dive multiplier"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        params["log_" + cmdprefix + "_STARTS"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Auto-incremented count of instrument starts"},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     files = []
     for v in ["x", "y", "z"]:
@@ -874,12 +875,12 @@ def conf_file_init_logger(conf_file_name: str, init_dict: dict | None = None) ->
             param = None
 
         if param and cmdprefix:
-            params["log_" + cmdprefix + "_" + param] = [
-                False,
-                "d",
-                {"description": "Logger parameter (param-" + v + ")"},
-                BaseNetCDF.nc_scalar,
-            ]
+            params["log_" + cmdprefix + "_" + param] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Logger parameter (param-" + v + ")"},
+                dims=BaseNetCDF.nc_scalar,
+            )
 
     for v in ["0", "1", "2"]:
         try:
@@ -888,12 +889,12 @@ def conf_file_init_logger(conf_file_name: str, init_dict: dict | None = None) ->
             param = None
 
         if param and cmdprefix:
-            params["log_" + cmdprefix + "_" + param] = [
-                False,
-                "d",
-                {"description": "Logger log result (log-" + v + ")"},
-                BaseNetCDF.nc_scalar,
-            ]
+            params["log_" + cmdprefix + "_" + param] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Logger log result (log-" + v + ")"},
+                dims=BaseNetCDF.nc_scalar,
+            )
 
     for k in list(cnf_nc_meta_dict.keys()):
         if k.startswith("register_sensor_dim_info"):
@@ -1008,7 +1009,10 @@ def conf_file_init_sensor(conf_file_name: str, init_dict: dict | None = None) ->
                 continue  # already defined by hand
             elif nc_var_name in cnf_nc_meta_dict:
                 # Included in comment in the .cnf file
-                BaseNetCDF.form_nc_metadata(nc_var_name, *cnf_nc_meta_dict[nc_var_name])
+                md = cnf_nc_meta_dict[nc_var_name]
+                BaseNetCDF.form_nc_metadata(
+                    nc_var_name, md.include_in_mission_profile, md.nc_data_type, md.attributes, md.dims
+                )
             else:
                 descr = instrument_name + " " + col
                 # TODO Add 'As reported by instrument'?

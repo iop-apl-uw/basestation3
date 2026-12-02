@@ -42,6 +42,7 @@ import BaseNetCDF
 import FileMgr
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -106,457 +107,467 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
         "eng_file_reader": eng_file_reader,
         "known_files": ["tmicl.cnf"],
         "netcdf_metadata_adds": {
-            "log_TM_RECORDABOVE": [
-                False,
-                "d",
-                {
+            "log_TM_RECORDABOVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Depth above above which data is recorded",
                     "units": "meters",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_TM_PROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_TM_PROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_TM_XMITPROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_TM_XMITPROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_TM_LOGSAMPLE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_TM_LOGSAMPLE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Interrogate tmicl each glider sample for the most recent reading."
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_TM_XMITRAW": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_TM_XMITRAW": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive data to transmit - 0 none, 1 dive, 2 climb, 3 both."
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_TM_FREEKB": [
-                False,
-                "d",
-                {"description": "Free diskspace on TMICL, in kBytes"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_TM_NDIVE": [
-                False,
-                "d",
-                {"description": "Dive multiplier for TMICL"},
-                BaseNetCDF.nc_scalar,
-            ],
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_TM_FREEKB": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Free diskspace on TMICL, in kBytes"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_TM_NDIVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Dive multiplier for TMICL"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
             # From here down are per channel
             # ch 0
-            "tmicl_nfft_ch0": [
-                False,
-                "i",
-                {"description": "Size of FFT"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_navg_ch0": [
-                False,
-                "i",
-                {"description": "Number of overlapping FFTs averaged"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_osc_ch0": [
-                False,
-                "i",
-                {"description": "Oscillator setting"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_nlog_ch0": [
-                False,
-                "i",
-                {"description": "Number of log averaged spectra bins"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_logmap_ch0": [
-                False,
-                "c",
-                {
+            "tmicl_nfft_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Size of FFT"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_navg_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of overlapping FFTs averaged"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_osc_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Oscillator setting"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_nlog_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of log averaged spectra bins"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_logmap_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={
                     "description": "Array describing the mapping from frequency to log averaged"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_container_ch0": [
-                False,
-                "c",
-                {"description": "Name of the containing directory"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_comment_ch0": [
-                False,
-                "c",
-                {"description": "Comment field"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_despikethreshold_ch0": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_container_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"description": "Name of the containing directory"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_comment_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"description": "Comment field"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_despikethreshold_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Threshold (in stddev) for the despiker to work on the raw signal"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_noiseintersect_ch0": [
-                False,
-                "d",
-                {"description": "Y-intersect of the noise cutoff"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_noiseslope_ch0": [
-                False,
-                "d",
-                {"description": "Slope of the noise cutoff"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_fmin_ch0": [
-                False,
-                "d",
-                {"description": "Frequency cut off for integration"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_GD_ch0": [False, "d", {"description": "Gain"}, BaseNetCDF.nc_scalar],
-            "tmicl_S_ch0": [
-                False,
-                "d",
-                {"description": "Shear sensitivity"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_channels_ch0": [
-                False,
-                "i",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_noiseintersect_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Y-intersect of the noise cutoff"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_noiseslope_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Slope of the noise cutoff"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_fmin_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Frequency cut off for integration"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_GD_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Gain"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_S_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Shear sensitivity"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_channels_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": "Channel map - 1 channel 1, 2 channel 2, 3 channel 0 and 1"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_serialnum_ch0": [
-                False,
-                "c",
-                {"description": "serial number of tmicl board"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_samplerate_ch0": [
-                False,
-                "i",
-                {"description": "Per channel sample requested rate in Hz"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_effectivesamplerate_ch0": [
-                False,
-                "d",
-                {"description": "Per channel sample effective rate in Hz"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_motordroppedblocks_ch0": [
-                False,
-                "i",
-                {"description": "Number of blocks dropped due to motor moves"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_goodblocks_ch0": [
-                False,
-                "i",
-                {"description": "Number of good blocks"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_totaldespike_ch0": [
-                False,
-                "i",
-                {"description": "Total number of samples despiked"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_samplesprocessed_ch0": [
-                False,
-                "i",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_serialnum_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"description": "serial number of tmicl board"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_samplerate_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Per channel sample requested rate in Hz"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_effectivesamplerate_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Per channel sample effective rate in Hz"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_motordroppedblocks_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of blocks dropped due to motor moves"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_goodblocks_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of good blocks"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_totaldespike_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of samples despiked"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_samplesprocessed_ch0": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": "Total number of samples processed (always a multiple of nfft/2)"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
+                dims=BaseNetCDF.nc_scalar,
+            ),
             # ch1
-            "tmicl_nfft_ch1": [
-                False,
-                "i",
-                {"description": "Size of FFT"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_navg_ch1": [
-                False,
-                "i",
-                {"description": "Number of overlapping FFTs averaged"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_osc_ch1": [
-                False,
-                "i",
-                {"description": "Oscillator setting"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_nlog_ch1": [
-                False,
-                "i",
-                {"description": "Number of log averaged spectra bins"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_logmap_ch1": [
-                False,
-                "c",
-                {
+            "tmicl_nfft_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Size of FFT"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_navg_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of overlapping FFTs averaged"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_osc_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Oscillator setting"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_nlog_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of log averaged spectra bins"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_logmap_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={
                     "description": "Array describing the mapping from frequency to log averaged"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_container_ch1": [
-                False,
-                "c",
-                {"description": "Name of the containing directory"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_comment_ch1": [
-                False,
-                "c",
-                {"description": "Comment field"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_despikethreshold_ch1": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_container_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"description": "Name of the containing directory"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_comment_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"description": "Comment field"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_despikethreshold_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Threshold (in stddev) for the despiker to work on the raw signal"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_noiseintersect_ch1": [
-                False,
-                "d",
-                {"description": "Y-intersect of the noise cutoff"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_noiseslope_ch1": [
-                False,
-                "d",
-                {"description": "Slope of the noise cutoff"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_fmin_ch1": [
-                False,
-                "d",
-                {"description": "Frequency cut off for integration"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_GD_ch1": [False, "d", {"description": "Gain"}, BaseNetCDF.nc_scalar],
-            "tmicl_S_ch1": [
-                False,
-                "d",
-                {"description": "Shear sensitivity"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_channels_ch1": [
-                False,
-                "i",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_noiseintersect_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Y-intersect of the noise cutoff"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_noiseslope_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Slope of the noise cutoff"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_fmin_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Frequency cut off for integration"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_GD_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Gain"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_S_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Shear sensitivity"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_channels_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": "Channel map - 1 channel 1, 2 channel 2, 3 channel 0 and 1"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_serialnum_ch1": [
-                False,
-                "c",
-                {"description": "serial number of tmicl board"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_samplerate_ch1": [
-                False,
-                "i",
-                {"description": "Per channel sample requested rate in Hz"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_effectivesamplerate_ch1": [
-                False,
-                "d",
-                {"description": "Per channel sample effective rate in Hz"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_motordroppedblocks_ch1": [
-                False,
-                "i",
-                {"description": "Number of blocks dropped due to motor moves"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_goodblocks_ch1": [
-                False,
-                "i",
-                {"description": "Number of good blocks"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_totaldespike_ch1": [
-                False,
-                "i",
-                {"description": "Total number of samples despiked"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "tmicl_samplesprocessed_ch1": [
-                False,
-                "i",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_serialnum_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={"description": "serial number of tmicl board"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_samplerate_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Per channel sample requested rate in Hz"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_effectivesamplerate_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Per channel sample effective rate in Hz"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_motordroppedblocks_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of blocks dropped due to motor moves"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_goodblocks_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Number of good blocks"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_totaldespike_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": "Total number of samples despiked"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "tmicl_samplesprocessed_ch1": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": "Total number of samples processed (always a multiple of nfft/2)"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
+                dims=BaseNetCDF.nc_scalar,
+            ),
         },
     }
 
     for name in ("temp", "shear", "temp0", "temp1", "ch0", "ch1"):
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_nfft_%s" % name] = [
-            False,
-            "i",
-            {"description": "Size of FFT"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_navg_%s" % name] = [
-            False,
-            "i",
-            {"description": "Number of overlapping FFTs averaged"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_osc_%s" % name] = [
-            False,
-            "i",
-            {"description": "Oscillator setting"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_nlog_%s" % name] = [
-            False,
-            "i",
-            {"description": "Number of log averaged spectra bins"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_logmap_%s" % name] = [
-            False,
-            "c",
-            {
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_nfft_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Size of FFT"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_navg_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Number of overlapping FFTs averaged"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_osc_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Oscillator setting"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_nlog_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Number of log averaged spectra bins"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_logmap_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": "Array describing the mapping from frequency to log averaged"
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_container_%s" % name] = [
-            False,
-            "c",
-            {"description": "Name of the containing directory"},
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_container_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Name of the containing directory"},
+            dims=BaseNetCDF.nc_scalar,
+        )
         # Don't change this format with adjusting the code below
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment0_%s" % name] = [
-            False,
-            "c",
-            {"description": "Comment field"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment1_%s" % name] = [
-            False,
-            "c",
-            {"description": "Comment field"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment2_%s" % name] = [
-            False,
-            "c",
-            {"description": "Comment field"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment3_%s" % name] = [
-            False,
-            "c",
-            {"description": "Comment field"},
-            BaseNetCDF.nc_scalar,
-        ]
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment0_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Comment field"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment1_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Comment field"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment2_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Comment field"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_comment3_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "Comment field"},
+            dims=BaseNetCDF.nc_scalar,
+        )
         init_dict[module_name]["netcdf_metadata_adds"][
             "tmicl_despikethreshold_%s" % name
-        ] = [
-            False,
-            "d",
-            {
+        ] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Threshold (in stddev) for the despiker to work on the raw signal"
             },
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
         init_dict[module_name]["netcdf_metadata_adds"][
             "tmicl_noiseintersect_%s" % name
-        ] = [
-            False,
-            "d",
-            {"description": "Y-intersect of the noise cutoff"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_noiseslope_%s" % name] = [
-            False,
-            "d",
-            {"description": "Slope of the noise cutoff"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_fmin_%s" % name] = [
-            False,
-            "d",
-            {"description": "Frequency cut off for integration"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_GD_%s" % name] = [
-            False,
-            "d",
-            {"description": "Gain"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_S_%s" % name] = [
-            False,
-            "d",
-            {"description": "Shear sensitivity"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_channels_%s" % name] = [
-            False,
-            "i",
-            {
+        ] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Y-intersect of the noise cutoff"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_noiseslope_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Slope of the noise cutoff"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_fmin_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Frequency cut off for integration"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_GD_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Gain"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_S_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Shear sensitivity"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_channels_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "Channel map - 1 channel 1, 2 channel 2, 3 channel 0 and 1"
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_serialnum_%s" % name] = [
-            False,
-            "c",
-            {"description": "serial number of tmicl board"},
-            BaseNetCDF.nc_scalar,
-        ]
-        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_samplerate_%s" % name] = [
-            False,
-            "i",
-            {"description": "Per channel sample requested rate in Hz"},
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_serialnum_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": "serial number of tmicl board"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        init_dict[module_name]["netcdf_metadata_adds"]["tmicl_samplerate_%s" % name] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": "Per channel sample requested rate in Hz"},
+            dims=BaseNetCDF.nc_scalar,
+        )
         init_dict[module_name]["netcdf_metadata_adds"][
             "tmicl_effectivesamplerate_%s" % name
-        ] = [
-            False,
-            "d",
-            {"description": "Per channel sample effective rate in Hz"},
-            BaseNetCDF.nc_scalar,
-        ]
+        ] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Per channel sample effective rate in Hz"},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     # Predeclare the possible dimensions for non-base files
     for ec in ("logavg", "dvdt", "specavg"):

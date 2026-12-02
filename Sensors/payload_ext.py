@@ -35,6 +35,7 @@ import numpy as np
 import BaseNetCDF
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -64,95 +65,105 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
         "logger_prefix": "pc",
         "eng_file_reader": eng_file_reader,
         "netcdf_metadata_adds": {
-            "gpctd": [
-                False,
-                "c",
-                {
+            "gpctd": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="c",
+                attributes={
                     "long_name": "underway thermosalinograph",
                     "nodc_name": "thermosalinograph",
                     "make_model": "pumped Seabird SBE41 (and optional pumped SBE43)",
                 },
-                BaseNetCDF.nc_scalar,
-            ],  # always scalar
-            "log_PC_RECORDABOVE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),  # always scalar
+            "log_PC_RECORDABOVE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Depth above above which data is recorded",
                     "units": "meters",
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_PC_PROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_PC_PROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_PC_XMITPROFILE": [
-                False,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_PC_XMITPROFILE": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
                 },
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_PC_UPLOADMAX": [
-                False,
-                "d",
-                {"description": "Max size in bytes to uplaod to the basestation"},
-                BaseNetCDF.nc_scalar,
-            ],
-            "log_PC_STARTS": [False, "d", {}, BaseNetCDF.nc_scalar],
-            "log_PC_INTERVAL": [False, "d", {}, BaseNetCDF.nc_scalar],
-            "gpctd_time": [
-                True,
-                "d",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_PC_UPLOADMAX": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={"description": "Max size in bytes to uplaod to the basestation"},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_PC_STARTS": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "log_PC_INTERVAL": NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={},
+                dims=BaseNetCDF.nc_scalar,
+            ),
+            "gpctd_time": NcVarMeta(
+                include_in_mission_profile=True,
+                nc_data_type="d",
+                attributes={
                     "standard_name": "time",
                     "units": "seconds since 1970-1-1 00:00:00",
                     "description": "CTD sample time in GMT epoch format",
                 },
-                (BaseNetCDF.nc_gpctd_data_info,),
-            ],
-            "gpctd_pressure": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_gpctd_data_info,),
+            ),
+            "gpctd_pressure": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_pressure",
                     "units": "dbar",
                     "description": "CTD reported pressure",
                 },
-                (BaseNetCDF.nc_gpctd_data_info,),
-            ],
-            "gpctd_conductivity": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_gpctd_data_info,),
+            ),
+            "gpctd_conductivity": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_electrical_conductivity",
                     "units": "S/m",
                     "description": "CTD reported conductivity",
                 },
-                (BaseNetCDF.nc_gpctd_data_info,),
-            ],
-            "gpctd_temperature": [
-                "f",
-                "d",
-                {
+                dims=(BaseNetCDF.nc_gpctd_data_info,),
+            ),
+            "gpctd_temperature": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={
                     "standard_name": "sea_water_temperature",
                     "units": "degrees_Celsius",
                     "description": "CTD reported temperature",
                 },
-                (BaseNetCDF.nc_gpctd_data_info,),
-            ],
-            "gpctd_oxygen": [
-                "f",
-                "d",
-                {"units": "Hz", "description": "Pumped SBE43 O2 frequency"},
-                (BaseNetCDF.nc_gpctd_data_info,),
-            ],
+                dims=(BaseNetCDF.nc_gpctd_data_info,),
+            ),
+            "gpctd_oxygen": NcVarMeta(
+                include_in_mission_profile="f",
+                nc_data_type="d",
+                attributes={"units": "Hz", "description": "Pumped SBE43 O2 frequency"},
+                dims=(BaseNetCDF.nc_gpctd_data_info,),
+            ),
         },
     }
 

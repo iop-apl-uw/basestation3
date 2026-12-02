@@ -28,6 +28,7 @@ import collections
 import BaseNetCDF
 import Utils2
 from BaseLog import log_error
+from NcVarMeta import NcVarMeta
 
 nc_fet_data_info = "fet_data_info"  # from eng/scicon
 nc_dim_fet_data_point = "fet_data_point"
@@ -61,34 +62,34 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
         "fet",
     )
     meta_data_adds = {
-        "sg_cal_calibcomm_fet": [
-            False,
-            "c",
-            {},
-            BaseNetCDF.nc_scalar,
-        ],
+        "sg_cal_calibcomm_fet": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # instrument
-        "fet": [
-            False,
-            "c",
-            {
+        "fet": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": "GliderFET",
                 # "nodc_name": "optode",
                 "make_model": "Glider FET",
             },
-            BaseNetCDF.nc_scalar,
-        ],
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # from scicon eng file
-        nc_fet_data_time: [
-            True,
-            "d",
-            {
+        nc_fet_data_time: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "FET time in GMT epoch format",
             },
-            (nc_fet_data_info,),
-        ],
+            dims=(nc_fet_data_info,),
+        ),
     }
     # fet sensor inputs
     fet_tuple = collections.namedtuple("fet_tuple", ("units", "description"))
@@ -116,12 +117,12 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             if var_meta.description:
                 temp_dict["description"] = var_meta.description
 
-            meta_data_adds[f"{tag}fet_{var_n}"] = [
-                "d",
-                "d",
-                temp_dict,
-                (dimension,),
-            ]
+            meta_data_adds[f"{tag}fet_{var_n}"] = NcVarMeta(
+                include_in_mission_profile="d",
+                nc_data_type="d",
+                attributes=temp_dict,
+                dims=(dimension,),
+            )
 
     meta_data_adds |= Utils2.add_scicon_stats("fet")
     init_dict[module_name] = {"netcdf_metadata_adds": meta_data_adds}

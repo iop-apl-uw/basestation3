@@ -33,6 +33,7 @@ import QC
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -78,197 +79,297 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
     )
     meta_data_adds = {
         # AA3830 (and some AA4330) optode coefficients
-        "sg_cal_calibcomm_optode": [
-            False,
-            "c",
-            {},
-            BaseNetCDF.nc_scalar,
-        ],  # aa3830 and aa4330
-        "sg_cal_optode_C00Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C01Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C02Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C03Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C10Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C11Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C12Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C13Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C20Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C21Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C22Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C23Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C30Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C31Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C32Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C33Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C40Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C41Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C42Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_C43Coef": [False, "d", {}, BaseNetCDF.nc_scalar],
+        "sg_cal_calibcomm_optode": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),  # aa3830 and aa4330
+        "sg_cal_optode_C00Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C01Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C02Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C03Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C10Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C11Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C12Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C13Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C20Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C21Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C22Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C23Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C30Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C31Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C32Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C33Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C40Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C41Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C42Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_C43Coef": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # instrument
-        "aa3830": [
-            False,
-            "c",
-            {
+        "aa3830": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": "underway optode",
                 "nodc_name": "optode",
                 "make_model": "Aanderaa 3830",
             },
-            BaseNetCDF.nc_scalar,
-        ],  # always scalar
+            dims=BaseNetCDF.nc_scalar,
+        ),  # always scalar
         # AA3830 sensor inputs
         # NOTE since we have ml/l this is a volume fraction we have 1e-3 ml/l
         # The new correction will change this to umoles/m^3 so that will change the name to mole_concentration_of_dissolved_molecular_oxygen_in_sea_water
         # Add instrument explicitly for eng file data since they all share the same dim info
-        "eng_aa3830_O2": [
-            "f",
-            "d",
-            {
+        "eng_aa3830_O2": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data, assuming optode temperature but without depth or salinity correction",
                 "instrument": "aa3830",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_aa3830_temp": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_aa3830_temp": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "standard_name": "temperature_of_sensor_for_oxygen_in_sea_water",
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
                 "instrument": "aa3830",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_aa3830_dphase": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_aa3830_dphase": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": "aa3830",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        "eng_aa3830_bphase": [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        "eng_aa3830_bphase": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": "aa3830",
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
         # from scicon eng file
-        nc_aa3830_data_time: [
-            True,
-            "d",
-            {
+        nc_aa3830_data_time: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "AA3830 time in GMT epoch format",
             },
-            (nc_aa3830_data_info,),
-        ],
-        "aa3830_O2": [
-            "f",
-            "d",
-            {
+            dims=(nc_aa3830_data_info,),
+        ),
+        "aa3830_O2": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data, assuming optode temperature but without depth or salinity correction",
             },
-            (nc_aa3830_data_info,),
-        ],
-        "aa3830_temp": [
-            "f",
-            "d",
-            {
+            dims=(nc_aa3830_data_info,),
+        ),
+        "aa3830_temp": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "standard_name": "temperature_of_sensor_for_oxygen_in_sea_water",
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
             },
-            (nc_aa3830_data_info,),
-        ],
-        "aa3830_dphase": [
-            "f",
-            "d",
-            {
+            dims=(nc_aa3830_data_info,),
+        ),
+        "aa3830_dphase": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
             },
-            (nc_aa3830_data_info,),
-        ],
-        "aa3830_bphase": [
-            "f",
-            "d",
-            {
+            dims=(nc_aa3830_data_info,),
+        ),
+        "aa3830_bphase": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
             },
-            (nc_aa3830_data_info,),
-        ],
+            dims=(nc_aa3830_data_info,),
+        ),
         # derived results
         # Why, oh why, didn't we name these aa3830_dissolved_oxygen etc?
-        nc_aa3830_time_var: [
-            True,
-            "d",
-            {
+        nc_aa3830_time_var: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "time for Aanderaa 3830 in GMT epoch format",
             },
-            (nc_aa3830_results_info,),
-        ],
-        "aanderaa3830_dissolved_oxygen": [
-            "f",
-            "d",
-            {
+            dims=(nc_aa3830_results_info,),
+        ),
+        "aanderaa3830_dissolved_oxygen": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "standard_name": "mole_concentration_of_dissolved_molecular_oxygen_in_sea_water",
                 "units": "micromoles/kg",
                 "description": "Oxygen concentration, calculated from optode dphase, corrected for salinity",
             },
-            (nc_aa3830_results_info,),
-        ],
-        "aanderaa3830_dissolved_oxygen_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=(nc_aa3830_results_info,),
+        ),
+        "aanderaa3830_dissolved_oxygen_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each optode dissolved oxygen value",
             },
-            (nc_aa3830_results_info,),
-        ],
-        "aanderaa3830_instrument_dissolved_oxygen": [
-            "f",
-            "d",
-            {
+            dims=(nc_aa3830_results_info,),
+        ),
+        "aanderaa3830_instrument_dissolved_oxygen": NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/kg",
                 "description": "Dissolved oxygen concentration reported from optode corrected for salinity",
             },
-            (nc_aa3830_results_info,),
-        ],
-        "aanderaa3830_qc": [
-            False,
-            QC.nc_qc_type,
-            {
+            dims=(nc_aa3830_results_info,),
+        ),
+        "aanderaa3830_qc": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=QC.nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the Aanderaa 3880 results",
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "aanderaa3830_drift_gain": [
-            False,
-            "d",
-            {"description": "Drift gain correction for the Aanderaa 3880"},
-            BaseNetCDF.nc_scalar,
-        ],
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "aanderaa3830_drift_gain": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Drift gain correction for the Aanderaa 3880"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
     }
     meta_data_adds |= Utils2.add_scicon_stats("aa3830")
     init_dict[module_name] = {"netcdf_metadata_adds": meta_data_adds}

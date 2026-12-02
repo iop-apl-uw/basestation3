@@ -64,6 +64,7 @@ import numpy as np
 import BaseNetCDF
 import Utils2
 from BaseLog import log_debug, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -185,39 +186,44 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
         log_error("No init_dict supplied for init_sensor - version mismatch?")
         return -1
 
-    meta_data_adds: dict[str, list] = {
-        INSTRUMENT: [
-            False,
-            "c",
-            {"long_name": "Biospherical QSP2150 PAR sensor", "make_model": "Biospherical QSP2150"},
-            BaseNetCDF.nc_scalar,
-        ],
+    meta_data_adds: dict[str, NcVarMeta] = {
+        INSTRUMENT: NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"long_name": "Biospherical QSP2150 PAR sensor", "make_model": "Biospherical QSP2150"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # units and description are set per dive, from the mode (sensor_data_processing)
-        RAW_VAR: [
-            True,
-            "d",
-            {
+        RAW_VAR: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "unknown",
                 "description": "QSP2150 output as recorded",
                 "instrument": INSTRUMENT,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
-        PAR_VAR: [
-            True,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
+        PAR_VAR: NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": DEFAULT_UNITS,
                 "description": "Photosynthetically active radiation, calibrated for use in water",
                 "instrument": INSTRUMENT,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ],
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        ),
     }
     for var, nc_type in CALIB_VARS.items():
-        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}{var}"] = [False, nc_type, {}, BaseNetCDF.nc_scalar]
+        meta_data_adds[f"{BaseNetCDF.nc_sg_cal_prefix}{var}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=nc_type,
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        )
     # Timeout count/times etc. - the .dat file's timeout class is the column prefix (sg675's qsp_timeouts_truck)
     meta_data_adds |= Utils2.add_scicon_stats(PREFIX)
 

@@ -32,6 +32,7 @@ import BaseNetCDF
 import Utils
 import Utils2
 from BaseLog import log_debug, log_error, log_warning
+from NcVarMeta import NcVarMeta
 from QC import (
     QC_BAD,
     QC_GOOD,
@@ -69,88 +70,328 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
     # initialize with the *single* set of calibration constants
     # BUG: in this version of the extension, in the case of two or more optodes aboard,
     # exactly one optode's data will be processed and the choice is random
-    meta_data_adds: dict[str, list] = {
+    meta_data_adds: dict[str, NcVarMeta] = {
         # unused at the moment
-        "sg_cal_optode_TempCoef0": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_TempCoef1": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_TempCoef2": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_TempCoef3": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_TempCoef4": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_TempCoef5": [False, "d", {}, BaseNetCDF.nc_scalar],
+        "sg_cal_optode_TempCoef0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_TempCoef1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_TempCoef2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_TempCoef3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_TempCoef4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_TempCoef5": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # Used to convert tcphase to calphase
-        "sg_cal_optode_PhaseCoef0": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_PhaseCoef1": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_PhaseCoef2": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_PhaseCoef3": [False, "d", {}, BaseNetCDF.nc_scalar],
+        "sg_cal_optode_PhaseCoef0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_PhaseCoef1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_PhaseCoef2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_PhaseCoef3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # For the aa4330 w/ FW 4.5.7 and above, the PhaseCoef's above should be [0,1,0,0]
         # and these coeffients may be supplied (else assumed to be [0,1])
-        "sg_cal_optode_ConcCoef0": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_ConcCoef1": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA0": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA1": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA2": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA3": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA4": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA5": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA6": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA7": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA8": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA9": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA10": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA11": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA12": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefA13": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB0": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB1": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB2": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB3": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB4": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB5": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB6": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB7": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB8": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB9": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB10": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB11": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB12": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_FoilCoefB13": [False, "d", {}, BaseNetCDF.nc_scalar],
+        "sg_cal_optode_ConcCoef0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_ConcCoef1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA5": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA6": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA7": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA8": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA9": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA10": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA11": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA12": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefA13": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB5": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB6": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB7": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB8": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB9": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB10": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB11": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB12": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_FoilCoefB13": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # Aanderaa supports an onboard Stern-Volmer correction for instrument O2
         # record those coefficients in case we want to replicate that correction instead
-        "sg_cal_optode_SVUCoef0": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVUCoef1": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVUCoef2": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVUCoef3": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVUCoef4": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVUCoef5": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVUCoef6": [False, "d", {}, BaseNetCDF.nc_scalar],
-        "sg_cal_optode_SVU_enabled": [False, "d", {}, BaseNetCDF.nc_scalar],
+        "sg_cal_optode_SVUCoef0": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVUCoef1": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVUCoef2": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVUCoef3": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVUCoef4": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVUCoef5": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVUCoef6": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_SVU_enabled": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={},
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # Support Johnson et al. air oxygen correction for sensor drift (for both aa4330 and aa3830)
-        "sg_cal_optode_st_calphase": [
-            False,
-            "d",
-            {
+        "sg_cal_optode_st_calphase": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Mean calibrated phase value from instrument in air during selftest"
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "sg_cal_optode_st_temp": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_st_temp": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Mean optode temperature from instrument in air during selftest",
                 "units": "degrees_Celsius",
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "sg_cal_optode_st_slp": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_optode_st_slp": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Sealevel pressure in air during selftest",
                 "units": "mbar",
             },
-            BaseNetCDF.nc_scalar,
-        ],  # 1013.25 mbar nominal
+            dims=BaseNetCDF.nc_scalar,
+        ),  # 1013.25 mbar nominal
     }
     for instrument in instruments:
         # create data info
@@ -174,16 +415,16 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
             instrument,
         )
 
-        md = [
-            False,
-            "c",
-            {
+        md = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "long_name": "underway optode",
                 "nodc_name": "optode",
                 "make_model": "Aanderaa %s" % instrument,
             },
-            BaseNetCDF.nc_scalar,
-        ]  # always scalar
+            dims=BaseNetCDF.nc_scalar,
+        )  # always scalar
         meta_data_adds[instrument] = md
 
         # instrument sensor inputs
@@ -194,194 +435,194 @@ def init_sensor(module_name: str, init_dict: dict | None = None) -> int:
         eng_tuple = (BaseNetCDF.nc_sg_eng_prefix, instrument)
         eng_o2_var = "%s_O2" % instrument
         md_var = "%s%s" % (BaseNetCDF.nc_sg_eng_prefix, eng_o2_var)
-        meta_data_adds[md_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[md_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data,"
                 + "assuming optode temperature but without depth or salinity correction",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
-        meta_data_adds["%s%s_AirSat" % eng_tuple] = [
-            False,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
+        meta_data_adds["%s%s_AirSat" % eng_tuple] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
-        meta_data_adds["%s%s_Temp" % eng_tuple] = [
-            "f",
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
+        meta_data_adds["%s%s_Temp" % eng_tuple] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
-        meta_data_adds["%s%s_CalPhase" % eng_tuple] = [
-            False,
-            "d",
-            {
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
+        meta_data_adds["%s%s_CalPhase" % eng_tuple] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
         eng_tcphase_var = "%s_TCPhase" % instrument
         md_var = "%s%s" % (BaseNetCDF.nc_sg_eng_prefix, eng_tcphase_var)
-        meta_data_adds[md_var] = [
-            False,
-            "d",
-            {
+        meta_data_adds[md_var] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (BaseNetCDF.nc_sg_data_info,),
-        ]
+            dims=(BaseNetCDF.nc_sg_data_info,),
+        )
 
         # from scicon eng file
         scicon_time_var = "%s_time" % instrument
-        meta_data_adds[scicon_time_var] = [
-            True,
-            "d",
-            {
+        meta_data_adds[scicon_time_var] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Aanderaa %s time in GMT epoch format" % instrument,
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         scicon_o2_var = "%s_O2" % instrument
-        meta_data_adds[scicon_o2_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[scicon_o2_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/L",
                 "description": "Dissolved oxygen as reported by the instument, based on on-board calibration data,"
                 + " assuming optode temperature but without depth or salinity correction",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
-        meta_data_adds["%s_airsat" % instrument] = [
-            "f",
-            "d",
-            {
+            dims=(data_info,),
+        )
+        meta_data_adds["%s_airsat" % instrument] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         # NOTE scicon renaming: not, e.g., aa4330_Temp
-        meta_data_adds["%s_temp" % instrument] = [
-            "f",
-            "d",
-            {
+        meta_data_adds["%s_temp" % instrument] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "degrees_Celsius",
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
-        meta_data_adds["%s_calphase" % instrument] = [
-            "f",
-            "d",
-            {
+            dims=(data_info,),
+        )
+        meta_data_adds["%s_calphase" % instrument] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
         scicon_tcphase_var = "%s_tcphase" % instrument
-        meta_data_adds[scicon_tcphase_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[scicon_tcphase_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "description": "As reported by the instrument",
                 "instrument": instrument,
             },
-            (data_info,),
-        ]
+            dims=(data_info,),
+        )
 
         # derived results
         # Why, oh why, didn't we name these, e.g., aa4330_dissolved_oxygen etc rather than aanderaa4330_dissolved_oxygen?
-        meta_data_adds[results_time_var] = [
-            True,
-            "d",
-            {
+        meta_data_adds[results_time_var] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "time for Aanderaa %s in GMT epoch format" % instrument,
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         results_do_var = "aander%s_dissolved_oxygen" % instrument
-        meta_data_adds[results_do_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[results_do_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "standard_name": "mole_concentration_of_dissolved_molecular_oxygen_in_sea_water",
                 "units": "micromoles/kg",
                 "description": "Dissolved oxygen concentration, calculated from optode tcphase corrected for salininty and depth",
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         results_do_qc_var = "aander%s_dissolved_oxygen_qc" % instrument
-        meta_data_adds[results_do_qc_var] = [
-            False,
-            nc_qc_type,
-            {
+        meta_data_adds[results_do_qc_var] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust each optode dissolved oxygen value",
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         results_instrument_do_var = "aander%s_instrument_dissolved_oxygen" % instrument
-        meta_data_adds[results_instrument_do_var] = [
-            "f",
-            "d",
-            {
+        meta_data_adds[results_instrument_do_var] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "_FillValue": BaseNetCDF.nc_nan,
                 "units": "micromoles/kg",
                 "description": "Dissolved oxygen concentration reported from optode corrected for salinity",
             },
-            (results_info,),
-        ]
+            dims=(results_info,),
+        )
         results_overall_qc_var = "aander%s_qc" % instrument
-        meta_data_adds[results_overall_qc_var] = [
-            False,
-            nc_qc_type,
-            {
+        meta_data_adds[results_overall_qc_var] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type=nc_qc_type,
+            attributes={
                 "units": "qc_flag",
                 "description": "Whether to trust the Aanderaa %s results" % instrument,
             },
-            BaseNetCDF.nc_scalar,
-        ]
+            dims=BaseNetCDF.nc_scalar,
+        )
         results_drift_gain_var = "aander%s_drift_gain" % instrument
-        meta_data_adds[results_drift_gain_var] = [
-            False,
-            "d",
-            {"description": "Drift gain correction for the Aanderaa %s" % instrument},
-            BaseNetCDF.nc_scalar,
-        ]
+        meta_data_adds[results_drift_gain_var] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Drift gain correction for the Aanderaa %s" % instrument},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
         meta_data_adds |= Utils2.add_scicon_stats(instrument)
 

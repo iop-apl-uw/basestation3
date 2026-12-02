@@ -43,6 +43,7 @@ import Sensors
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
 from CalibConst import getSGCalibrationConstants
+from NcVarMeta import NcVarMeta
 
 if typing.TYPE_CHECKING:
     import BaseOpts
@@ -309,399 +310,399 @@ def init_logger(module_name: str, init_dict: dict | None = None) -> int:
     )
 
     scicon_metadata_adds = {
-        "log_SC_RECORDABOVE": [
-            False,
-            "d",
-            {
+        "log_SC_RECORDABOVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Depth above above which data is recorded",
                 "units": "meters",
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_SC_PROFILE": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_SC_PROFILE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which part of the dive to record data for - 0 none, 1 dive, 2 climb, 3 both"
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_SC_XMITPROFILE": [
-            False,
-            "d",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_SC_XMITPROFILE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "description": "Which profile to transmit back to the basestation - 0 none, 1 dive, 2 climb, 3 both"
             },
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_SC_FREEKB": [
-            False,
-            "d",
-            {"description": "Free diskspace on Scicon, in kBytes"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "log_SC_NDIVE": [
-            False,
-            "d",
-            {"description": "Dive multiplier for Scicon"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "sg_cal_QC_high_freq_noise": [
-            False,
-            "i",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_SC_FREEKB": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Free diskspace on Scicon, in kBytes"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "log_SC_NDIVE": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Dive multiplier for Scicon"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "sg_cal_QC_high_freq_noise": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={
                 "description": "The smoothing window width (in samples) for QC noise on scicon"
             },
-            BaseNetCDF.nc_scalar,
-        ],
+            dims=BaseNetCDF.nc_scalar,
+        ),
         # scicon supplies it's own pressure sensor readings
         # NOTE these are not presently included in MMT/MMP because their length isn't sg_np
-        "depth_time": [
-            True,
-            "d",
-            {
+        "depth_time": NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Pressure sensor time in GMT epoch format",
             },
-            (nc_depth_data_info,),
-        ],
-        "depth_depth": [
-            False,
-            "d",
-            {
+            dims=(nc_depth_data_info,),
+        ),
+        "depth_depth": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "positive": "down",
                 "units": "cm",
                 "description": "Measured vertical distance below the surface",
             },
-            (nc_depth_data_info,),
-        ],
+            dims=(nc_depth_data_info,),
+        ),
         # adcp on scicon
-        "ad2cp_pressure": [
-            False,
-            "d",
-            {
+        "ad2cp_pressure": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_pressure",
                 "units": "dbar",
                 "description": "Pressure as reported by the CP",
             },
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_heading": [
-            False,
-            "d",
-            {"standard_name": "heading", "units": "degrees", "description": " "},
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_pitch": [
-            False,
-            "d",
-            {"standard_name": "pitch", "units": "degrees", "description": " "},
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_roll": [
-            False,
-            "d",
-            {"standard_name": "roll", "units": "degrees", "description": " "},
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_temperature": [
-            False,
-            "d",
-            {
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_heading": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"standard_name": "heading", "units": "degrees", "description": " "},
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_pitch": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"standard_name": "pitch", "units": "degrees", "description": " "},
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_roll": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"standard_name": "roll", "units": "degrees", "description": " "},
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_temperature": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_temperature",
                 "units": "degrees_Celsius",
                 "description": "Termperature as reported by the CP",
             },
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_time": [
-            False,
-            "d",
-            {
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_time": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "CP time in GMT epoch format",
             },
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_battery": [
-            False,
-            "d",
-            {
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_battery": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "voltage",
                 "units": "volts",
                 "description": "Obverved average battery volgate",
             },
-            (nc_ad2cp_data_info,),
-        ],
-        "ad2cp_velX": [
-            False,
-            "d",
-            {"units": "m/s", "description": "Velocity along X-axis"},
-            (nc_ad2cp_data_info, nc_ad2cp_cell_info),
-        ],
-        "ad2cp_velY": [
-            False,
-            "d",
-            {"units": "m/s", "description": "Velocity along Y-axis"},
-            (nc_ad2cp_data_info, nc_ad2cp_cell_info),
-        ],
-        "ad2cp_velZ": [
-            False,
-            "d",
-            {"units": "m/s", "description": "Velocity along Z-azis"},
-            (nc_ad2cp_data_info, nc_ad2cp_cell_info),
-        ],
-        "ad2cp_blanking": [
-            False,
-            "d",
-            {"description": "Blanking distance", "units": "cm"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "ad2cp_cellSize": [
-            False,
-            "d",
-            {"description": "Size of cells", "units": "mm"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "ad2cp_coordinateSystem": [
-            False,
-            "d",
-            {"description": "Coordinate system for velocity"},
-            BaseNetCDF.nc_scalar,
-        ],
-        "ad2cp_soundspeed": [
-            False,
-            "d",
-            {"description": "Assumed sound speed", "units": "m/s"},
-            BaseNetCDF.nc_scalar,
-        ],
+            dims=(nc_ad2cp_data_info,),
+        ),
+        "ad2cp_velX": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "m/s", "description": "Velocity along X-axis"},
+            dims=(nc_ad2cp_data_info, nc_ad2cp_cell_info),
+        ),
+        "ad2cp_velY": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "m/s", "description": "Velocity along Y-axis"},
+            dims=(nc_ad2cp_data_info, nc_ad2cp_cell_info),
+        ),
+        "ad2cp_velZ": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "m/s", "description": "Velocity along Z-azis"},
+            dims=(nc_ad2cp_data_info, nc_ad2cp_cell_info),
+        ),
+        "ad2cp_blanking": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Blanking distance", "units": "cm"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "ad2cp_cellSize": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Size of cells", "units": "mm"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "ad2cp_coordinateSystem": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Coordinate system for velocity"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
+        "ad2cp_soundspeed": NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": "Assumed sound speed", "units": "m/s"},
+            dims=BaseNetCDF.nc_scalar,
+        ),
     }
 
     for cast, descr in FileMgr.cast_descr:
-        scicon_metadata_adds[f"depth_ontime_{cast}"] = [
-            False,
-            "d",
-            {"description": f"depth total time turned on {descr}", "units": "secs"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"depth_samples_{cast}"] = [
-            False,
-            "i",
-            {"description": f"depth total number of samples taken {descr}"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"depth_timeouts_{cast}"] = [
-            False,
-            "i",
-            {"description": f"depth total number of timeouts on {descr}"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"depth_starttime_{cast}"] = [
-            False,
-            "d",
-            {"description": f"depth epoch time for start of profile {cast}"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"depth_stoptime_{cast}"] = [
-            False,
-            "d",
-            {"description": f"depth epoch time for end of profile {cast}"},
-            BaseNetCDF.nc_scalar,
-        ]
+        scicon_metadata_adds[f"depth_ontime_{cast}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": f"depth total time turned on {descr}", "units": "secs"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"depth_samples_{cast}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": f"depth total number of samples taken {descr}"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"depth_timeouts_{cast}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="i",
+            attributes={"description": f"depth total number of timeouts on {descr}"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"depth_starttime_{cast}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": f"depth epoch time for start of profile {cast}"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"depth_stoptime_{cast}"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"description": f"depth epoch time for end of profile {cast}"},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     # Aux compass/pressure sensor
     for auxname, aux_data_info in (
         ("auxCompass", nc_auxcompass_data_info),
         ("auxB", nc_auxb_data_info),
     ):
-        scicon_metadata_adds[f"{auxname}_hdg"] = [
-            "f",
-            "d",
-            {"standard_name": "heading", "units": "degrees", "description": " "},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_pit"] = [
-            "f",
-            "d",
-            {"standard_name": "pitch", "units": "degrees", "description": " "},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_rol"] = [
-            "f",
-            "d",
-            {"standard_name": "roll", "units": "degrees", "description": " "},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_Mx"] = [
-            False,
-            "d",
-            {"units": "counts", "description": "Magnetometer X"},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_My"] = [
-            False,
-            "d",
-            {"units": "counts", "description": "Magnetometer Y"},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_Mz"] = [
-            False,
-            "d",
-            {"units": "counts", "description": "Magnetometer Z"},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_Ax"] = [
-            False,
-            "d",
-            {"units": "counts", "description": "Accelerometer X"},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_Ay"] = [
-            False,
-            "d",
-            {"units": "counts", "description": "Accelerometer Y"},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_Az"] = [
-            False,
-            "d",
-            {"units": "counts", "description": "Accelerometer Z"},
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_pressureCounts"] = [
-            False,
-            "d",
-            {
+        scicon_metadata_adds[f"{auxname}_hdg"] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"standard_name": "heading", "units": "degrees", "description": " "},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_pit"] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"standard_name": "pitch", "units": "degrees", "description": " "},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_rol"] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={"standard_name": "roll", "units": "degrees", "description": " "},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_Mx"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "counts", "description": "Magnetometer X"},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_My"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "counts", "description": "Magnetometer Y"},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_Mz"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "counts", "description": "Magnetometer Z"},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_Ax"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "counts", "description": "Accelerometer X"},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_Ay"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "counts", "description": "Accelerometer Y"},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_Az"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={"units": "counts", "description": "Accelerometer Z"},
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_pressureCounts"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="d",
+            attributes={
                 "units": "counts",
                 "description": "Uncorrected sea-water pressure in instruments counts",
             },
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_press"] = [
-            "f",
-            "d",
-            {
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_press"] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "sea_water_pressure",
                 "units": "dbar",
                 "description": "Uncorrected sea-water pressure",
             },
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_depth"] = [
-            "f",
-            "d",
-            {
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_depth"] = NcVarMeta(
+            include_in_mission_profile="f",
+            nc_data_type="d",
+            attributes={
                 "standard_name": "depth",
                 "axis": "Z",
                 "units": "meters",
                 "positive": "down",
                 "description": "Depth below the surface, corrected for average latitude",
             },
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_time"] = [
-            True,
-            "d",
-            {
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_time"] = NcVarMeta(
+            include_in_mission_profile=True,
+            nc_data_type="d",
+            attributes={
                 "standard_name": "time",
                 "units": "seconds since 1970-1-1 00:00:00",
                 "description": "Pressure sensor time in GMT epoch format",
             },
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_xform"] = [
-            False,
-            "c",
-            {"description": f"{auxname} Accelerometer scaling matrix and offset "},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"{auxname}_tcm2mat"] = [
-            False,
-            "c",
-            {
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_xform"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": f"{auxname} Accelerometer scaling matrix and offset "},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"{auxname}_tcm2mat"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": f"{auxname} Pitch/Roll coefficients, Magnetometer scaling matrix and offset"
             },
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"{auxname}_pressure"] = [
-            False,
-            "c",
-            {"description": f"{auxname} sea-level slope (psi/AD) and offset (counts)"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"{auxname}_pressureTemp"] = [
-            False,
-            "c",
-            {
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"{auxname}_pressure"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": f"{auxname} sea-level slope (psi/AD) and offset (counts)"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"{auxname}_pressureTemp"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": f"{auxname} pressure sensor temperature",
                 "units": "degrees_Celsius",
             },
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_internalTemp"] = [
-            False,
-            "c",
-            {
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_internalTemp"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": f"{auxname} interernal temperature",
                 "units": "degrees_Celsius",
             },
-            (aux_data_info,),
-        ]
-        scicon_metadata_adds[f"{auxname}_temperature"] = [
-            False,
-            "c",
-            {
+            dims=(aux_data_info,),
+        )
+        scicon_metadata_adds[f"{auxname}_temperature"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={
                 "description": f"{auxname} interernal temperature",
                 "units": "degrees_Celsius",
             },
-            (aux_data_info,),
-        ]
+            dims=(aux_data_info,),
+        )
         for cast, descr in FileMgr.cast_descr:
-            scicon_metadata_adds[f"{auxname}_ontime_{cast}"] = [
-                False,
-                "d",
-                {
+            scicon_metadata_adds[f"{auxname}_ontime_{cast}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="d",
+                attributes={
                     "description": f"{auxname} total time turned on {descr}",
                     "units": "secs",
                 },
-                BaseNetCDF.nc_scalar,
-            ]
-            scicon_metadata_adds[f"{auxname}_samples_{cast}"] = [
-                False,
-                "i",
-                {"description": f"{auxname} total number of samples taken {descr}"},
-                BaseNetCDF.nc_scalar,
-            ]
-            scicon_metadata_adds[f"{auxname}_timeouts_{cast}"] = [
-                False,
-                "i",
-                {
+                dims=BaseNetCDF.nc_scalar,
+            )
+            scicon_metadata_adds[f"{auxname}_samples_{cast}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={"description": f"{auxname} total number of samples taken {descr}"},
+                dims=BaseNetCDF.nc_scalar,
+            )
+            scicon_metadata_adds[f"{auxname}_timeouts_{cast}"] = NcVarMeta(
+                include_in_mission_profile=False,
+                nc_data_type="i",
+                attributes={
                     "description": f"{auxname} total time turned samples timedout on {descr}",
                     "units": "secs",
                 },
-                BaseNetCDF.nc_scalar,
-            ]
-        scicon_metadata_adds[f"sg_cal_{auxname}_coeffhex"] = [
-            False,
-            "c",
-            {"description": f"{auxname} coefficients"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"sg_cal_{auxname}_abc"] = [
-            False,
-            "c",
-            {"description": f"{auxname} soft-iron correction"},
-            BaseNetCDF.nc_scalar,
-        ]
-        scicon_metadata_adds[f"sg_cal_{auxname}_pqr"] = [
-            False,
-            "c",
-            {"description": f"{auxname} hard-iron correction"},
-            BaseNetCDF.nc_scalar,
-        ]
+                dims=BaseNetCDF.nc_scalar,
+            )
+        scicon_metadata_adds[f"sg_cal_{auxname}_coeffhex"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": f"{auxname} coefficients"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"sg_cal_{auxname}_abc"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": f"{auxname} soft-iron correction"},
+            dims=BaseNetCDF.nc_scalar,
+        )
+        scicon_metadata_adds[f"sg_cal_{auxname}_pqr"] = NcVarMeta(
+            include_in_mission_profile=False,
+            nc_data_type="c",
+            attributes={"description": f"{auxname} hard-iron correction"},
+            dims=BaseNetCDF.nc_scalar,
+        )
 
     init_dict[module_name] = {
         "logger_prefix": scicon_prefix,
