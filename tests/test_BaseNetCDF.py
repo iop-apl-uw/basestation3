@@ -46,3 +46,13 @@ def test_create_nc_var_string_scalar_needs_a_value(
         assert BaseNetCDF.create_nc_var(nc, "no_such_var", (), True, value, timeseries_val="c") is None
         assert "no_such_var" not in nc.variables
     assert "Must supply a non-empty value" in caplog.text
+
+
+@pytest.mark.parametrize("which", ["mean", "start", "end"])
+@pytest.mark.parametrize(("coordinate", "units"), [("latitude", "degrees_north"), ("longitude", "degrees_east")])
+def test_latlon_standard_names(tmp_path: pathlib.Path, which: str, coordinate: str, units: str) -> None:
+    """The whole-mission position variables' standard_name is their own coordinate (four were swapped)."""
+    with netCDF4.Dataset(tmp_path / "t.nc", "w") as nc:
+        nc_var = BaseNetCDF.create_nc_var(nc, f"{which}_{coordinate}", (), True, 1.0)
+        assert nc_var is not None
+        assert (nc_var.standard_name, nc_var.units) == (coordinate, units)
