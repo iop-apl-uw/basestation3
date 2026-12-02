@@ -88,6 +88,7 @@ from BaseLog import (
     log_warning,
 )
 from HydroModel import glide_slope, hydro_model
+from NcVarMeta import NcVarMeta
 from TempSalinityVelocity import TSV_iterative, load_thermal_inertia_modes
 
 DEBUG_PDB = False
@@ -2144,12 +2145,8 @@ def load_dive_profile_data(
                         # if we make it here, intern the created md, which will silence on write
                         BaseNetCDF.nc_var_metadata[dive_nc_varname] = md
 
-                    (
-                        _,
-                        nc_data_type,
-                        _,
-                        mdp_dim_info,
-                    ) = md
+                    nc_data_type = md.nc_data_type
+                    mdp_dim_info = md.dims
                     log_debug(
                         "Processing %s%s (%s)" % (dive_nc_varname, nc_dims, nc_typecode)
                     )
@@ -2655,7 +2652,8 @@ def load_dive_profile_data(
             except KeyError:
                 log_error("Unknown nc metadata for %s in eng file" % column)
                 continue  # skip!
-            _, nc_data_type, _, mdp_dim_info = md
+            nc_data_type = md.nc_data_type
+            mdp_dim_info = md.dims
             # support different dimensions for different instruments (e.g., magnetomoter) in eng file
             # and assign the same size to each
             # We know eng file data only have a single dimension
@@ -2708,7 +2706,10 @@ def load_dive_profile_data(
 
                 for var, nc_entry in list(nc_data.items()):
                     if var not in BaseNetCDF.nc_var_metadata:
-                        BaseNetCDF.nc_var_metadata[var] = nc_entry
+                        try:
+                            BaseNetCDF.nc_var_metadata[var] = NcVarMeta.from_entry(var, nc_entry)
+                        except ValueError as e:
+                            log_error(f"Invalid netCDF metadata from logger {file_type} - skipping the variable: {e}")
 
                 for data_entry in eng_data:
                     var_name, values = data_entry
@@ -2721,12 +2722,8 @@ def load_dive_profile_data(
                                 % (var_name, file_type)
                             )
                             continue
-                        (
-                            _,
-                            nc_data_type,
-                            _,
-                            mdp_dim_info,
-                        ) = md
+                        nc_data_type = md.nc_data_type
+                        mdp_dim_info = md.dims
                         log_debug("var_name =%s md = (%s)" % (var_name, md))
                         # BUG: For scicon, assuming you have the Nixon-era bug, doing the time correction
                         # here rather than in the scicon reader means that the b cast times, which are post-apogee,
@@ -3664,7 +3661,7 @@ def make_dive_profile(
     for var in list(results_d.keys()):
         try:
             md = BaseNetCDF.nc_var_metadata[var]
-            _, _, meta_data_d, mdp_dim_info = md
+            mdp_dim_info = md.dims
             all_dims_data = True
             for mdi in mdp_dim_info:
                 if mdi not in BaseNetCDF.nc_data_infos:
@@ -8468,7 +8465,8 @@ def make_dive_profile(
             # We add platform attr below....
             try:
                 md = BaseNetCDF.nc_var_metadata[nc_var_name]
-                _, _, meta_data_d, mdp_dim_info = md
+                meta_data_d = md.attributes
+                mdp_dim_info = md.dims
                 # We know eng file data is a single dimension vector
                 if (
                     mdp_dim_info and mdp_dim_info[0] == BaseNetCDF.nc_sg_data_info
@@ -8487,7 +8485,7 @@ def make_dive_profile(
         for nc_var, value in list(results_d.items()):
             try:
                 md = BaseNetCDF.nc_var_metadata[nc_var]
-                _, _, meta_data_d, mdp_dim_info = md
+                mdp_dim_info = md.dims
                 dim_names = BaseNetCDF.nc_scalar  # assume scalar
                 instrument_info = {}
                 if mdp_dim_info:

@@ -118,7 +118,8 @@ def write_parquet_file(
             unknown_vars.append(dive_nc_varname)
             continue
 
-        include_in_mission_profile, _, _, mdp_dim_info = md
+        include_in_mission_profile = md.include_in_mission_profile
+        mdp_dim_info = md.dims
         if dive_nc_varname.startswith("gc_"):
             not_included_vars.append(dive_nc_varname)
             continue
@@ -203,11 +204,11 @@ def write_parquet_file(
                     return None
 
             timeseries_val = timeseries_cfg_d.get(var_name, True)
-            include_in_mission_profile = BaseNetCDF.nc_var_metadata[var_name][0]
+            mission_type = BaseNetCDF.nc_var_metadata[var_name].mission_type
             if isinstance(timeseries_val, str):
                 typecode = lookup_typecode(timeseries_val)
-            elif isinstance(include_in_mission_profile, str):
-                typecode = lookup_typecode(include_in_mission_profile)
+            elif mission_type:
+                typecode = lookup_typecode(mission_type)
             else:
                 typecode = np.float64
             if typecode == "c":

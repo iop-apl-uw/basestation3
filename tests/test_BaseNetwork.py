@@ -804,7 +804,8 @@ def test_make_netcdf_network_file_from_perdive_char_var_with_time_units(tmp_path
 
 def test_compass_timeouts_times_metadata_has_no_units() -> None:
     """Char variable: "seconds since" units make xarray try to decode it as a time."""
-    _, nc_type, attrs, _ = BaseNetCDF.nc_var_metadata["compass_timeouts_times_truck"]
+    md = BaseNetCDF.nc_var_metadata["compass_timeouts_times_truck"]
+    nc_type, attrs = md.nc_data_type, md.attributes
     assert nc_type == "c"
     assert "units" not in attrs
 

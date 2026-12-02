@@ -709,7 +709,9 @@ def make_mission_profile(
                         unknown_vars[dive_nc_varname] = dive_nc_profile_name
                     continue
 
-                include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
+                include_in_mission_profile = md.include_in_mission_profile
+                nc_data_type = md.nc_data_type
+                mdp_dim_info = md.dims
                 if dive_nc_varname in profile_cfg_d:
                     if not profile_cfg_d[dive_nc_varname]:
                         continue
@@ -772,10 +774,9 @@ def make_mission_profile(
                 # This variable will definitely be added (since it is after the removes)
                 included_binned_vars.add(t)
                 md = BaseNetCDF.nc_var_metadata[t]  # ensured available
-                include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
                 # convert all data to sg_data_point size if not
                 # We know from ensure_cf_compliance() that this var is a vector
-                mdp_dim_info = mdp_dim_info[0]  # get first (and only) info
+                mdp_dim_info = md.dims[0]  # get first (and only) info
                 try:
                     time_var = BaseNetCDF.nc_mdp_time_vars[nc_info_d[mdp_dim_info]]
                 except KeyError as e:
@@ -863,12 +864,7 @@ def make_mission_profile(
                         )
 
                     md = BaseNetCDF.nc_var_metadata[temp_dive_var_names[j]]
-                    (
-                        include_in_mission_profile,
-                        nc_data_type,
-                        meta_data_d,
-                        mdp_dim_info,
-                    ) = md
+                    nc_data_type = md.nc_data_type
                     if nc_data_type in ("d", "f"):
                         mission_nc_dive_d[dive_num]["profiles"][i]["data_cols"][
                             temp_dive_var_names[j]
@@ -1146,8 +1142,6 @@ def make_mission_profile(
     # or fails so True it returned.
     instrument_vars = []
     for dive_varname in included_binned_vars:
-        md = BaseNetCDF.nc_var_metadata[dive_varname]
-        include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
         mission_nc_var_d[dive_varname] = _create_nc_var(
             mission_profile_file,
             dive_varname,
@@ -1179,8 +1173,7 @@ def make_mission_profile(
 
     # handle scalar variables in two steps: first create arrays to hold the concatenated values, then creatte the nc variable with possible coercion applied to values
     for scalar_var in included_scalar_vars:
-        md = BaseNetCDF.nc_var_metadata[scalar_var]
-        include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
+        nc_data_type = BaseNetCDF.nc_var_metadata[scalar_var].nc_data_type
         scalar_type = "i" if nc_data_type == "Q" else nc_data_type
         mission_nc_var_d[scalar_var] = np.zeros(
             num_profiles, dtype=(np.float64 if scalar_type == "d" else np.int32)
@@ -1329,8 +1322,7 @@ def make_mission_profile(
                     # var not present in this nc_profile
                     data_len = 0
 
-                md = BaseNetCDF.nc_var_metadata[dive_varname]
-                include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
+                nc_data_type = BaseNetCDF.nc_var_metadata[dive_varname].nc_data_type
 
                 # Now, assign the data column to the netCDF variable, by
                 # ensuring the data columns are all of the same length
@@ -1346,7 +1338,7 @@ def make_mission_profile(
                     )
                     temp_v = np.zeros(max_depth_len, np.float64)
                 try:
-                    fill_value = meta_data_d["_FillValue"]
+                    fill_value = BaseNetCDF.nc_var_metadata[dive_varname].attributes["_FillValue"]
                 except KeyError:
                     fill_value = BaseNetCDF.nc_nan  # default
                 temp_v[:] = fill_value  # fill entire array with fill value first

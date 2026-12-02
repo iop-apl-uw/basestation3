@@ -428,7 +428,9 @@ def make_mission_timeseries(
                         unknown_vars[dive_nc_varname] = dive_nc_profile_name
                     continue
 
-                include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
+                include_in_mission_profile = md.include_in_mission_profile
+                nc_data_type = md.nc_data_type
+                mdp_dim_info = md.dims
 
                 if dive_nc_varname in timeseries_cfg_d:
                     if not timeseries_cfg_d[dive_nc_varname]:
@@ -551,9 +553,8 @@ def make_mission_timeseries(
             # This code assumes the vector was present in earlier dives and does not handle new vecotrs
             # being added mid-mission - as in moving the CTD from scicon to truck (and potentially back)
             for missing_varname in total_dive_vars - set(temp_dive_vars):
-                _, nc_data_type, _, mdp_dim_info = BaseNetCDF.nc_var_metadata[
-                    missing_varname
-                ]
+                nc_data_type = BaseNetCDF.nc_var_metadata[missing_varname].nc_data_type
+                mdp_dim_info = BaseNetCDF.nc_var_metadata[missing_varname].dims
                 # Nothing in this dim was updated from this file
                 if mdp_dim_info not in extended_dim_names:
                     continue
@@ -624,7 +625,7 @@ def make_mission_timeseries(
                         data=False,
                         instrument_var=None,
                     )
-                BaseNetCDF.nc_var_metadata[var][3] = (new_ctd_data_info,)
+                BaseNetCDF.nc_var_metadata[var].dims = (new_ctd_data_info,)
             # log_info("%s:%s" % (var, BaseNetCDF.nc_var_metadata[var]))
         for vv in dropped_vars:
             mission_nc_var_d.pop(vv)
@@ -682,7 +683,7 @@ def make_mission_timeseries(
     for var in list(mission_nc_var_d.keys()):
         try:
             md = BaseNetCDF.nc_var_metadata[var]
-            _, _, _, mdp_dim_info = md
+            mdp_dim_info = md.dims
             dim_names = BaseNetCDF.nc_scalar  # assume scalar (should this ever be?)
             mmt_var_aux: dict = {}  # a scalar has nothing to add
             if mdp_dim_info:

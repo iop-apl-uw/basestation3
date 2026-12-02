@@ -158,13 +158,7 @@ def getSGCalibrationConstants(
 
                     nc_var_name = BaseNetCDF.nc_sg_cal_prefix + key
                     try:
-                        md = BaseNetCDF.nc_var_metadata[nc_var_name]
-                        (
-                            _,
-                            nc_data_type,
-                            _,
-                            _,
-                        ) = md
+                        nc_data_type = BaseNetCDF.nc_var_metadata[nc_var_name].nc_data_type
                     except KeyError:
                         # Unknown variable but be silent here; complain when writing
                         nc_data_type = None

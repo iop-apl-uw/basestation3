@@ -52,6 +52,7 @@ import compare
 import Globals
 import MakeDiveProfiles
 from BaseLog import BaseLogger, log_critical, log_error, log_info, log_warning
+from NcVarMeta import NcVarMeta
 
 # The three keys CalibConst.getSGCalibrationConstants requires to be present.
 REQUIRED_KEYS = ("id_str", "mission_title", "mass")
@@ -424,7 +425,7 @@ def _describe(meta: dict[str, str]) -> str:
     """Builds a human-readable description from a BaseNetCDF metadata dict.
 
     Args:
-        meta: The metadata dict (third element) from an nc_var_metadata entry.
+        meta: The attributes of an nc_var_metadata entry.
 
     Returns:
         A description combining "description" and "units", if present.
@@ -437,7 +438,7 @@ def _describe(meta: dict[str, str]) -> str:
 
 
 def known_calib_vars(
-    nc_var_metadata: dict[str, list] | None = None,
+    nc_var_metadata: dict[str, NcVarMeta] | None = None,
 ) -> dict[str, tuple[bool, str]]:
     """Builds the known sg_calib_constants.m variable registry.
 
@@ -463,8 +464,7 @@ def known_calib_vars(
         if not nc_name.startswith(prefix):
             continue
         key = nc_name[len(prefix) :]
-        _, nc_data_type, meta, _ = md
-        registry[key] = (nc_data_type == "c", _describe(meta))
+        registry[key] = (md.nc_data_type == "c", _describe(md.attributes))
 
     for key, entry in _SENSOR_EXTENSION_SUPPLEMENT.items():
         registry.setdefault(key, entry)
@@ -1319,7 +1319,7 @@ def _find_checker_group(key: str) -> tuple[str, ...] | None:
 def check_calib_constants(
     calib_filename: pathlib.Path,
     capture_file: pathlib.Path | None = None,
-    nc_var_metadata: dict[str, list] | None = None,
+    nc_var_metadata: dict[str, NcVarMeta] | None = None,
 ) -> list[Finding]:
     """Validates a sg_calib_constants.m file against the known-variable registry.
 

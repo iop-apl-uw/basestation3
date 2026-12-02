@@ -369,7 +369,7 @@ def parse_value(parm_name: str, str_value: str, log_file: LogFile) -> None:
         log_error(f"No netCDF metadata could be formed for {nc_var_name} - keeping {parm_name} as text")
         nc_data_type = "c"
     else:
-        _, nc_data_type, _, _ = md
+        nc_data_type = md.nc_data_type
     if nc_data_type == "d":
         try:
             value = float(str_value)
@@ -903,12 +903,7 @@ def parse_log_file(
                 log_error("Missing metadata for GC column (%s)" % column_name)
                 value = None
             else:
-                (
-                    _,
-                    nc_data_type,
-                    _,
-                    _,
-                ) = md
+                nc_data_type = md.nc_data_type
                 if value is None:
                     pass  # missing from the line - logged above
                 elif nc_data_type == "d":
@@ -1174,7 +1169,7 @@ def parse_log_file(
                     )
                     log_file.tables[param_name].pop(col_name)
                     continue
-                _, nc_data_type, _, _ = md
+                nc_data_type = md.nc_data_type
                 # Here, should be able to do a conversion of the entire colums to nc array
                 if nc_data_type == "c":
                     max_len = max(

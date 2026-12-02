@@ -2677,7 +2677,7 @@ def dump_mission_cfg(stream: typing.TextIO, meta_data_d: dict[str, Any]) -> None
     for section in whole_mission_cfg_sections:
         stream.write(f"{section}:\n")
         for k, v in meta_data_d.items():
-            stream.write(f"#  {k}:{v[0]}  #default_type:{v[1]}\n")
+            stream.write(f"#  {k}:{v.include_in_mission_profile}  #default_type:{v.nc_data_type}\n")
 
 
 def strip_vars(

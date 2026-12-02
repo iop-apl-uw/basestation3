@@ -40,6 +40,7 @@ import warnings
 
 import netCDF4
 import numpy as np
+from pydantic import ValidationError
 
 import BaseOpts
 import Globals
@@ -47,6 +48,7 @@ import NODCModel
 import QC
 import Utils
 from BaseLog import log_critical, log_debug, log_error, log_warning
+from NcVarMeta import NcVarMeta, describe_errors
 
 nc_inf = np.array([np.inf], dtype=np.float64)[0]  # CF1.4 ensure double
 nc_nan = np.array([np.nan], dtype=np.float64)[0]  # CF1.4 ensure double
@@ -690,7 +692,7 @@ nc_dim_depth: str
 nc_dim_dives: str
 nc_char_dims: dict[int, str]
 nc_string_dim_format: str
-nc_var_metadata: dict[str, list]  # var -> [include in mission files, nc type, attributes, dim_infos]
+nc_var_metadata: dict[str, NcVarMeta]
 ensure_long_names: bool
 after_static_check: bool
 
@@ -770,7 +772,7 @@ def set_globals() -> None:
     #   all variables used in timeseries (include in mission file == True or with [D] and [P] in description string) should have an appropriate _FillValue
     # - timeseries code assumes all variables declared for inclusion will *always* be present in processed dives, even if just filled with _FillValue
 
-    nc_var_metadata = {
+    table: dict[str, typing.Any] = {
         # The platform variable; NODC requires the name 'glider'
         "glider": [False, "c", {"nodc_name": "glider"}, nc_scalar],
         "compass_timeouts_times_truck": [
@@ -3899,6 +3901,9 @@ def set_globals() -> None:
     }
 
     # Neither long_name nor standard_name are required (consumers just use the variable name instead) but it silences the compliance checker
+    # An entry that isn't valid raises here, at import
+    nc_var_metadata = {name: NcVarMeta.from_entry(name, entry) for name, entry in table.items()}
+
     ensure_long_names = (
         False  # CF1.4 just a WARNING ensure compliance at the expense of space
     )
@@ -3969,10 +3974,7 @@ def fetch_instrument_metadata(dim_info: str) -> dict:
     if dim_info in nc_mdp_instrument_vars:
         instrument_var = nc_mdp_instrument_vars[dim_info]
         try:
-            # md = nc_var_metadata[instrument_var]
-            # include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
-            _, _, meta_data_d, _ = nc_var_metadata[instrument_var]
-            return meta_data_d
+            return nc_var_metadata[instrument_var].attributes
         except KeyError:
             return {}
     else:
@@ -4066,7 +4068,7 @@ def form_nc_metadata(
     nc_data_type: str | None = "d",
     meta_data_d: dict | None = None,
     mdp_dim_info: tuple = nc_scalar,
-) -> list | None:
+) -> NcVarMeta | None:
     """Creates a valid metadata entry for nc_var_metadata.
 
     Encodes default policies and ensures CF compliance in metadata, etc. If nc_var is given, the entry is put
@@ -4091,13 +4093,6 @@ def form_nc_metadata(
 
     # by default include_in_mission_profile is False so dynamically generated variables are not propagated to MMT/MMP
     # you MUST explicitly (pre)declare any variables you want to propagated
-    if include_in_mission_profile and len(mdp_dim_info) > 1:
-        log_error(
-            "MMP/MMT variable %s has improper number of dimensions %s; must be one-dimensional"
-            % (nc_var if nc_var is not None else "Unknown", mdp_dim_info)
-        )
-        return None
-
     # NODC, CF and the like prefer 'comment' to 'description' as field name:
     # Do this or query-replace the fields and be done with it
     try:
@@ -4134,7 +4129,16 @@ def form_nc_metadata(
         pass
 
     # Form up the bits
-    md = [include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info]
+    try:
+        md = NcVarMeta(
+            include_in_mission_profile=include_in_mission_profile,
+            nc_data_type=nc_data_type,
+            attributes=meta_data_d,
+            dims=mdp_dim_info,
+        )
+    except ValidationError as e:
+        log_error(f"Invalid netCDF metadata for {nc_var or 'Unknown'}: {describe_errors(e)}")
+        return None
     if nc_var:
         if nc_var in nc_var_metadata and (nc_var_metadata[nc_var] != md):
             log_warning(
@@ -4155,14 +4159,9 @@ def ensure_CF_compliance() -> None:
     well_formed = True  # assume all metadata are well-formed
     nc_coordinate_vars_local: dict[str, dict[str, str]] = {}  # dim_info -> axis -> var_name
     for var_name, md in list(nc_var_metadata.items()):
-        if len(md) < 4:
-            log_error(f"No dim info for {var_name} {md}")
-            well_formed = False
-            continue
-        include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
         # This forms the entry 'properly' and checks for CF compliance, etc.
         md = form_nc_metadata(
-            None, include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info
+            None, md.include_in_mission_profile, md.nc_data_type, md.attributes, md.dims
         )
         if md is None:
             well_formed = False
@@ -4170,18 +4169,16 @@ def ensure_CF_compliance() -> None:
         # Do this here in case form_nc_metadata made changes
         # and to silence the replacing warning
         nc_var_metadata[var_name] = md
-        # re-unpack in case of changes
-        include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
         try:
-            axis = meta_data_d["axis"]
+            axis = md.attributes["axis"]
             # There should be only a single dimension; ensured above
-            if not include_in_mission_profile:
+            if not md.include_in_mission_profile:
                 log_warning(
                     "%s declares an axis (%s) but is not declared to be included in MMP/MMT!"
                     % (var_name, axis)
                 )
                 continue
-            mdp_dim_info = mdp_dim_info[0]  # get the dim info from the tuple
+            mdp_dim_info = md.dims[0]  # get the dim info from the tuple
             if mdp_dim_info not in nc_coordinate_vars_local:
                 nc_coordinate_vars_local[mdp_dim_info] = {}
             nc_coordinate_vars_local[mdp_dim_info][axis] = var_name
@@ -4212,9 +4209,8 @@ def ensure_CF_compliance() -> None:
     # can only do this after coordinate_strings is computed above
     # mmt_time_vars = list(nc_mdp_time_vars.values())
     for _, md in list(nc_var_metadata.items()):
-        include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
-        if len(mdp_dim_info) == 1:  # vector?
-            mdi = mdp_dim_info[0]
+        if len(md.dims) == 1:  # vector?
+            mdi = md.dims[0]
             # DEAD: seemed like a good idea to have each associated time variable
             # automatically added to a data variable with [TIME] in its description
             # but to be CF compliant per NODC we can only have one set of coordinates in the file,
@@ -4230,10 +4226,10 @@ def ensure_CF_compliance() -> None:
 
             if (
                 mdi in coordinate_strings
-                and "axis" not in meta_data_d  # we have some coordinates
+                and "axis" not in md.attributes  # we have some coordinates
                 and mdi == nc_ctd_results_info  # this is not a primary axis
             ):  # limit this to ctd_results only per NODC
-                meta_data_d[nc_coordinates] = coordinate_strings[
+                md.attributes[nc_coordinates] = coordinate_strings[
                     mdi
                 ]  # update coordinates string for documentation
     after_static_check = True
@@ -4245,13 +4241,16 @@ def init_tables(init_dict: dict[str, dict]) -> None:
     Args:
         init_dict: Extension name -> its initialization dictionary.
     """
-    for d in init_dict.values():
+    for extension, d in init_dict.items():
         if "netcdf_metadata_adds" in d:
             for key in d["netcdf_metadata_adds"]:
                 if key not in nc_var_metadata:
                     # add only if there isn't a definition already
                     # this permits explicit declaration of metadata for, say, cnf columns
-                    nc_var_metadata[key] = d["netcdf_metadata_adds"][key]
+                    try:
+                        nc_var_metadata[key] = NcVarMeta.from_entry(key, d["netcdf_metadata_adds"][key])
+                    except ValueError as e:
+                        log_error(f"Invalid netCDF metadata from {extension} - skipping the variable: {e}")
                 else:
                     pass
 
@@ -4261,8 +4260,7 @@ def init_tables(init_dict: dict[str, dict]) -> None:
         # Each time var needs to be included in MMP to permit decimation of data to sg_np
         try:
             md = nc_var_metadata[time_var]
-            include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
-            if not include_in_mission_profile:
+            if not md.include_in_mission_profile:
                 log_warning(
                     "Time var %s not declared for inclusion in MMT/MMP, as required -- fixing"
                     % time_var
@@ -4270,7 +4268,7 @@ def init_tables(init_dict: dict[str, dict]) -> None:
                 # NOTE this complains that it is reasserting ... that is an ok thing
                 # you can silence it by passing None as the name and setting it directly
                 form_nc_metadata(
-                    time_var, True, nc_data_type, meta_data_d, mdp_dim_info
+                    time_var, True, md.nc_data_type, md.attributes, md.dims
                 )
         except KeyError:
             log_critical(f"Undeclared time var {time_var}")
@@ -4361,12 +4359,13 @@ def create_nc_var(
 
     if md is None:
         return None  # form_nc_metadata logged why
-    include_in_mission_profile, nc_data_type, meta_data_d, mdp_dim_info = md
+    nc_data_type = md.nc_data_type
+    meta_data_d = md.attributes
     if timeseries_val:
         if isinstance(timeseries_val, str):
             nc_data_type = timeseries_val
-        elif isinstance(include_in_mission_profile, str):
-            nc_data_type = include_in_mission_profile
+        elif md.mission_type:
+            nc_data_type = md.mission_type
     if nc_data_type is None:
         if value is None:
             log_error(
@@ -4400,10 +4399,10 @@ def create_nc_var(
         # update data type and silence subsequent references
         md = form_nc_metadata(
             var_name,
-            include_in_mission_profile,
+            md.include_in_mission_profile,
             nc_data_type,
             meta_data_d,
-            mdp_dim_info,
+            md.dims,
         )
 
     log_debug(f"Creating netCDF var {var_name} nc_type={nc_data_type}")

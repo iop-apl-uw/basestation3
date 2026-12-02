@@ -306,14 +306,14 @@ def sensor_data_processing(
 
     # The eng variables are written after this, from this metadata
     units, description = raw_metadata(mode, calib_consts)
-    meta_data_d = BaseNetCDF.nc_var_metadata[RAW_VAR][2]
+    meta_data_d = BaseNetCDF.nc_var_metadata[RAW_VAR].attributes
     # form_nc_metadata stored the declared description as "comment" (the CF name)
     meta_data_d["units"] = units
     meta_data_d["comment"] = description
 
     par = calibrated_par(np.asarray(raw, np.float64), mode, calib_consts)
     if par is not None:
-        BaseNetCDF.nc_var_metadata[PAR_VAR][2]["units"] = str(calib_consts.get("qsp_units", DEFAULT_UNITS))
+        BaseNetCDF.nc_var_metadata[PAR_VAR].attributes["units"] = str(calib_consts.get("qsp_units", DEFAULT_UNITS))
         l_dict["results_d"][PAR_VAR] = par
         log_debug(f"QSP2150 mode {mode}: {PAR_VAR} made")
     return 0
