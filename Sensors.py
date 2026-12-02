@@ -37,6 +37,7 @@ import os
 import pathlib
 import re
 import shutil
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 import BaseNetCDF
@@ -60,6 +61,54 @@ known_logger_dict_keys = (
     "strip_files",
 )
 known_sensor_dict_keys = ("logger_prefix", "netcdf_metadata_adds")
+
+# How each sensor hook is called: the number of positional arguments, counting the base_opts and module name
+# process_sensor_extensions/process_logger_func put first. Every call site of a hook must pass this many - a hook
+# that can't take its call is logged and dropped at load (check_hooks), not left to raise when it's called.
+hook_positional_args: dict[str, int] = {
+    "init_sensor": 2,  # (module_name, init_dict) - called here, at load
+    "init_logger": 2,
+    "add_netcdf_meta": 2,
+    "asc2eng": 3,  # DataFiles
+    "remap_instrument_names": 3,  # ScienceGrid, scicon_ext
+    "remap_engfile_columns_netcdf": 4,  # DataFiles
+    "eng_decimal_pts": 4,  # DataFiles, scicon_ext
+    "process_log_files": 4,  # Base
+    "sensor_data_processing": 5,  # MakeDiveProfiles
+    "process_payload_files": 6,  # Base
+    "process_tar_members": 6,  # Base
+    "process_data_files": 6,  # Base
+    "eng_file_reader": 3,  # MakeDiveProfiles: (file_names, nc_info_d, calib_consts) - no base_opts or name
+}
+init_hooks = ("init_logger", "init_sensor", "add_netcdf_meta")
+
+
+def check_hooks(module_name: str, hooks: dict[str, Any], names: Iterable[str], skipping: str | None = None) -> bool:
+    """Drops the hooks that can't take the call their name always gets (hook_positional_args), with a log_error.
+
+    Names not in the table, and values that aren't callable, aren't checked.
+
+    Args:
+        module_name: The extension (for the message).
+        hooks: The extension's functions, by hook name - mismatched ones are removed.
+        names: The hook names to check.
+        skipping: What the message says is skipped (default: the hook).
+
+    Returns:
+        True if every checked hook fits.
+    """
+    ok = True
+    for name in names:
+        func = hooks.get(name)
+        n_positional = hook_positional_args.get(name)
+        if n_positional is None or not callable(func):
+            continue
+        why = Utils.call_mismatch(func, n_positional, ())
+        if why:
+            log_error(f"Sensor extension {module_name} {name}() can't be called: {why} - skipping {skipping or name}")
+            del hooks[name]
+            ok = False
+    return ok
 
 
 class SensorExtensions:
@@ -270,6 +319,11 @@ class SensorExtensions:
                                     )
                                     return_val = 1
                                     continue
+                                # An init hook that can't be called means the extension can't be set up
+                                if not check_hooks(
+                                    extension_module_name, temp_dict, init_hooks, "the extension"
+                                ):
+                                    continue
                                 # If we get here temp_dict is initialized as a logger or a sensor
                                 # An extension can be for a logger or sensor - not both
                                 if "init_logger" in temp_dict:
@@ -324,6 +378,12 @@ class SensorExtensions:
                                                 temp_dict[i] = ttemp_dict[
                                                     extension_module_name
                                                 ][i]
+                                # The other hooks (eng_file_reader may have come from init_logger's dict)
+                                check_hooks(
+                                    extension_module_name,
+                                    temp_dict,
+                                    [k for k in temp_dict if k not in init_hooks],
+                                )
                                 # set sensor extension dictionary
                                 self.__se_dict[extension_module_name] = temp_dict
             except Exception:
@@ -975,6 +1035,7 @@ def conf_file_init_sensor(conf_file_name: str, init_dict: dict | None = None) ->
 def conf_file_process_data_files(
     base_opts: BaseOptions,
     module_name: str,
+    calib_consts: dict,
     fc: FileCode,
     processed_eng_files: list,
     processed_other_files: list,
@@ -984,6 +1045,8 @@ def conf_file_process_data_files(
     Args:
         base_opts: Options object (unused).
         module_name: The extension's name (unused).
+        calib_consts: The mission's calibration constants (unused - Base.py passes them to every logger's
+            process_data_files; this handler was missed when that was added, so it raised a TypeError).
         fc: The file to process.
         processed_eng_files: Eng files made (unused).
         processed_other_files: The .dat file made is appended here.

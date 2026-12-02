@@ -162,6 +162,11 @@ built in set of machinery that can use a serdev.cnf file to drive some of this
 processing.  Basestation extensions are covered in more detail at the end of this document,
 but will be referred to during the next section.
 
+Each hook is always called with the same arguments, and its signature is checked when the extension is
+loaded (the table is `hook_positional_args` in `Sensors.py`). A hook that can't take its call is logged as an
+error and skipped - for `init_sensor`/`init_logger` that means the whole extension - instead of raising later.
+Extra parameters with defaults, and `*args`/`**kwargs`, are fine.
+
 ### Names and metadata
 
 The process of writing a variables out to netCDF files is driven by metadata
