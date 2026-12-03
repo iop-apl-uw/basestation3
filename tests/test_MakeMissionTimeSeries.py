@@ -38,9 +38,13 @@ import testutils
 import xarray as xr
 
 import BaseNetCDF
+import BaseOpts
+import ExtractTimeseries
+import MakeMissionProfile
 import MakeMissionTimeSeries
 import QC
 import Sensors
+import Utils
 from BaseLog import BaseLogger
 from MakeMissionTimeSeries import DiveData
 from NcVarMeta import NcVarMeta
@@ -254,23 +258,157 @@ def test_missing_value_follows_the_config_type() -> None:
     assert MakeMissionTimeSeries.missing_value("t_a", "i") == netCDF4.default_fillvals["i4"]
 
 
-@pytest.mark.usefixtures("fresh_process")
-@pytest.mark.parametrize("moved", [(360, 361), (359, 360)], ids=["one way", "and back"])
-def test_ctd_migration(
-    tmp_path: pathlib.Path, moved: tuple[int, ...]
-) -> None:
-    """CTD vectors that change dimension during the mission go on a dimension of their own, complete."""
-    mission_dir = tmp_path / "mission_dir"
-    expected = testutils.migrated_mission(mission_dir, moved)
-    assert MakeMissionTimeSeries.main(["--force", "--mission_dir", str(mission_dir)]) == 0
+def _info_dive(num: int, **info_dims: tuple[str, int]) -> DiveData:
+    """A dive with only dimensions: dim_info=(dimension, size)."""
+    return DiveData(
+        num,
+        info_dims={info: dim for info, (dim, _) in info_dims.items()},
+        sizes={dim: size for dim, size in info_dims.values()},
+    )
 
-    nc_file = next(mission_dir.glob("*timeseries.nc"))
+
+@pytest.fixture
+def results_infos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registered dimensions that the sensor extensions give results."""
+    for info, dim in (
+        ("sg_data_info", "sg_data_point"),
+        ("ctd_results_info", "ctd_data_point"),
+        ("sbe43_results_info", "sbe43_result_data_point"),
+        ("aa4831_results_info", "aa4831_result_point"),
+    ):
+        monkeypatch.setitem(BaseNetCDF.nc_mdp_data_info, info, dim)
+
+
+@pytest.mark.usefixtures("results_infos")
+def test_settle_dimensions() -> None:
+    """Two instruments moving at different dives, one there and back, each go on their registered dimension."""
+    sg, ctd = "sg_data_point", "ctd_data_point"
+    dives = [
+        _info_dive(1, sg_data_info=(sg, 5), ctd_results_info=(ctd, 3), aa4831_results_info=("aa4831_data_point", 2)),
+        _info_dive(2, sg_data_info=(sg, 6), ctd_results_info=(sg, 6), aa4831_results_info=("aa4831_data_point", 2)),
+        _info_dive(3, sg_data_info=(sg, 7), aa4831_results_info=(sg, 7)),
+        _info_dive(4, sg_data_info=(sg, 8), ctd_results_info=(ctd, 4), aa4831_results_info=(sg, 8)),
+    ]
+    settled = MakeMissionTimeSeries.settle_dimensions(dives)
+    aa = BaseNetCDF.nc_mdp_data_info["aa4831_results_info"]
+    assert [d.sizes for d in settled] == [
+        {sg: 5, ctd: 3, aa: 2},
+        {sg: 6, ctd: 6, aa: 2},
+        {sg: 7, aa: 7},
+        {sg: 8, ctd: 4, aa: 8},
+    ]
+    assert all(d.info_dims["sg_data_info"] == sg and d.info_dims["aa4831_results_info"] == aa for d in settled)
+    assert "ctd_results_info" not in settled[2].info_dims
+
+
+def test_settle_dimensions_nothing_moves() -> None:
+    """A dim_info that stays put keeps its dimension, even if it isn't the registered one."""
+    dives = [_info_dive(n, sg_data_info=("sg_data_point", n), ctd_results_info=("sg_data_point", n)) for n in (1, 2)]
+    expected = [(dict(d.info_dims), dict(d.sizes)) for d in dives]
+    settled = MakeMissionTimeSeries.settle_dimensions(dives)
+    assert [(d.info_dims, d.sizes) for d in settled] == expected
+
+
+@pytest.mark.usefixtures("results_infos")
+def test_settle_dimensions_size_conflict(
+    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Another dim_info on the registered dimension: shared if the size is the same, else the dive is left out."""
+    sg, ctd = "sg_data_point", "ctd_data_point"
+    dives = [
+        _info_dive(1, ctd_results_info=(ctd, 3), sbe43_results_info=(ctd, 3)),
+        _info_dive(2, ctd_results_info=(sg, 4), sbe43_results_info=(ctd, 4)),
+        _info_dive(3, ctd_results_info=(sg, 4), sbe43_results_info=(ctd, 5)),
+    ]
+    settled = MakeMissionTimeSeries.settle_dimensions(dives)
+    assert [(d.dive_num, d.sizes) for d in settled] == [(1, {ctd: 3}), (2, {ctd: 4})]
+    captured = capsys.readouterr()
+    assert (
+        "sbe43_results_info has 5 points in dive 3, but ctd_data_point is 4 - skipping the dive"
+        in caplog.text + captured.out + captured.err
+    )
+
+
+def _contents(nc_file: pathlib.Path) -> dict[str, typing.Any]:
+    """A timeseries file's dimensions, and each variable's dimensions, type, attributes and values."""
     with netCDF4.Dataset(nc_file) as ds:
-        assert ds.variables["temperature"].dimensions == ("new_ctd_data_point",)
-    ts = _read(nc_file)
-    for var, values in expected.items():
-        np.testing.assert_allclose(ts[var], values, rtol=1e-6)
-    assert "time" not in ts
+        ds.set_auto_mask(False)
+        return {"dimensions": {name: len(dim) for name, dim in ds.dimensions.items()}} | {
+            name: (var.dimensions, str(var.dtype), str(var.__dict__), var[...].tobytes())
+            for name, var in ds.variables.items()
+        }
+
+
+@pytest.mark.parametrize("moved", [(360, 361), (359, 360)], ids=["one way", "and back"])
+def test_ctd_migration(tmp_path: pathlib.Path, moved: tuple[int, ...]) -> None:
+    """A CTD whose results change dimension during the mission: the same file as if they hadn't."""
+    files = []
+    for name, dives in (("not_moved", ()), ("moved", moved)):
+        mission_dir = tmp_path / name
+        expected = testutils.migrated_mission(mission_dir, dives)
+        _reset()
+        assert MakeMissionTimeSeries.main(["--force", "--mission_dir", str(mission_dir)]) == 0
+        files.append(next(mission_dir.glob("*timeseries.nc")))
+        ts = _read(files[-1])
+        for var, values in expected.items():
+            np.testing.assert_allclose(ts[var], values, rtol=1e-6)
+    _reset()
+
+    not_moved, migrated = (_contents(f) for f in files)
+    assert migrated["temperature"][0] == ("ctd_data_point",)
+    assert {"time", "depth", "sg_data_point_dive_number", "ctd_data_point_dive_number"} <= migrated.keys()
+    assert migrated.keys() == not_moved.keys()
+    for name, contents in not_moved.items():
+        assert migrated[name] == contents, name
+
+
+@pytest.mark.usefixtures("fresh_process")
+def test_migration_leaves_the_metadata_alone(tmp_path: pathlib.Path) -> None:
+    """Nothing is left behind in the process: the same file twice, and MakeMissionProfile still runs."""
+    mission_dir = tmp_path / "mission_dir"
+    testutils.migrated_mission(mission_dir, (359, 360))
+    assert MakeMissionTimeSeries.main(["--force", "--mission_dir", str(mission_dir)]) == 0
+    nc_file = next(mission_dir.glob("*timeseries.nc"))
+    first = _contents(nc_file)
+    dims = {name: md.dims for name, md in BaseNetCDF.nc_var_metadata.items()}
+    infos = dict(BaseNetCDF.nc_mdp_data_info)
+    assert dims["temperature"] == ("ctd_results_info",)
+
+    base_opts = BaseOpts.BaseOptions(
+        "test", cmdline_args=["--force", "--mission_dir", str(mission_dir)], calling_module="MakeMissionTimeSeries"
+    )
+    dives = sorted(mission_dir.glob("p???????.nc"))
+    assert MakeMissionTimeSeries.make_mission_timeseries(dives, base_opts)[0] == 0
+    assert _contents(nc_file) == first
+    assert {name: md.dims for name, md in BaseNetCDF.nc_var_metadata.items()} == dims
+    assert infos == BaseNetCDF.nc_mdp_data_info
+
+    base_opts = BaseOpts.BaseOptions(
+        "test", cmdline_args=["--mission_dir", str(mission_dir)], calling_module="MakeMissionProfile"
+    )
+    ret_val, profile = MakeMissionProfile.make_mission_profile(dives, base_opts)
+    assert ret_val == 0 and profile is not None
+    assert set(_read(pathlib.Path(profile))["dive_number"]) == {358, 359, 360, 361}
+
+
+@pytest.mark.usefixtures("fresh_process")
+def test_netcdf_and_parquet_agree_on_a_migrated_mission(tmp_path: pathlib.Path) -> None:
+    """ExtractTimeseries gets the same samples from the timeseries file and the parquet files (QC good)."""
+    mission_dir = tmp_path / "mission_dir"
+    testutils.migrated_mission(mission_dir, (359, 360))
+    testutils.write_parquet(mission_dir)
+    pd_df_c = Utils.read_parquet_pd(mission_dir / "parquet")
+    assert pd_df_c is not None
+    assert MakeMissionTimeSeries.main(["--force", "--mission_dir", str(mission_dir)]) == 0
+    nc_file = next(mission_dir.glob("*timeseries.nc"))
+    for var in ("temperature", "eng_head"):
+        nc = ExtractTimeseries.extractVarTimeDepth(nc_file, var)
+        pq = ExtractTimeseries.extractVarTimeDepth_pd(pd_df_c, var)
+        assert nc is not None and pq is not None
+        np.testing.assert_allclose(np.ma.filled(nc["time"], np.nan), pq["time"], rtol=0, atol=1e-3)
+        good = np.isfinite(pq[var])
+        assert good.any()
+        np.testing.assert_allclose(np.ma.filled(nc[var], np.nan)[good], pq[var][good], rtol=1e-6)
 
 
 @pytest.mark.usefixtures("fresh_process")

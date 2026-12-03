@@ -123,6 +123,61 @@ def log_padded(var_name: str, dive_nums: list[int]) -> None:
         )
 
 
+def _dive_ranges(dive_nums: list[int]) -> str:
+    """Formats the dives on one dimension, in order, as first-last."""
+    return str(dive_nums[0]) if len(dive_nums) == 1 else f"{dive_nums[0]}-{dive_nums[-1]}"
+
+
+def settle_dimensions(dives: list[DiveData]) -> list[DiveData]:
+    """Gives each dim_info one dimension for the whole mission.
+
+    An instrument can move during a mission, and sometimes back: with the CTD on scicon its results are on
+    ctd_data_point, with an SBE CT on the truck they're on sg_data_point. A dim_info found on more than one dimension
+    goes on its own registered one in every dive. (Raw data's dim_infos never differ: MakeDiveProfiles puts them on
+    their registered dimension when it reads a dive.)
+
+    Args:
+        dives: The dives, in order. The ones with a dim_info that moved are updated.
+
+    Returns:
+        The dives, without any whose sizes can't be reconciled (logged).
+    """
+    runs: dict[str, list[tuple[str, list[int]]]] = {}  # dim_info -> (dimension, consecutive dives on it), in order
+    for dive in dives:
+        for dim_info, dim_name in dive.info_dims.items():
+            info_runs = runs.setdefault(dim_info, [])
+            if not info_runs or info_runs[-1][0] != dim_name:
+                info_runs.append((dim_name, []))
+            info_runs[-1][1].append(dive.dive_num)
+
+    moved = {dim_info: BaseNetCDF.nc_mdp_data_info[dim_info] for dim_info, info_runs in runs.items() if len(info_runs) > 1}
+    if not moved:
+        return dives
+    for dim_info, new_dim in moved.items():
+        where = ", ".join(f"{dim_name} in {_dive_ranges(nums)}" for dim_name, nums in runs[dim_info])
+        log_info(f"{dim_info} changes dimension during the mission ({where}) - using {new_dim}")
+
+    settled = []
+    for dive in dives:
+        sizes: dict[str, int] = {}
+        info_dims = {}
+        for dim_info, dim_name in dive.info_dims.items():
+            new_dim = moved.get(dim_info, dim_name)
+            size = dive.sizes[dim_name]
+            if sizes.setdefault(new_dim, size) != size:
+                log_error(
+                    f"{dim_info} has {size} points in dive {dive.dive_num}, but {new_dim} is {sizes[new_dim]}"
+                    " - skipping the dive"
+                )
+                break
+            info_dims[dim_info] = new_dim
+        else:
+            dive.info_dims = info_dims
+            dive.sizes = sizes
+            settled.append(dive)
+    return settled
+
+
 def assemble_vectors(
     dives: list[DiveData], timeseries_cfg_d: dict[str, bool | str]
 ) -> tuple[dict[str, np.ndarray], dict[str, typing.Any]]:
@@ -132,7 +187,7 @@ def assemble_vectors(
     a vector, but with the vector's dimension, contributes missing values.
 
     Args:
-        dives: The dives, in order.
+        dives: The dives, in order, with one dimension for each dim_info (see settle_dimensions).
         timeseries_cfg_d: The whole-mission config's timeseries section.
 
     Returns:
@@ -140,13 +195,11 @@ def assemble_vectors(
         dimension's size).
     """
     nc_info_d: dict[str, typing.Any] = {}
-    info_dims: dict[str, set[str]] = {}  # more than one for an instrument that migrated
     dim_infos: dict[str, str] = {}  # dimension -> the first dim_info that used it
     var_names: dict[str, None] = {}  # in order of appearance
     for dive in dives:
         for dim_info, dim_name in dive.info_dims.items():
             nc_info_d.setdefault(dim_info, dim_name)
-            info_dims.setdefault(dim_info, set()).add(dim_name)
             dim_infos.setdefault(dim_name, dim_info)
         for dim_name, size in dive.sizes.items():
             nc_info_d[dim_name] = nc_info_d.get(dim_name, 0) + size
@@ -163,15 +216,12 @@ def assemble_vectors(
         )
 
     for var_name in var_names:
-        dim_info = BaseNetCDF.nc_var_metadata[var_name].dims[0]
+        # A dive with nothing on this dim_info may have others that share the dimension
+        dim_name = nc_info_d[BaseNetCDF.nc_var_metadata[var_name].dims[0]]
         parts = []
         padded = []
         for dive in dives:
-            dim_name = dive.info_dims.get(dim_info)
-            if dim_name is None and len(info_dims[dim_info]) == 1:
-                # Nothing on this dim_info in this dive, but others may share the dimension
-                dim_name = nc_info_d[dim_info]
-            if dim_name is None or dim_name not in dive.sizes:
+            if dim_name not in dive.sizes:
                 continue
             size = dive.sizes[dim_name]
             values = dive.vectors.get(var_name)
@@ -271,58 +321,9 @@ def make_mission_timeseries(
 
     BaseNetCDF.reset_nc_char_dims()
 
-    # These vectors are related to the CTD's time basis (and dimension).  The CTD
-    # (seabird or legato) may be moved from a scicon to truck during a mission
-    # (for a Seaglider wired appropriately).  The code below supports a single migration of the CTD
-    # and its related vectors
-    migratable_ctd_vars = (
-        "salinity_qc",
-        "ctd_time",
-        "dissolved_oxygen_sat",
-        "latitude",
-        "temperature_raw_qc",
-        "conductivity",
-        "ctd_depth",
-        "latitude_gsm",
-        "conductivity_qc",
-        "salinity_raw",
-        "temperature_qc",
-        "conductivity_raw",
-        "temperature",
-        "temperature_raw",
-        "conductivity_raw_qc",
-        "longitude",
-        "longitude_gsm",
-        "ctd_pressure",
-        "ctd_pressure_qc",
-        "salinity_raw_qc",
-        "salinity",
-        "pressure",
-        "depth",
-        "time",
-        "speed_gsm",
-        "horz_speed_gsm",
-        "vert_speed_gsm",
-        "speed",
-        "horz_speed",
-        "vert_speed",
-        "sound_velocity",
-        "conservative_temperature",
-        "absolute_salinity",
-        "gsw_sigma0",
-        "gsw_sigma3",
-        "gsw_sigma4",
-        "sigma_t",
-    )
-
-    rename_ctd_dim = False
-    new_ctd_data_point = "new_ctd_data_point"
-    new_ctd_data_info = "new_ctd_data_info"
-
     ret_val = 0
 
     dives: list[DiveData] = []
-    mission_info_dims: dict[str, str] = {}  # dim_info -> its dimension in the first dive that used it
     master_globals_d = {}
     master_instruments_d = {}
     platform_var = "Seaglider"
@@ -426,7 +427,6 @@ def make_mission_timeseries(
 
             # Joins the mission at the end, once all of the dive has been read
             dive = DiveData(dive_num)
-            dive_rename_ctd_dim = False
 
             # Collect the GPS positions
             try:
@@ -529,34 +529,6 @@ def make_mission_timeseries(
                     # We know from ensure_cf_compliance() that this var is a vector
                     mdp_dim_info = mdp_dim_info[0]  # get first (and only) info
                     dim_name = nc_info_d[mdp_dim_info]
-                    old_dim_name = mission_info_dims.get(mdp_dim_info, dim_name)
-                    if old_dim_name != dim_name:
-                        # An instrument has changed dimensions - normally this represents a situation where there are
-                        # netcdf files from two different missions (or something equally bad).  However,
-                        # for gliders where the CTD has been moved from scicon to the truck (or back) via the new tailboards,
-                        # a new set of vectors must be constructed, with a new dimension that is different
-                        # then the others
-
-                        if dive_nc_varname not in migratable_ctd_vars:
-                            raise RuntimeError(
-                                "Differing dim_info %s vs %s for %s in ncfile:%s"
-                                % (
-                                    old_dim_name,
-                                    dim_name,
-                                    dive_nc_varname,
-                                    dive_nc_profile_name,
-                                )
-                            )
-                        dive_rename_ctd_dim = True
-                        log_debug(
-                            "Differing dim_info %s vs %s, varname:%s ncfile:%s"
-                            % (
-                                old_dim_name,
-                                dim_name,
-                                dive_nc_varname,
-                                dive_nc_profile_name,
-                            )
-                        )
                     dive.vectors[dive_nc_varname] = results_d[dive_nc_varname][:]
                     dive.info_dims[mdp_dim_info] = dim_name
                     dive.sizes[dim_name] = nc_info_d[dim_name]
@@ -569,8 +541,6 @@ def make_mission_timeseries(
             reviewed = reviewed and results_d.get("reviewed", False)
             BaseNetCDF.merge_nc_globals(master_globals_d, globals_d)
             BaseNetCDF.merge_instruments(master_instruments_d, instruments_d)
-            rename_ctd_dim = rename_ctd_dim or dive_rename_ctd_dim
-            mission_info_dims = dive.info_dims | mission_info_dims
             dives.append(dive)
 
         except KeyboardInterrupt:
@@ -584,6 +554,7 @@ def make_mission_timeseries(
         log_error("Unable to determine timeseries file name - bailing out")
         return (1, mission_timeseries_name)
 
+    dives = settle_dimensions(dives)
     mission_nc_var_d, master_nc_info_d = assemble_vectors(dives, timeseries_cfg_d)
     mission_nc_dive_d = assemble_scalars(dives, timeseries_cfg_d)
 
@@ -599,43 +570,6 @@ def make_mission_timeseries(
         return (1, mission_timeseries_name)
     start_t = time.strftime("%Y%m%d", time.gmtime(times[0]))
     end_t = time.strftime("%Y%m%d", time.gmtime(times[-1]))
-
-    if rename_ctd_dim:
-        # A good deal of this is a hack.  In the event that the SBECT migrated from one dimension to
-        # another, we need to cons up a new dimension and migrate the relevent variables over there.
-        # The dive number, time, depth and pressure variables are dropped in this case to simplify the above code
-
-        # Note - this code assumes that the of the CTD is one-way (scicon to truck). A move back will result
-        # in the contributions to this new dimension end up getting dropped from the timeseries file
-        dropped_vars = []
-        for var in list(mission_nc_var_d.keys()):
-            if (
-                var.endswith("_dive_number")
-                or var == "time"
-                or var == "pressure"
-                or var == "depth"
-            ):
-                dropped_vars.append(var)
-            if var in migratable_ctd_vars:
-                if (var not in dropped_vars) and (
-                    new_ctd_data_point not in master_nc_info_d
-                ):
-                    log_info(
-                        f"adding nc_info_d {var}, len {len(mission_nc_var_d[var])}"
-                    )
-                    master_nc_info_d[new_ctd_data_point] = len(mission_nc_var_d[var])
-                    master_nc_info_d[new_ctd_data_info] = new_ctd_data_point
-                    BaseNetCDF.register_sensor_dim_info(
-                        new_ctd_data_info,
-                        new_ctd_data_point,
-                        None,
-                        data=False,
-                        instrument_var=None,
-                    )
-                BaseNetCDF.nc_var_metadata[var].dims = (new_ctd_data_info,)
-            # log_info("%s:%s" % (var, BaseNetCDF.nc_var_metadata[var]))
-        for vv in dropped_vars:
-            mission_nc_var_d.pop(vv)
 
     # for k,v in master_nc_info_d.iteritems():
     #    log_info("%s:%s" % (k,v))
@@ -698,15 +632,14 @@ def make_mission_timeseries(
                     dim_name = master_nc_info_d[mdi]
                     dim_names = dim_names + (dim_name,)
                     mmt_var_aux = {}
-                    if not rename_ctd_dim:
-                        try:
-                            instrument_var = master_instruments_d[var]
-                            instrument_vars.append(instrument_var)
-                            mmt_var_aux.update(
-                                {"instrument": instrument_var, "platform": platform_var}
-                            )
-                        except Exception:
-                            pass
+                    try:
+                        instrument_var = master_instruments_d[var]
+                        instrument_vars.append(instrument_var)
+                        mmt_var_aux.update(
+                            {"instrument": instrument_var, "platform": platform_var}
+                        )
+                    except Exception:
+                        pass
             else:  # scalar
                 pass
 
