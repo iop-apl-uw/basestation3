@@ -415,9 +415,9 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
             if p.endswith("time"):
                 var_t = var
             else:
-                for col in var_df.columns:
-                    if col.endswith("time"):
-                        var_t = var_df[col].to_numpy()
+                time_col = pd_df_c.time_column(var_df)
+                if time_col is not None:
+                    var_t = var_df[time_col].to_numpy()
 
             if len(var_t):
                 ixs = (var_t > t0) & (var_t < t2)
@@ -554,11 +554,7 @@ def extractVarTimeDepth_pd(pd_df_c: Utils.PandasCollection, varname: str) -> dic
 
     dim, pq_df = pq_dfs.popitem()
 
-    time_var_n = None
-    for var_n in pq_df.columns:
-        if var_n.endswith("time"):
-            time_var_n = var_n
-
+    time_var_n = pd_df_c.time_column(pq_df)
     if time_var_n is None:
         log_error(f"No time vector found for variable {varname}")
         return None

@@ -2992,6 +2992,22 @@ class PandasCollection:
                 results[dimname] = df
         return results
 
+    @staticmethod
+    def time_column(df: pd.DataFrame) -> str | None:
+        """Finds the column with the time of each row in a dimension's dataframe.
+
+        A dimension can have several (time, ctd_time, aanderaa4330_results_time), and dives can lack some of
+        them, so the last one, or any one, won't do.
+
+        Args:
+            df: The dataframe.
+
+        Returns:
+            The column ending in "time" with the most values (the first of equals), or None if there's none.
+        """
+        names = [str(col) for col in df.columns if str(col).endswith("time")]
+        return max(names, key=lambda name: df[name].notna().sum(), default=None)
+
     def find_dimension(self, dimension: str) -> pd.DataFrame | None:
         """Find the dataframe for the dimension name.
 

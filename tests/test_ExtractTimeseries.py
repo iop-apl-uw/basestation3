@@ -265,3 +265,72 @@ def test_parquet_without_gps_times_returns_none(
         )
     assert "No log_gps_time or depth in the parquet data" in caplog.text
     assert "No trajectory or log_gps_time in the parquet data" in caplog.text
+
+
+def _second_time_column() -> Utils.PandasCollection:
+    """Three dives on one dimension, with a results time column (the last one) only dive 2 has."""
+    n = len(_TEMP_T)
+    start = np.repeat([0.0, 1000.0, 2000.0], n)
+    ctd_time = np.tile(_TEMP_T, 3) + start
+    dives = np.repeat([1, 2, 3], n)
+    return Utils.PandasCollection(
+        {
+            "gps_info": pd.DataFrame(
+                {
+                    "trajectory": np.repeat([1, 2, 3], 3),
+                    "log_gps_time": np.tile([-10.0, 0.0, 100.0], 3) + np.repeat([0.0, 1000.0, 2000.0], 3),
+                }
+            ),
+            "ctd_data_point": pd.DataFrame(
+                {
+                    "trajectory": dives,
+                    "time": ctd_time,
+                    "depth": np.tile(_TEMP_T, 3) * 2.0,
+                    "ctd_time": ctd_time,
+                    "ctd_depth": np.tile(_TEMP_T, 3) * 2.0,
+                    "temperature": np.tile(_TEMP, 3),
+                }
+            ),
+            "sg_data_point": pd.DataFrame(
+                {
+                    "trajectory": dives,
+                    "time": ctd_time,
+                    "eng_head": np.tile(_TEMP_T, 3),
+                    "optode_results_time": np.where(dives == 2, ctd_time, np.nan),
+                }
+            ),
+        }
+    )
+
+
+def test_time_column_missing_from_some_dives_loses_nothing() -> None:
+    """The time is the column every dive has, not the last one (sg156 Ellett_Array_16b lost 587 of 842 dives)."""
+    pd_df_c = _second_time_column()
+    assert pd_df_c.time_column(pd_df_c.dataframes["sg_data_point"]) == "time"
+
+    x = ExtractTimeseries.extractVarTimeDepth_pd(pd_df_c, "eng_head")
+    assert x is not None
+    np.testing.assert_array_equal(x["time"], pd_df_c.dataframes["sg_data_point"]["time"])
+    np.testing.assert_array_equal(x["depth"], np.tile(_TEMP_T, 3) * 2.0)
+
+    message = ExtractTimeseries.extractVars(None, ["eng_head"], 1, 3, pd_df_c=pd_df_c)
+    assert message is not None
+    assert len(message["eng_head"]) == 3 * len(_TEMP_T)
+
+    profile, _ = ExtractTimeseries.timeSeriesToProfile("eng_head", 4, 1, 3, 1, 0, 200, 40, None, pd_df_c=pd_df_c)
+    assert profile is not None
+    assert np.isfinite(profile["eng_head"]).any(axis=0).all()
+
+
+def test_time_column() -> None:
+    """The fullest time column, the first of equals, or None."""
+    nan = np.nan
+    df = pd.DataFrame({"a_time": [1.0, nan], "b_time": [1.0, 2.0], "c_time": [1.0, 2.0], "x": [0.0, 0.0]})
+    assert Utils.PandasCollection.time_column(df) == "b_time"
+    assert Utils.PandasCollection.time_column(df[["x"]]) is None
+
+
+def test_parquet_variable_no_dive_has(caplog: pytest.LogCaptureFixture) -> None:
+    """A variable in none of the parquet files: logged and None."""
+    assert ExtractTimeseries.extractVarTimeDepth_pd(_pandas_collection(), "nosuchvar") is None
+    assert "nosuchvar not found in the parquet data set" in caplog.text
