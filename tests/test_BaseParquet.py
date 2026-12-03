@@ -171,3 +171,65 @@ def test_types_that_differ_between_dives(tmp_path: pathlib.Path, caplog: pytest.
     assert pd_df_c.dataframes["sg_data_point"]["x"].tolist() == [1.0, 2.0, 1.5, 2.5]
     assert "ctd_data_point" not in pd_df_c.dataframes
     assert "root:ctd_data_point" in caplog.text
+
+
+def test_leftover_files_are_removed(tmp_path: pathlib.Path) -> None:
+    """A dive's file for a dimension it no longer has goes; other dives' files, and other files, stay."""
+    nc = tmp_path / NC.name
+    shutil.copy(NC, nc)
+    pq_dir = tmp_path / "parquet"
+    pq_dir.mkdir()
+    leftover = pq_dir / f"{nc.stem}_gone_data_point.parquet"
+    others = [pq_dir / "p2360002_gone_data_point.parquet", pq_dir / f"{nc.stem}_notes.txt"]
+    for f in (leftover, *others):
+        f.touch()
+    with patch.object(BaseParquet, "log_info") as log_info:
+        ret_val, out_files = BaseParquet.write_parquet_file(nc, _opts(), {})
+    assert ret_val == 0
+    assert set(pq_dir.iterdir()) == {*out_files, *others}
+    log_info.assert_called_once_with(f"Removed out of date parquet files: {leftover.name}")
+
+    with patch.object(BaseParquet, "log_info") as log_info:
+        BaseParquet.write_parquet_file(nc, _opts(), {})
+    log_info.assert_not_called()
+    assert set(pq_dir.iterdir()) == {*out_files, *others}
+
+
+def test_files_for_unknown_variables_are_kept(tmp_path: pathlib.Path) -> None:
+    """A run without an extension's metadata skips its variables - that doesn't make their file out of date."""
+    nc = tmp_path / NC.name
+    shutil.copy(NC, nc)
+    with netCDF4.Dataset(nc, "a") as ds:
+        ds.createDimension("extension_point", 3)
+        ds.createVariable("not_in_the_metadata", "f8", ("extension_point",))[:] = [1.0, 2.0, 3.0]
+    kept = tmp_path / "parquet" / f"{nc.stem}_extension_point.parquet"
+    kept.parent.mkdir()
+    kept.touch()
+    ret_val, out_files = BaseParquet.write_parquet_file(nc, _opts(), {})
+    assert ret_val == 0
+    assert kept.exists() and kept not in out_files
+
+
+def test_failed_dive_keeps_its_files(tmp_path: pathlib.Path) -> None:
+    """Nothing is removed when the dive's files can't all be written."""
+    nc = tmp_path / NC.name
+    shutil.copy(NC, nc)
+    leftover = tmp_path / "parquet" / f"{nc.stem}_gone_data_point.parquet"
+    leftover.parent.mkdir()
+    leftover.touch()
+    with patch.object(BaseParquet.pq, "write_table", side_effect=OSError("disk full")):
+        assert BaseParquet.write_parquet_files([nc], _opts()) == (1, [])
+    assert leftover.exists()
+
+
+def test_leftover_file_that_cannot_be_removed(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    """One warning, and the dive still counts as written."""
+    nc = tmp_path / NC.name
+    shutil.copy(NC, nc)
+    leftover = tmp_path / "parquet" / f"{nc.stem}_gone_data_point.parquet"
+    leftover.parent.mkdir()
+    leftover.touch()
+    with patch.object(pathlib.Path, "unlink", side_effect=PermissionError("not yours")):
+        ret_val, out_files = BaseParquet.write_parquet_file(nc, _opts(), {})
+    assert ret_val == 0 and out_files
+    assert f"Could not remove out of date {leftover} (not yours)" in caplog.text

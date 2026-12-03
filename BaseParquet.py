@@ -85,6 +85,8 @@ def write_parquet_file(
 ) -> tuple[int, list[pathlib.Path]]:
     """Writes one dive's parquet files, one per netCDF dimension, into parquet/ beside the netCDF file.
 
+    The dive's files from an earlier run are removed for dimensions it no longer has data on.
+
     Args:
         dive_nc_file_name: The dive netCDF file.
         base_opts: Options object (unused - the signature matches write_parquet_files').
@@ -106,6 +108,8 @@ def write_parquet_file(
     included_vars = []
     not_included_vars = []
 
+    # Dimensions of the variables skipped as unknown
+    unknown_dims: set[str] = set()
     common_dims = collections.defaultdict(dict)
     for dive_nc_varname in dsi.variables:
         try:
@@ -116,6 +120,7 @@ def write_parquet_file(
                 % (dive_nc_varname, dive_nc_file_name)
             )
             unknown_vars.append(dive_nc_varname)
+            unknown_dims.update(dsi[dive_nc_varname].dimensions)
             continue
 
         include_in_mission_profile = md.include_in_mission_profile
@@ -237,7 +242,35 @@ def write_parquet_file(
         output_files.append(out_path)
 
     dsi.close()
+    _remove_leftover_files(dive_nc_file_name, output_files, unknown_dims)
     return (0, output_files)
+
+
+def _remove_leftover_files(
+    dive_nc_file_name: pathlib.Path, output_files: list[pathlib.Path], keep_dims: set[str]
+) -> None:
+    """Removes a dive's parquet files that an earlier run wrote and this one didn't.
+
+    Args:
+        dive_nc_file_name: The dive netCDF file.
+        output_files: The parquet files just written for the dive.
+        keep_dims: Dimensions whose files stay: the dive has variables on them that this run has no
+            metadata for (an extension that didn't load, for one), so it can't say they're out of date.
+    """
+    stem = dive_nc_file_name.stem
+    keep = {f.name for f in output_files} | {f"{stem}_{dim}.parquet" for dim in keep_dims}
+    removed = []
+    for leftover in sorted(dive_nc_file_name.parent.joinpath("parquet").glob(f"{stem}_*.parquet")):
+        if leftover.name in keep:
+            continue
+        try:
+            leftover.unlink()
+        except OSError as exception:
+            log_warning(f"Could not remove out of date {leftover} ({exception})")
+        else:
+            removed.append(leftover.name)
+    if removed:
+        log_info(f"Removed out of date parquet files: {', '.join(removed)}")
 
 
 def write_parquet_files(
