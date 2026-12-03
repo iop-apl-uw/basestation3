@@ -220,9 +220,10 @@ def mission_profiles(
     # Simple hack for case where the most recent dives aren't in the timeseries file
     # (due to processing errors typically)
     if pd_df_c is not None:
-        pq_df = pd_df_c.find_first_col("trajectory")
+        # Every dive has GPS times - an instrument's dimension can lack the last dives
+        pq_df = pd_df_c.find_first_col("log_gps_time")
         if pq_df is None:
-            log_error("No trajectory column in the parquet files - skipping mission_profiles")
+            log_error("No log_gps_time in the parquet files - skipping mission_profiles")
             return ([], [])
         latest = min(numpy.sort(pq_df["trajectory"].unique())[-1], latest)
     elif nci is not None:  # one or the other is open

@@ -65,8 +65,6 @@ from BaseLog import (
     log_warning,
 )
 
-# TODO - test with variables to migrate dimensions - latitude_gsm and longitude_gsm and legatos
-
 DEBUG_PDB = True
 
 

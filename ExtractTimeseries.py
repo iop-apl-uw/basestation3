@@ -41,6 +41,7 @@ from json import JSONEncoder
 
 import netCDF4
 import numpy
+import pandas as pd
 import scipy.interpolate
 
 import Globals
@@ -120,6 +121,41 @@ def _dive_times_nc(nci: netCDF4.Dataset, dives: range) -> _DiveTimes:
                         nci.variables['end_time'][idx])
     return times
 
+def _rows_pd(pd_df_c: Utils.PandasCollection, varname: str) -> pd.DataFrame | None:
+    """A variable's samples from the parquet data, in dive order, whichever dimension each dive has them on.
+
+    Args:
+        pd_df_c: The mission's parquet data.
+        varname: The variable.
+
+    Returns:
+        The samples' trajectory, time and value, and ctd_time and ctd_depth (the CTD's own, for a variable on the
+        CTD's dimension, else NaN). None if the variable isn't in the data, or has no time column.
+    """
+    frames = []
+    for dim, df in pd_df_c.find_dive_rows(varname).items():
+        time_col = varname if varname.endswith("time") else pd_df_c.time_column(df)
+        if time_col is None:
+            continue
+        on_ctd = dim == "ctd_data_point" and "ctd_time" in df and "ctd_depth" in df
+        frames.append(
+            pd.DataFrame(
+                {
+                    "trajectory": df["trajectory"],
+                    "time": df[time_col],
+                    "value": df[varname],
+                    "ctd_time": df["ctd_time"] if on_ctd else numpy.nan,
+                    "ctd_depth": df["ctd_depth"] if on_ctd else numpy.nan,
+                    "on_ctd": on_ctd,
+                }
+            )
+        )
+    if not frames:
+        return None
+    if len(frames) == 1:
+        return frames[0]
+    return pd.concat(frames).sort_values("trajectory", kind="stable")
+
 def _dive_times_pd(pd_df_c: Utils.PandasCollection, dives: range) -> _DiveTimes | None:
     """Each dive's start, deepest sample and end times from the parquet data.
 
@@ -132,7 +168,7 @@ def _dive_times_pd(pd_df_c: Utils.PandasCollection, dives: range) -> _DiveTimes 
         dive whose depths are all NaN. None if the data has no log_gps_time or depth (logged).
     """
     pq_df = pd_df_c.find_first_col("log_gps_time")
-    sg_df = pd_df_c.find_first_col("depth")
+    sg_df = _rows_pd(pd_df_c, "depth")
     if pq_df is None or sg_df is None:
         log_error("No log_gps_time or depth in the parquet data")
         return None
@@ -145,7 +181,7 @@ def _dive_times_pd(pd_df_c: Utils.PandasCollection, dives: range) -> _DiveTimes 
         log_gps = pq_df.loc[pq_df["trajectory"] == p]["log_gps_time"]
         #t0, _, t2 = log_gps[log_gps.notna()].to_numpy()
         t0, _, t2 = log_gps.to_numpy()
-        depth = sg_df["depth"][sg_df["trajectory"] == p]
+        depth = sg_df["value"][sg_df["trajectory"] == p]
         #max_depth_i = numpy.nanargmax(depth[depth.notna()])
         try:
             max_depth_i = numpy.nanargmax(depth)
@@ -313,7 +349,7 @@ def getVarNames(nc_filename: str | pathlib.Path | None, ext_nc_file: netCDF4.Dat
         {"var": name, "dim": dimension} for each variable; empty if the file couldn't be opened (logged).
     """
     if pd_df_c is not None:
-        vars = []
+        dims: dict[str, str] = {}  # a variable that changes dimension is listed once, with the first
         pq_df_dict = pd_df_c.get_all_dfs()
         for dim, pq_df in pq_df_dict.items():
             if dim == "global":
@@ -321,8 +357,8 @@ def getVarNames(nc_filename: str | pathlib.Path | None, ext_nc_file: netCDF4.Dat
             for col in pq_df.columns:
                 if col in ("dimension", "trajectory"):
                     continue
-                vars.append({"var":col, "dim":dim})
-        return vars
+                dims.setdefault(col, dim)
+        return [{"var": col, "dim": dim} for col, dim in dims.items()]
     else:
         nc_file = ext_nc_file if ext_nc_file is not None else _open_timeseries(nc_filename)
         if nc_file is None:
@@ -388,13 +424,13 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
         samples in the range, or not in the data set, are left out with a warning.
     """
     if pd_df_c is not None:
-        traj_df = pd_df_c.find_first_col("trajectory")
         gps_df = pd_df_c.find_first_col("log_gps_time")
-        if traj_df is None or gps_df is None:
-            log_error("No trajectory or log_gps_time in the parquet data")
+        if gps_df is None:
+            log_error("No log_gps_time in the parquet data")
             return None
 
-        dmax = traj_df['trajectory'].max()
+        # Every dive has GPS times - an instrument's dimension can lack the last dives
+        dmax = gps_df['trajectory'].max()
         if dmax < diveN:
             diveN = dmax
 
@@ -405,20 +441,12 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
         for p in varNames:
             x[p] = {}
 
-            var_df = pd_df_c.find_first_col(p)
-            if var_df is None:
+            rows = _rows_pd(pd_df_c, p)
+            if rows is None:
                 continue
 
-            var = var_df[p].to_numpy()
-
-            var_t = []
-            if p.endswith("time"):
-                var_t = var
-            else:
-                time_col = pd_df_c.time_column(var_df)
-                if time_col is not None:
-                    var_t = var_df[time_col].to_numpy()
-
+            var = rows["value"].to_numpy()
+            var_t = rows["time"].to_numpy()
             if len(var_t):
                 ixs = (var_t > t0) & (var_t < t2)
                 x[p]['t'] = var_t[ixs]
@@ -542,70 +570,37 @@ def extractVarTimeDepth_pd(pd_df_c: Utils.PandasCollection, varname: str) -> dic
     Returns:
         "time", "depth" and the variable's values, or None if they couldn't be extracted (logged).
     """
-    pq_dfs = pd_df_c.find_all_cols(varname)
-
-    # TODO - handle this case - add code to migrate data columns
-    if len(pq_dfs) > 1:
-        log_error(f"{varname} migrated colunmns/dimensions - NYI")
-        return None
-    elif len(pq_dfs) == 0:
+    if varname not in pd_df_c:
         log_error(f"{varname} not found in the parquet data set")
         return None
 
-    dim, pq_df = pq_dfs.popitem()
-
-    time_var_n = pd_df_c.time_column(pq_df)
-    if time_var_n is None:
+    rows = _rows_pd(pd_df_c, varname)
+    if rows is None:
         log_error(f"No time vector found for variable {varname}")
         return None
 
-    ctd_df = pd_df_c.find_first_col("ctd_time")
-    if ctd_df is None:
-        log_warning("Could not get ctd_time/ctd_depth", "exc")
+    ctd_dfs = [df[["trajectory", "ctd_time", "ctd_depth"]]
+               for df in pd_df_c.find_dive_rows("ctd_time").values() if "ctd_depth" in df]
+    if not ctd_dfs:
+        log_warning("Could not get ctd_time/ctd_depth")
         return None
+    ctd_df = ctd_dfs[0] if len(ctd_dfs) == 1 else pd.concat(ctd_dfs).sort_values("trajectory", kind="stable")
 
-    #ctd_idx = pq_df["ctd_time"].notna()
-    #ctd_depth = pq_df["ctd_depth"][ctd_idx].to_numpy()
-    #ctd_time = pq_df["ctd_time"][ctd_idx].to_numpy()
-    ctd_depth = ctd_df["ctd_depth"].to_numpy()
-    ctd_time = ctd_df["ctd_time"].to_numpy()
-
-    message = {}
-
-    if dim == 'ctd_data_point':
-        message['depth'] = ctd_depth
-        message['time'] = ctd_time
+    # A variable on the CTD's dimension has its own depth; the others' are interpolated
+    on_ctd = rows["on_ctd"].to_numpy()
+    var_t = numpy.where(on_ctd, rows["ctd_time"], rows["time"])
+    depth = rows["ctd_depth"].to_numpy()
+    if not on_ctd.all():
         try:
-            #message[varname] = pq_df[varname][ctd_idx].to_numpy()
-            message[varname] = pq_df[varname].to_numpy()
-        except Exception:
-            log_warning(f"Could not {varname}", "exc")
-            return None
-        return message
-
-    try:
-        #var_t_idx = pq_df[time_var_n].notna()
-        #var_t = pq_df[time_var_n][var_t_idx].to_numpy()
-        var_t = pq_df[time_var_n].to_numpy()
-
-        if (var_t is not None) and (len(var_t)):
             f = scipy.interpolate.interp1d(
-                ctd_time, ctd_depth, kind="linear", bounds_error=False
+                ctd_df["ctd_time"].to_numpy(), ctd_df["ctd_depth"].to_numpy(), kind="linear", bounds_error=False
             )
-            message['depth'] = f(var_t)
-            message['time'] = var_t
-            #message[varname] = pq_df[varname][var_t_idx]
-            message[varname] = pq_df[varname].to_numpy()
-            
-        else:
-            log_error(f'no time variable found for {varname}({dim})')
+            depth = numpy.where(on_ctd, depth, f(var_t))
+        except Exception:
+            log_error(f"Could not extract variable {varname}", "exc")
             return None
 
-    except Exception:
-        log_error(f"Could not extract variable {varname}", "exc")
-        return message
-
-    return message
+    return {"depth": depth, "time": var_t, varname: rows["value"].to_numpy()}
 
 if __name__ == "__main__":
     if sys.argv[1] == "p":

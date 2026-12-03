@@ -37,6 +37,7 @@ import netCDF4
 import numpy as np
 import pandas as pd
 import pytest
+import testutils
 
 import ExtractTimeseries
 import Utils
@@ -264,7 +265,7 @@ def test_parquet_without_gps_times_returns_none(
             is None
         )
     assert "No log_gps_time or depth in the parquet data" in caplog.text
-    assert "No trajectory or log_gps_time in the parquet data" in caplog.text
+    assert "No log_gps_time in the parquet data" in caplog.text
 
 
 def _second_time_column() -> Utils.PandasCollection:
@@ -334,3 +335,79 @@ def test_parquet_variable_no_dive_has(caplog: pytest.LogCaptureFixture) -> None:
     """A variable in none of the parquet files: logged and None."""
     assert ExtractTimeseries.extractVarTimeDepth_pd(_pandas_collection(), "nosuchvar") is None
     assert "nosuchvar not found in the parquet data set" in caplog.text
+
+
+@pytest.mark.parametrize("moved", [(360, 361), (359, 360)], ids=["one way", "and back"])
+def test_variables_that_change_dimension(tmp_path: Path, moved: tuple[int, ...]) -> None:
+    """A CTD that moves to another dimension, for good or not: the same samples as if it hadn't moved."""
+    results = []
+    for name, dives in (("moved", moved), ("not_moved", ())):
+        mission_dir = tmp_path / name
+        testutils.migrated_mission(mission_dir, dives)
+        testutils.write_parquet(mission_dir)
+        pd_df_c = Utils.read_parquet_pd(mission_dir / "parquet")
+        assert pd_df_c is not None
+        results.append(pd_df_c)
+    got, expected = results
+    assert len(got.find_all_cols("temperature")) == 2
+
+    for var in ("temperature", "speed_gsm", "eng_head"):
+        x, y = (ExtractTimeseries.extractVarTimeDepth_pd(c, var) for c in (got, expected))
+        assert x is not None and y is not None
+        assert np.isfinite(y[var]).any()
+        for k in ("time", "depth", var):
+            np.testing.assert_allclose(x[k], y[k], rtol=1e-6, err_msg=f"{var} {k}")
+
+    m, n = (ExtractTimeseries.extractVars(None, ["temperature", "depth"], 358, 361, pd_df_c=c) for c in (got, expected))
+    assert m is not None and n is not None
+    assert m.keys() == n.keys()
+    for k in n:
+        np.testing.assert_allclose(m[k], n[k], rtol=1e-6, err_msg=k)
+
+    m, n = (
+        ExtractTimeseries.timeSeriesToProfile("temperature", 4, 358, 361, 1, 0, 990, 50, None, pd_df_c=c)[0]
+        for c in (got, expected)
+    )
+    assert m is not None and n is not None
+    assert m["dive"] == n["dive"]
+    np.testing.assert_allclose(m["temperature"], n["temperature"], rtol=1e-6)
+
+    names = [v["var"] for v in ExtractTimeseries.getVarNames(None, pd_df_c=got)]
+    assert len(names) == len(set(names))
+    assert set(names) == {v["var"] for v in ExtractTimeseries.getVarNames(None, pd_df_c=expected)}
+
+
+def test_find_dive_rows(caplog: pytest.LogCaptureFixture) -> None:
+    """Each dive's rows from the dimension it has values on; both: the one with most, and a warning."""
+    nan = np.nan
+    a = pd.DataFrame({"trajectory": [1, 1, 2, 2, 3, 3, 4], "x": [1.0, 1.0, nan, nan, 1.0, nan, nan]})
+    b = pd.DataFrame({"trajectory": [2, 2, 3, 3, 4], "x": [2.0, 2.0, 2.0, 2.0, nan]})
+    pd_df_c = Utils.PandasCollection({"a": a, "b": b, "c": pd.DataFrame({"trajectory": [1], "y": [1.0]})})
+    rows = pd_df_c.find_dive_rows("x")
+    assert {dim: df["trajectory"].tolist() for dim, df in rows.items()} == {"a": [1, 1], "b": [2, 2, 3, 3]}
+    assert "x is on more than one of a, b in dive(s) [3]" in caplog.text
+
+    assert pd_df_c.find_dive_rows("y")["c"] is pd_df_c.dataframes["c"]
+    assert pd_df_c.find_dive_rows("z") == {}
+    empty = Utils.PandasCollection({"a": a.assign(x=nan), "b": b.assign(x=nan)})
+    assert list(empty.find_dive_rows("x")) == ["a"]
+
+
+def test_last_dive_is_not_the_first_dimensions() -> None:
+    """An instrument off in the last dives doesn't cut the range short when its dimension comes first."""
+    pd_df_c = _second_time_column()
+    optode = pd.DataFrame({"trajectory": [1], "optode_time": [1.0], "o2": [1.0]})
+    pd_df_c = Utils.PandasCollection({"optode_data_point": optode, **pd_df_c.dataframes})
+    message = ExtractTimeseries.extractVars(None, ["eng_head"], 1, 100000, pd_df_c=pd_df_c)
+    assert message is not None
+    assert len(message["eng_head"]) == 3 * len(_TEMP_T)
+
+
+def test_parquet_without_times_or_ctd_depths(caplog: pytest.LogCaptureFixture) -> None:
+    """No time column for the variable, or no CTD depths: logged and None."""
+    pd_df_c = _pandas_collection()
+    assert ExtractTimeseries.extractVarTimeDepth_pd(pd_df_c, "temperature") is None
+    assert "Could not get ctd_time/ctd_depth" in caplog.text
+    del pd_df_c.dataframes["sg_data_point"]["time"]
+    assert ExtractTimeseries.extractVarTimeDepth_pd(pd_df_c, "depth") is None
+    assert "No time vector found for variable depth" in caplog.text

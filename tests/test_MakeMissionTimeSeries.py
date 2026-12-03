@@ -254,38 +254,6 @@ def test_missing_value_follows_the_config_type() -> None:
     assert MakeMissionTimeSeries.missing_value("t_a", "i") == netCDF4.default_fillvals["i4"]
 
 
-def _rename_dimension(nc_file: pathlib.Path, old: str, new: str) -> None:
-    """Rewrites a netCDF file with the variables on one dimension moved to another of the same size."""
-    with netCDF4.Dataset(nc_file) as src, netCDF4.Dataset(nc_file.with_suffix(".tmp"), "w") as dst:
-        src.set_auto_maskandscale(False)
-        dst.set_auto_maskandscale(False)
-        dst.setncatts(src.__dict__)
-        for name, dim in src.dimensions.items():
-            if name != old:
-                dst.createDimension(name, len(dim))
-        for name, var in src.variables.items():
-            dims = tuple(new if d == old else d for d in var.dimensions)
-            out = dst.createVariable(name, var.dtype, dims, fill_value=getattr(var, "_FillValue", False))
-            out.setncatts({k: v for k, v in var.__dict__.items() if k != "_FillValue"})
-            out[...] = var[...]
-    nc_file.with_suffix(".tmp").replace(nc_file)
-
-
-def _migrated_mission(mission_dir: pathlib.Path, moved: tuple[int, ...]) -> dict[str, np.ndarray]:
-    """Four sg283 dives, with the CTD results of some on another dimension; the dives' temperature and conductivity."""
-    mission_dir.mkdir()
-    expected: dict[str, list] = {"temperature": [], "conductivity": []}
-    for num in range(358, 362):
-        name = f"p2830{num}.nc"
-        dive = mission_dir / name
-        dive.write_bytes((pathlib.Path("testdata/sg283_WHIRLS_CRUISE_partial_wkb") / name).read_bytes())
-        if num in moved:
-            _rename_dimension(dive, "ctd_data_point", "legato_data_point")
-        for var, values in expected.items():
-            values.append(_read(dive)[var])
-    return {var: np.concatenate(values) for var, values in expected.items()}
-
-
 @pytest.mark.usefixtures("fresh_process")
 @pytest.mark.parametrize("moved", [(360, 361), (359, 360)], ids=["one way", "and back"])
 def test_ctd_migration(
@@ -293,7 +261,7 @@ def test_ctd_migration(
 ) -> None:
     """CTD vectors that change dimension during the mission go on a dimension of their own, complete."""
     mission_dir = tmp_path / "mission_dir"
-    expected = _migrated_mission(mission_dir, moved)
+    expected = testutils.migrated_mission(mission_dir, moved)
     assert MakeMissionTimeSeries.main(["--force", "--mission_dir", str(mission_dir)]) == 0
 
     nc_file = next(mission_dir.glob("*timeseries.nc"))

@@ -2992,6 +2992,40 @@ class PandasCollection:
                 results[dimname] = df
         return results
 
+    def find_dive_rows(self, col: str) -> dict[str, pd.DataFrame]:
+        """Finds the rows holding a column, when it can be on different dimensions in different dives.
+
+        An instrument can move between loggers during a mission, and its variables change dimension with it.
+
+        Args:
+            col: The column name.
+
+        Returns:
+            Dimension name -> dataframe, as find_all_cols. With more than one, each has only the dives with
+            values of col there (for a dive with values in several, the one with most of them; logged).
+        """
+        frames = self.find_all_cols(col)
+        if len(frames) < 2:
+            return frames
+        counts = pd.DataFrame(
+            {dim: df[col].notna().groupby(df["trajectory"]).sum() for dim, df in frames.items()}
+        ).fillna(0)
+        counts = counts[counts.max(axis=1) > 0]
+        if counts.empty:
+            dim = next(iter(frames))
+            return {dim: frames[dim]}
+        several = counts.index[(counts > 0).sum(axis=1) > 1].tolist()
+        if several:
+            log_warning(
+                f"{col} is on more than one of {', '.join(frames)} in dive(s) {several} - using the one with most values"
+            )
+        dims = counts.idxmax(axis=1)
+        return {
+            dim: df[df["trajectory"].isin(dims.index[dims == dim])]
+            for dim, df in frames.items()
+            if (dims == dim).any()
+        }
+
     @staticmethod
     def time_column(df: pd.DataFrame) -> str | None:
         """Finds the column with the time of each row in a dimension's dataframe.

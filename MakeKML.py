@@ -1024,13 +1024,13 @@ def printDive(
             return curr_dive_position
 
         try:
-            pq_df = pq_df_c.find_first_col("north_displacement")
+            pq_df = find_dive_df(pq_df_c, dive_num, "north_displacement")
             nd = get_df_var(pq_df, dive_num, "north_displacement")
             ed = get_df_var(pq_df, dive_num, "east_displacement")
             f_disp_gsm = False
         except Exception:
             try:
-                pq_df = pq_df_c.find_first_col("north_displacement_gsm")
+                pq_df = find_dive_df(pq_df_c, dive_num, "north_displacement_gsm")
                 nd = get_df_var(pq_df, dive_num, "north_displacement_gsm")
                 ed = get_df_var(pq_df, dive_num, "east_displacement_gsm")
                 f_disp_gsm = True
@@ -1462,6 +1462,24 @@ def get_df_single(pq_df: pd.DataFrame | None, dive_num: int, var_n: str) -> typi
     if value[value.notna()].size != 1:
         raise KeyError(f"Failed to fetch {var_n}")
     return value[value.notna()].to_numpy()[0]
+
+
+def find_dive_df(pq_df_c: Utils.PandasCollection, dive_num: int, var_n: str) -> pd.DataFrame | None:
+    """Finds the parquet dimension frame on which a dive has a variable (it can differ between dives).
+
+    Args:
+        pq_df_c: The mission's parquet data.
+        dive_num: The dive number.
+        var_n: The variable (column) name.
+
+    Returns:
+        The frame with most of the dive's values (the first of equals), or None if no frame has the variable.
+    """
+    return max(
+        pq_df_c.find_all_cols(var_n).values(),
+        key=lambda df: df.loc[df["trajectory"] == dive_num, var_n].notna().sum(),
+        default=None,
+    )
 
 
 def get_df_var(pq_df: pd.DataFrame | None, dive_num: int, var_n: str) -> np.ndarray:

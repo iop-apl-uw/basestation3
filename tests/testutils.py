@@ -33,6 +33,8 @@ import os
 import pathlib
 import shutil
 import time
+import types
+import typing
 from collections.abc import Callable, Sequence
 
 import netCDF4
@@ -42,8 +44,12 @@ import pytest
 import Base
 import BaseLog
 import BaseNetCDF
+import BaseParquet
 import FlightModel
 import Sensors
+
+if typing.TYPE_CHECKING:
+    import BaseOpts
 
 # Each test runs in its own mission_dir - tests pass tmp_path / "mission_dir" -
 # never inside testdata/XXXX: several test files share fixtures, and parallel
@@ -159,6 +165,49 @@ def check_decimal_times(nc_file: pathlib.Path, time_var: str) -> None:
     np.testing.assert_allclose(hour, day_secs / 3600)
     assert (hour % 1 != 0).any()
     np.testing.assert_allclose(dd, [time.gmtime(t).tm_yday - 1 for t in times] + day_secs / 86400)
+
+
+def rename_dimension(nc_file: pathlib.Path, old: str, new: str) -> None:
+    """Rewrites a netCDF file with the variables on one dimension moved to another of the same size."""
+    with netCDF4.Dataset(nc_file) as src, netCDF4.Dataset(nc_file.with_suffix(".tmp"), "w") as dst:
+        src.set_auto_maskandscale(False)
+        dst.set_auto_maskandscale(False)
+        dst.setncatts(src.__dict__)
+        for name, dim in src.dimensions.items():
+            if name != old:
+                dst.createDimension(name, len(dim))
+        for name, var in src.variables.items():
+            dims = tuple(new if d == old else d for d in var.dimensions)
+            out = dst.createVariable(name, var.dtype, dims, fill_value=getattr(var, "_FillValue", False))
+            out.setncatts({k: v for k, v in var.__dict__.items() if k != "_FillValue"})
+            out[...] = var[...]
+    nc_file.with_suffix(".tmp").replace(nc_file)
+
+
+def migrated_mission(mission_dir: pathlib.Path, moved: tuple[int, ...]) -> dict[str, np.ndarray]:
+    """Four sg283 dives, with the CTD results of some on another dimension; the dives' temperature and conductivity."""
+    mission_dir.mkdir()
+    expected: dict[str, list] = {"temperature": [], "conductivity": []}
+    for num in range(358, 362):
+        name = f"p2830{num}.nc"
+        dive = mission_dir / name
+        dive.write_bytes((pathlib.Path("testdata/sg283_WHIRLS_CRUISE_partial_wkb") / name).read_bytes())
+        if num in moved:
+            rename_dimension(dive, "ctd_data_point", "legato_data_point")
+        with netCDF4.Dataset(dive) as ds:
+            ds.set_auto_mask(False)
+            for var, values in expected.items():
+                values.append(ds.variables[var][...])
+    return {var: np.concatenate(values) for var, values in expected.items()}
+
+
+def write_parquet(mission_dir: pathlib.Path) -> None:
+    """Writes the parquet files for a mission directory's dive netCDF files, as Base.py does."""
+    opts = typing.cast(
+        "BaseOpts.BaseOptions", types.SimpleNamespace(dump_whole_mission_config=False, whole_mission_config=None)
+    )
+    ret_val, out_files = BaseParquet.write_parquet_files(sorted(mission_dir.glob("p???????.nc")), opts)
+    assert ret_val == 0 and out_files
 
 
 def is_logging_configured() -> bool:

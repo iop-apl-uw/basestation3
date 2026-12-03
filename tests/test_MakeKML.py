@@ -35,9 +35,11 @@ import zipfile
 import numpy as np
 import pandas as pd
 import pytest
+import testutils
 
 import BaseOpts
 import MakeKML
+import Utils
 
 TRACK_VARS = ["ctd_depth", "longitude", "latitude", "ctd_time"]
 
@@ -119,3 +121,35 @@ def test_main_without_parquet_reads_the_netcdf_files(tmp_path: pathlib.Path, cap
     with zipfile.ZipFile(mission_dir / "sg236.kmz") as kmz:
         kml = kmz.read(kmz.namelist()[0]).decode()
     assert all(f"SG236 dive {d:03d} end" in kml for d in range(1, 6))
+
+
+def test_find_dive_df_follows_the_dive() -> None:
+    """The frame with the dive's displacements, when they change dimension during the mission."""
+    nan = np.nan
+    a = pd.DataFrame({"trajectory": [1, 2], "north_displacement": [10.0, nan]})
+    b = pd.DataFrame({"trajectory": [1, 2], "north_displacement": [nan, 20.0]})
+    pq_df_c = Utils.PandasCollection({"sg_data_point": a, "ctd_data_point": b})
+    for dive, value in ((1, 10.0), (2, 20.0)):
+        pq_df = MakeKML.find_dive_df(pq_df_c, dive, "north_displacement")
+        assert MakeKML.get_df_var(pq_df, dive, "north_displacement").tolist() == [value]
+    assert MakeKML.find_dive_df(pq_df_c, 1, "east_displacement") is None
+
+
+def test_kml_is_the_same_when_the_ctd_changes_dimension(tmp_path: pathlib.Path) -> None:
+    """The KML from the parquet files doesn't depend on which dimension each dive's CTD results are on."""
+    kmls = []
+    for name, moved in (("moved", (360, 361)), ("not_moved", ())):
+        mission_dir = tmp_path / name
+        testutils.migrated_mission(mission_dir, moved)
+        (mission_dir / "sg_calib_constants.m").write_text("id_str='283';\nmission_title='test';\n")
+        testutils.write_parquet(mission_dir)
+        base_opts = BaseOpts.BaseOptions(
+            "test",
+            cmdline_args=["--mission_dir", str(mission_dir), "--parquet_directory", str(mission_dir / "parquet")],
+            calling_module="MakeKML",
+        )
+        assert MakeKML.main(base_opts, None, []) == 0
+        with zipfile.ZipFile(next(mission_dir.glob("*.kmz"))) as kmz:
+            kmls.append(kmz.read(kmz.namelist()[0]).decode())
+    assert "dive 361 end" in kmls[0]
+    assert kmls[0] == kmls[1]
