@@ -5413,12 +5413,12 @@ def create_nc_var(
                 complevel=9,
                 fill_value=meta_data_d.get("_FillValue", False),
             )
-            # netCDF4.stringtochar() with encoding="bytes" returns a flat array
-            # instead of shape value.shape + (itemsize,) - reshape it ourselves
-            orig_shape = value.shape
-            itemsize = value.dtype.itemsize
-            value = netCDF4.stringtochar(value, encoding="bytes").reshape(
-                orig_shape + (itemsize,)
+            # One character per element. Not netCDF4.stringtochar(): with encoding="bytes", 1.7.4 returns the first
+            # digit of each character's code
+            value = (
+                np.ascontiguousarray(value)
+                .view("S1")
+                .reshape(value.shape + (value.dtype.itemsize,))
             )
         else:
             nc_var = nc_file.createVariable(

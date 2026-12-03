@@ -128,6 +128,9 @@ def test_create_nc_var_leaves_out_a_value_that_does_not_fit(
         ("d", (), np.array([5.0]), 5),
         ("Q", (3,), np.array([1.0, 8.0, 9.0]), [b"1", b"8", b"9"]),
         ("c", (3,), "abc", [b"a", b"b", b"c"]),
+        ("c", (2,), np.array([b"ab", b"cd"]), [[b"a", b"b"], [b"c", b"d"]]),
+        ("c", (2,), np.array([b"a", b"c"]), [[b"a"], [b"c"]]),
+        ("c", (2,), np.array([b"ab", b"xx", b"c ", b"xx"])[::2], [[b"a", b"b"], [b"c", b" "]]),
     ],
 )
 def test_create_nc_var_takes_what_netcdf_takes(

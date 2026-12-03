@@ -28,6 +28,7 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import logging
+import os
 import pathlib
 import shutil
 import time
@@ -171,6 +172,75 @@ def test_reload_legacy_multi_value_log_string(tmp_path: pathlib.Path, caplog: py
         ):
             assert ds.variables[var_name].dtype == np.float64
             assert ds.variables[var_name].getValue().item() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("raw_files", [True, False], ids=["reprocess", "netCDF only"])
+def test_log_tables_of_strings_round_trip(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, raw_files: bool
+) -> None:
+    """Text columns of log tables are written as text (stringtochar wrote digits of the character codes), and all of
+    a table's columns survive the dive being rebuilt from its netCDF file (they were dropped)."""
+    mission_dir = tmp_path / "mission_dir"
+    allowed_msgs = [
+        "Substantial unmodeled flight time",
+        "Large mis-match between predicted and observed w",
+        "codaTODO_c0 not found",
+    ]
+    expected = {
+        "log_MODEM_MSG__msg": [b"CACST,6,1*2F  ", b"CACST,61,10*2F"],
+        "log_EXED__exec_file": [b"cmdfile", b"science"],
+        "log_EXED__seq_num": [1, 12],
+        "log_EXED__why": [b"target ", b"surface"],
+    }
+
+    def add_tables(mission_dir: pathlib.Path) -> None:
+        with (mission_dir / "p2720002.log").open("a") as fo:
+            fo.write("$MODEM_MSG,CACST,6,1*2F\n$MODEM_MSG,CACST,61,10*2F\n")
+            fo.write("$EXED,cmdfile,1,target\n$EXED,science,12,surface\n")
+
+    def age_raw_files(mission_dir: pathlib.Path) -> None:
+        """The copied files all look new: an older log isn't read again when there's a netCDF file."""
+        for path in mission_dir.rglob("*"):
+            if path.is_file() and path.suffix != ".nc":
+                os.utime(path, (1.7e9, 1.7e9))
+
+    def check() -> None:
+        with netCDF4.Dataset(str(mission_dir / "p2720002.nc")) as ds:
+            ds.set_auto_mask(False)
+            for name, values in expected.items():
+                var = ds.variables[name]
+                rows = [b"".join(row) for row in var[:]] if var.ndim == 2 else var[:].tolist()
+                assert rows == values, name
+
+    testutils.run_mission(
+        pathlib.Path("testdata/sg272_NANOOS_Feb26_makediveprofiles"),
+        mission_dir,
+        MakeDiveProfiles.main,
+        ["--verbose", "--force", "--mission_dir", str(mission_dir), "2"],
+        caplog,
+        allowed_msgs,
+        pre_test_hook=add_tables,
+    )
+    check()
+
+    kept = tmp_path / "kept"
+    shutil.copytree(mission_dir, kept)
+    if not raw_files:
+        (kept / "p2720002.log").unlink()
+        (kept / "p2720002.eng").unlink()
+        allowed_msgs.append("Missing [")
+    caplog.clear()
+    testutils.run_mission(
+        kept,
+        mission_dir,
+        MakeDiveProfiles.main,
+        ["--verbose", "--mission_dir", str(mission_dir), "2"],
+        caplog,
+        allowed_msgs,
+        pre_test_hook=age_raw_files,
+        required_msgs=["Loading data from netCDF files"],
+    )
+    check()
 
 
 def test_ignore_truck_legato_columns_kept_without_errors(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:

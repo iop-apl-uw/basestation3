@@ -2376,19 +2376,20 @@ def load_dive_profile_data(
                             [ii.search(dive_nc_varname) for ii in LogFile.table_vars()]
                         ):
                             for ss in LogFile.table_vars():
-                                param_name = ss.pattern[1:]
-                                if dive_nc_varname.startswith(param_name):
-                                    col_name_i = (
-                                        dive_nc_varname.find(param_name)
-                                        + len(param_name)
-                                        + 1
-                                    )
-                                    col_name = dive_nc_varname[col_name_i:]
+                                # log_EXED__why is column why of table $EXED
+                                prefix = ss.pattern[1:]
+                                if dive_nc_varname.startswith(prefix):
+                                    param_name = "$" + prefix.removeprefix(
+                                        BaseNetCDF.nc_sg_log_prefix
+                                    ).removesuffix("__")
+                                    col_name = dive_nc_varname.removeprefix(prefix)
                                     if len(nc_var.shape) > 1 and nc_var.dimensions[
                                         1
                                     ].startswith("string_"):
                                         log_f.tables[param_name][col_name] = (
-                                            netCDF4.chartostring(nc_var[:])
+                                            netCDF4.chartostring(
+                                                nc_var[:], encoding="bytes"
+                                            )
                                         )
                                     else:
                                         log_f.tables[param_name][col_name] = nc_var[
