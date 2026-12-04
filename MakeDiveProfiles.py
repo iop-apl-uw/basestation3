@@ -1790,6 +1790,29 @@ class SourceFile(typing.NamedTuple):
     required_for_reload: bool  # needed to rebuild without the netCDF file
 
 
+def numeric_type_fits(nc_var: netCDF4.Variable, nc_typecode: str, nc_data_type: str | None) -> bool:
+    """Whether a variable read from a dive's netCDF file can be used as the numeric type now declared for it.
+
+    Types change when metadata is added or corrected (e.g. PMAR's counts were written as doubles before 2025-10).
+    create_nc_var converts the values when the file is next written.
+
+    Args:
+        nc_var: The variable.
+        nc_typecode: Its type code in the file.
+        nc_data_type: The declared type code (None if the metadata has none).
+
+    Returns:
+        True for i, f and d as d, d as f (losing precision), and d as i if every value is a whole number that fits.
+    """
+    if (nc_typecode, nc_data_type) in (("i", "d"), ("f", "d"), ("d", "f")):
+        return True
+    if (nc_typecode, nc_data_type) != ("d", "i"):
+        return False
+    values = np.ma.filled(nc_var[...], np.nan)
+    int32 = np.iinfo(np.int32)
+    return bool(np.all((values == np.round(values)) & (values >= int32.min) & (values <= int32.max)))
+
+
 def load_dive_profile_data(
     base_opts: BaseOpts.BaseOptions,
     ignore_existing_netcdf: bool,
@@ -2155,11 +2178,8 @@ def load_dive_profile_data(
                     # with an updated basestation
                     if nc_typecode != nc_data_type:
                         if (
-                            (nc_data_type == "Q" and nc_typecode == "c")
-                            or (  # QC vectors are encoded as strings
-                                nc_data_type == "d" and nc_typecode == "i"
-                            )
-                        ):  # netcdf/numpy handles i to d conversion (e.g., gc_pitch_ad was i, now d)
+                            nc_data_type == "Q" and nc_typecode == "c"  # QC vectors are encoded as strings
+                        ) or numeric_type_fits(nc_var, nc_typecode, nc_data_type):  # e.g., gc_pitch_ad was i, now d
                             pass
                         else:
                             # We have an expected type mismatch we can't deal with easily...
@@ -2332,7 +2352,7 @@ def load_dive_profile_data(
                             BaseNetCDF.assign_dim_info_size(
                                 nc_info_d,
                                 this_mdi,
-                                dive_nc_file.dimensions[this_dim].size,
+                                dive_nc_file.dimensions[nc_dims[dim]].size,  # this_dim may not be in the file
                             )
                     elif l_nc_dims and nc_data_type not in ["c", "Q"]:
                         # expecting no array (BaseNetCDF.nc_scalar) but we have an array (strings are fine)
@@ -2345,7 +2365,8 @@ def load_dive_profile_data(
                     if sgc_var.search(dive_nc_varname):
                         _, variable = sgc_var.split(dive_nc_varname)
                         if nc_is_scalar:
-                            calib_consts[variable] = nc_var.getValue().item()
+                            value = nc_var.getValue().item()
+                            calib_consts[variable] = int(value) if nc_data_type == "i" else value
                         else:  # nc_string
                             calib_consts[variable] = (
                                 nc_var[:].tobytes().decode("utf-8")
@@ -2413,6 +2434,8 @@ def load_dive_profile_data(
                         else:  # 'd' or 'i'
                             try:
                                 value = nc_var.getValue().item()
+                                if nc_data_type == "i":
+                                    value = int(value)  # it can be a double in the file
                             except Exception:
                                 DEBUG_PDB_F()
                                 log_error(
@@ -2473,7 +2496,8 @@ def load_dive_profile_data(
                                 nc_var[:].tobytes().decode("utf-8")
                             )
                         elif nc_is_scalar:
-                            results_d[dive_nc_varname] = nc_var.getValue().item()
+                            value = nc_var.getValue().item()
+                            results_d[dive_nc_varname] = int(value) if nc_data_type == "i" else value
                         else:
                             results_d[dive_nc_varname] = nc_var[:].copy()
                             with contextlib.suppress(Exception):

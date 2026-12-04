@@ -742,3 +742,75 @@ def test_solve_flare_apogee_speed_short_intervals(
     )
     for err in ("IndexError", "TypeError", "NameError", "Exception when"):
         assert err not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("values", "nc_typecode", "nc_data_type", "fits"),
+    [
+        ([1, 2], "i", "d", True),
+        ([1.5, np.nan], "f", "d", True),
+        ([1.5, np.nan], "d", "f", True),
+        ([1.0, -2.0], "d", "i", True),
+        ([], "d", "i", True),
+        ([1.0, 2.5], "d", "i", False),
+        ([1.0, np.nan], "d", "i", False),
+        ([1.0, np.inf], "d", "i", False),
+        ([2.0**31], "d", "i", False),
+        (np.ma.masked_equal([1.0, 2.0], 2.0), "d", "i", False),
+        ([1.0], "f", "i", False),
+        ([b"1"], "c", "d", False),
+    ],
+)
+def test_numeric_type_fits(
+    values: typing.Any,  # noqa: ANN401 - a list or masked array
+    nc_typecode: str,
+    nc_data_type: str,
+    fits: bool,
+) -> None:
+    nc_var = typing.cast("netCDF4.Variable", np.ma.asarray(values))
+    assert MakeDiveProfiles.numeric_type_fits(nc_var, nc_typecode, nc_data_type) == fits
+
+
+def test_numeric_types_that_changed_are_read(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Variables written as another numeric type are kept (they were dropped with an error), unless they don't fit."""
+    mission_dir = tmp_path / "mission_dir"
+    mission_dir.mkdir()
+    nc_path = mission_dir / "p2830358.nc"
+    shutil.copy("testdata/sg283_WHIRLS_CRUISE_partial_wkb/p2830358.nc", nc_path)
+    counts, sigmean = [3.0, 4.0, 5.0], [0.5, 0.25, 0.125]
+    with netCDF4.Dataset(nc_path, "a") as ds:
+        for dim in ("pmar_logavg_ch00_a_data_point", "pmar_base_ch00_a_data_point"):
+            ds.createDimension(dim, 3)
+        for name, dim, values in (
+            ("pmar_logavg_num_blocks_ch00_a", "pmar_logavg_ch00_a_data_point", counts),
+            ("pmar_logavg_clipcount_ch00_a", "pmar_logavg_ch00_a_data_point", [1.0, 2.5, 3.0]),
+            ("pmar_base_sigmean_ch00_a", "pmar_base_ch00_a_data_point", sigmean),
+        ):
+            ds.createVariable(name, "f8", (dim,))[:] = values
+        ds.createVariable("pmar_num_blocks_ch00", "f8", ())[...] = 7.0
+        ds.createVariable("sg_cal_optode_C00Coef", "f4", ())[...] = 0.5
+
+    loaded: list[tuple] = []
+
+    def load(cmdline_args: list[str]) -> int:
+        base_opts = BaseOpts.BaseOptions("test", cmdline_args=cmdline_args, calling_module="MakeMissionTimeSeries")
+        BaseLog.BaseLogger(base_opts)
+        init_dict, _ = Sensors.init_extensions(base_opts)
+        BaseNetCDF.init_tables(init_dict)
+        loaded.append(MakeDiveProfiles.load_dive_profile_data(base_opts, False, nc_path, None, None, None, None))
+        return 0
+
+    testutils.run_mission(
+        pathlib.Path("testdata/sg283_WHIRLS_CRUISE_partial_wkb"), tmp_path / "unused", load,
+        ["--mission_dir", str(mission_dir)], caplog, [""],
+    )
+    status, _, _, _, calib_consts, results_d, *_ = loaded[0]
+    assert status
+    assert results_d["pmar_logavg_num_blocks_ch00_a"].tolist() == counts
+    assert results_d["pmar_base_sigmean_ch00_a"].tolist() == sigmean
+    assert results_d["pmar_num_blocks_ch00"] == 7
+    assert isinstance(results_d["pmar_num_blocks_ch00"], int)
+    assert calib_consts["optode_C00Coef"] == 0.5
+    assert "pmar_logavg_clipcount_ch00_a" not in results_d
+    errors = [r.getMessage() for r in caplog.records if "Expecting" in r.getMessage()]
+    assert len(errors) == 1 and "Expecting i as type for pmar_logavg_clipcount_ch00_a but got d" in errors[0]
