@@ -142,3 +142,19 @@ def test_fix_type_from_hdop(hdop: float | None, expected: GPS.FixType) -> None:
 def test_gpsfix_fix_type(line: str, expected: GPS.FixType) -> None:
     """GPSFix.fix_type decodes the line's HDOP, including lines that didn't parse."""
     assert GPS.GPSFix(line).fix_type is expected
+
+
+@pytest.mark.parametrize(
+    ("fix_type", "note"),
+    [
+        (GPS.FixType.GPS, ""),
+        (GPS.FixType.NO_FIX, "(no fix - last position)"),
+        (GPS.FixType.POST_PROCESSED, "(post-processed)"),
+        (GPS.FixType.IRIDIUM, "(Iridium fix)"),
+        (GPS.FixType.ACOUSTIC, "(acoustic fix)"),
+        (GPS.FixType.UNKNOWN, "(unknown fix type)"),
+    ],
+)
+def test_fix_type_note(fix_type: GPS.FixType, note: str) -> None:
+    """Every fix type has a note; a GPS fix's is empty."""
+    assert GPS.fix_type_note(fix_type) == note

@@ -201,3 +201,75 @@ def test_message_dict_fix_without_time() -> None:
 def test_last_surfacing_no_sessions() -> None:
     """A comm.log with no sessions (e.g. only a Disconnect line) has no last surfacing - None, not IndexError."""
     assert CommLog.CommLog([], [], {}, {}).last_surfacing() is None
+
+
+def _call(minute: int, gps: str, cycle: int) -> str:
+    """One call of dive 100 on 2025-08-08, its counter line carrying the GPS line."""
+    return (
+        f"Connected at 2025-08-08T01:{minute:02d}:00Z (sg250)\nlogged in\n"
+        f"100:{cycle}:1:0:0:3:0:1549:2194:201:-60.9:-0.01:20.4:15.33:0.00:8.59:42.7:16.4:0.0:-1.1 {gps}\n"
+        f"Disconnected at 2025-08-08T01:{minute + 2:02d}:00Z (normal)\n"
+    )
+
+
+# Three GPS fixes drifting east, then a no-fix line (the receiver's last position) and an acoustic fix far off
+_GPS_CALLS = [
+    _call(10, "GPS,080825,011000,7151.800,-15205.900,33,1.5,36,12.7", 0),
+    _call(20, "GPS,080825,012000,7151.800,-15205.800,33,1.4,36,12.7", 1),
+    _call(30, "GPS,080825,013000,7151.800,-15205.700,33,1.2,36,12.7", 2),
+]
+_OTHER_CALLS = [
+    _call(40, "GPS,080825,014000,7151.800,-15205.700,181,99.0,181,12.7", 3),
+    _call(50, "GPS,080825,015000,7140.000,-15100.000,0,4255.0,0,12.7", 4),
+]
+
+
+def _comm_log(tmp_path: Path, name: str, calls: list[str]) -> CommLog.CommLog:
+    path = tmp_path / name
+    path.write_text("".join(calls))
+    base_opts = MagicMock()
+    base_opts.mission_dir = tmp_path
+    commlog, _, _, _, _ = CommLog.process_comm_log(path, base_opts)
+    assert commlog is not None
+    return commlog
+
+
+def test_predict_drift_uses_gps_fixes_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A no-fix line's last position and an acoustic position don't enter the drift prediction."""
+    monkeypatch.setattr(CommLog.time, "time", lambda: 1754618400.0)  # 2025-08-08T02:00:00Z
+    with_others = _comm_log(tmp_path, "all.log", _GPS_CALLS + _OTHER_CALLS)
+    gps_only = _comm_log(tmp_path, "gps.log", _GPS_CALLS)
+    assert [s.gps_fix.fix_type for s in with_others.sessions if s.gps_fix][-2:] == [
+        GPS.FixType.NO_FIX,
+        GPS.FixType.ACOUSTIC,
+    ]
+    drift = with_others.predict_drift("ddmm")
+    assert drift == gps_only.predict_drift("ddmm")
+    assert "01:30:00Z" in drift  # starts from the last GPS fix
+
+
+@pytest.mark.parametrize(
+    ("gps", "fmt", "note"),
+    [
+        ("GPS,080825,014000,7151.800,-15205.700,181,99.0,181,12.7", "ddmm", " (no fix - last position)"),
+        ("GPS,080825,015000,7140.000,-15100.000,0,4255.0,0,12.7", "ddmm", " (acoustic fix)"),
+        ("GPS,080825,013000,7151.800,-15205.700,33,1.2,36,12.7", "ddmm", ""),
+        ("GPS,080825,014000,7151.800,-15205.700,181,99.0,181,12.7", "nmea", ""),
+    ],
+)
+def test_gps_message_names_a_fix_that_is_not_gps(gps: str, fmt: str, note: str) -> None:
+    """The pager position says when it isn't a GPS fix; the nmea line is left as devices expect it."""
+    session = CommLog.ConnectSession(time.gmtime(0), "UTC")
+    session.gps_fix = GPS.GPSFix(gps)
+    message = CommLog.GPS_lat_lon_and_recov(fmt, False, session)[0]
+    assert message is not None
+    if fmt == "nmea":
+        assert message.startswith("$GPRMC,") and "(" not in message
+    else:
+        assert message.endswith(f"UTC{note}")
+
+
+def test_predict_drift_stays_with_the_latest_dive(tmp_path: Path) -> None:
+    """A new dive's first call without a GPS fix gives no drift - not the previous dive's (sg250 AMOS_Jul25)."""
+    calls = [*_GPS_CALLS, _call(40, "GPS,080825,014000,7151.800,-15205.700,181,99.0,181,12.7", 0).replace("100:", "101:", 1)]
+    assert _comm_log(tmp_path, "new_dive.log", calls).predict_drift("ddmm") == "Unable to determine drift rate"

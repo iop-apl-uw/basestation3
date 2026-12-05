@@ -106,6 +106,33 @@ def fix_type_from_hdop(hdop: float | None) -> FixType:
     return FixType.UNKNOWN
 
 
+_FIX_TYPE_NOTES = {
+    FixType.GPS: "",
+    FixType.NO_FIX: "(no fix - last position)",
+    FixType.POST_PROCESSED: "(post-processed)",
+    FixType.IRIDIUM: "(Iridium fix)",
+    FixType.ACOUSTIC: "(acoustic fix)",
+    FixType.UNKNOWN: "(unknown fix type)",
+}
+
+
+def fix_type_note(fix_type: FixType) -> str:
+    """A short note naming a fix type for messages and labels - empty for a GPS fix.
+
+    >>> fix_type_note(FixType.NO_FIX)
+    '(no fix - last position)'
+    >>> fix_type_note(FixType.GPS)
+    ''
+
+    Args:
+        fix_type: The fix type.
+
+    Returns:
+        The note, in parentheses, or "" for a GPS fix.
+    """
+    return _FIX_TYPE_NOTES[fix_type]
+
+
 #
 # Optional components
 #

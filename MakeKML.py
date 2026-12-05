@@ -99,10 +99,49 @@ dive_gps_position = collections.namedtuple(
         "dive_num",
     ],
 )
+# fix_type: the GPS.FixType of a comm.log or SMS position - None for a dive file's GPS fix
 surface_pos = collections.namedtuple(
     "surface_pos",
-    ["gps_fix_lon", "gps_fix_lat", "gps_fix_time", "dive_num", "call_cycle", "sms"],
+    ["gps_fix_lon", "gps_fix_lat", "gps_fix_time", "dive_num", "call_cycle", "sms", "fix_type"],
+    defaults=[None],
 )
+
+
+def surface_placemark_text(
+    position: surface_pos, instrument_id: int, last: bool = False
+) -> tuple[str, list[tuple[str, str]]]:
+    """The description and balloon rows for a surface position's placemark.
+
+    A position that isn't a GPS fix (an HDOP 99 last position, an acoustic or Iridium position...) says so in
+    both.
+
+    Args:
+        position: The surface position.
+        instrument_id: The glider's id.
+        last: For the "last position" placemark.
+
+    Returns:
+        (description, balloon rows).
+    """
+    fix_time = time.strftime("%H:%M:%S %m/%d/%y %Z", time.gmtime(position.gps_fix_time))
+    fix_type = position.fix_type
+    gps = fix_type is None or fix_type is GPS.FixType.GPS
+    ballon_pairs = [
+        ("Seaglider", "SG%03d" % instrument_id),
+        ("Dive/CallCycle", "%d:%d" % (position.dive_num, position.call_cycle)),
+        ("Fix time", fix_time),
+    ]
+    if not gps:
+        ballon_pairs.append(("Fix type", fix_type.value))
+    ballon_pairs.append(("Lat", f"{position.gps_fix_lat:.4f}"))
+    ballon_pairs.append(("Lon", f"{position.gps_fix_lon:.4f}"))
+    if position.sms:
+        ballon_pairs.append(("ViaSMS", position.sms))
+    if gps:
+        description = f"{'Last GPS fix' if last else 'GPS fix'} at {fix_time}"
+    else:
+        description = f"{'Last position' if last else 'Position'} at {fix_time} {GPS.fix_type_note(fix_type)}"
+    return description, ballon_pairs
 
 m_per_deg = 111120.0
 
@@ -1643,7 +1682,7 @@ def main(
     if comm_log is not None:
         for session in comm_log.sessions:
             fix = session.gps_fix.position() if session.gps_fix is not None else None
-            if fix is not None:
+            if session.gps_fix is not None and fix is not None:
                 surface_positions.append(
                     surface_pos(
                         Utils.ddmm2dd(fix.lon),
@@ -1652,6 +1691,7 @@ def main(
                         session.dive_num,
                         session.call_cycle,
                         None,
+                        session.gps_fix.fix_type,
                     )
                 )
             if session.disconnect_ts and session.dive_num is not None:
@@ -1747,6 +1787,7 @@ def main(
                                             session.dive_num,
                                             session.call_cycle,
                                             "FixType:Iridium",
+                                            GPS.FixType.IRIDIUM,
                                         )
                                     )
                                 except Exception:
@@ -1766,7 +1807,8 @@ def main(
                                         time.mktime(fix.datetime),
                                         session.dive_num,
                                         session.call_cycle,
-                                        "FixType:GPS",
+                                        f"FixType:{session.gps_fix.fix_type.value}",
+                                        session.gps_fix.fix_type,
                                     )
                                 )
                     except Exception:
@@ -1866,35 +1908,11 @@ def main(
 
         for position in dive0_positions:
             try:
-                ballon_pairs = []
-                ballon_pairs.append(("Seaglider", "SG%03d" % base_opts.instrument_id))
-                ballon_pairs.append(
-                    (
-                        "Dive/CallCycle",
-                        "%d:%d" % (position.dive_num, position.call_cycle),
-                    )
-                )
-                ballon_pairs.append(
-                    (
-                        "Fix time",
-                        time.strftime(
-                            "%H:%M:%S %m/%d/%y %Z", time.gmtime(position.gps_fix_time)
-                        ),
-                    )
-                )
-                ballon_pairs.append(("Lat", f"{position.gps_fix_lat:.4f}"))
-                ballon_pairs.append(("Lon", f"{position.gps_fix_lon:.4f}"))
-                if position.sms:
-                    ballon_pairs.append(("ViaSMS", position.sms))
+                description, ballon_pairs = surface_placemark_text(position, base_opts.instrument_id)
                 printDivePlacemark(
                     "SG%03d %d:%d"
                     % (base_opts.instrument_id, position.dive_num, position.call_cycle),
-                    "GPS fix at %s"
-                    % (
-                        time.strftime(
-                            "%H:%M:%S %m/%d/%y %Z", time.gmtime(position.gps_fix_time)
-                        )
-                    ),
+                    description,
                     position.gps_fix_lon,
                     position.gps_fix_lat,
                     0.0,
@@ -2022,29 +2040,7 @@ def main(
 
             for position in non_plotted_positions:
                 try:
-                    ballon_pairs = []
-                    ballon_pairs.append(
-                        ("Seaglider", "SG%03d" % base_opts.instrument_id)
-                    )
-                    ballon_pairs.append(
-                        (
-                            "Dive/CallCycle",
-                            "%d:%d" % (position.dive_num, position.call_cycle),
-                        )
-                    )
-                    ballon_pairs.append(
-                        (
-                            "Fix time",
-                            time.strftime(
-                                "%H:%M:%S %m/%d/%y %Z",
-                                time.gmtime(position.gps_fix_time),
-                            ),
-                        )
-                    )
-                    ballon_pairs.append(("Lat", f"{position.gps_fix_lat:.4f}"))
-                    ballon_pairs.append(("Lon", f"{position.gps_fix_lon:.4f}"))
-                    if position.sms:
-                        ballon_pairs.append(("ViaSMS", position.sms))
+                    description, ballon_pairs = surface_placemark_text(position, base_opts.instrument_id)
                     printDivePlacemark(
                         "SG%03d %d:%d"
                         % (
@@ -2052,13 +2048,7 @@ def main(
                             position.dive_num,
                             position.call_cycle,
                         ),
-                        "GPS fix at %s"
-                        % (
-                            time.strftime(
-                                "%H:%M:%S %m/%d/%y %Z",
-                                time.gmtime(position.gps_fix_time),
-                            )
-                        ),
+                        description,
                         position.gps_fix_lon,
                         position.gps_fix_lat,
                         0.0,
@@ -2178,29 +2168,7 @@ def main(
 
                 for position in non_plotted_positions:
                     try:
-                        ballon_pairs = []
-                        ballon_pairs.append(
-                            ("Seaglider", "SG%03d" % base_opts.instrument_id)
-                        )
-                        ballon_pairs.append(
-                            (
-                                "Dive/CallCycle",
-                                "%d:%d" % (position.dive_num, position.call_cycle),
-                            )
-                        )
-                        ballon_pairs.append(
-                            (
-                                "Fix time",
-                                time.strftime(
-                                    "%H:%M:%S %m/%d/%y %Z",
-                                    time.gmtime(position.gps_fix_time),
-                                ),
-                            )
-                        )
-                        ballon_pairs.append(("Lat", f"{position.gps_fix_lat:.4f}"))
-                        ballon_pairs.append(("Lon", f"{position.gps_fix_lon:.4f}"))
-                        if position.sms:
-                            ballon_pairs.append(("ViaSMS", position.sms))
+                        description, ballon_pairs = surface_placemark_text(position, base_opts.instrument_id)
                         printDivePlacemark(
                             "SG%03d %d:%d"
                             % (
@@ -2208,13 +2176,7 @@ def main(
                                 position.dive_num,
                                 position.call_cycle,
                             ),
-                            "GPS fix at %s"
-                            % (
-                                time.strftime(
-                                    "%H:%M:%S %m/%d/%y %Z",
-                                    time.gmtime(position.gps_fix_time),
-                                )
-                            ),
+                            description,
                             position.gps_fix_lon,
                             position.gps_fix_lat,
                             0.0,
@@ -2239,43 +2201,15 @@ def main(
     # Print the last known position outside the tree structure
     if last_surface_position is not None:
         try:
-            ballon_pairs = []
-            ballon_pairs.append(("Seaglider", "SG%03d" % base_opts.instrument_id))
-            ballon_pairs.append(
-                (
-                    "Dive/CallCycle",
-                    "%d:%d"
-                    % (
-                        last_surface_position.dive_num,
-                        last_surface_position.call_cycle,
-                    ),
-                )
+            description, ballon_pairs = surface_placemark_text(
+                last_surface_position, base_opts.instrument_id, last=True
             )
-            ballon_pairs.append(
-                (
-                    "Fix time",
-                    time.strftime(
-                        "%H:%M:%S %m/%d/%y %Z",
-                        time.gmtime(last_surface_position.gps_fix_time),
-                    ),
-                )
-            )
-            ballon_pairs.append(("Lat", f"{last_surface_position.gps_fix_lat:.4f}"))
-            ballon_pairs.append(("Lon", f"{last_surface_position.gps_fix_lon:.4f}"))
-            if last_surface_position.sms:
-                ballon_pairs.append(("ViaSMS", position.sms))
 
             # printDivePlacemark("Last reported position SG%03d %d:%d"
             #                   % (base_opts.instrument_id, last_surface_position.dive_num, last_surface_position.call_cycle),
             printDivePlacemark(
                 "SG%03d" % (base_opts.instrument_id),
-                "Last GPS fix at %s"
-                % (
-                    time.strftime(
-                        "%H:%M:%S %m/%d/%y %Z",
-                        time.gmtime(last_surface_position.gps_fix_time),
-                    )
-                ),
+                description,
                 last_surface_position.gps_fix_lon,
                 last_surface_position.gps_fix_lat,
                 0.0,

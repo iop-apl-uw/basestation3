@@ -30,6 +30,7 @@
 import logging
 import pathlib
 import shutil
+import time
 import zipfile
 
 import numpy as np
@@ -38,6 +39,7 @@ import pytest
 import testutils
 
 import BaseOpts
+import GPS
 import MakeKML
 import Utils
 
@@ -153,3 +155,33 @@ def test_kml_is_the_same_when_the_ctd_changes_dimension(tmp_path: pathlib.Path) 
             kmls.append(kmz.read(kmz.namelist()[0]).decode())
     assert "dive 361 end" in kmls[0]
     assert kmls[0] == kmls[1]
+
+
+@pytest.mark.parametrize(
+    ("fix_type", "description", "row"),
+    [
+        (None, "GPS fix at 01:40:00 08/08/25 UTC", None),
+        (GPS.FixType.GPS, "GPS fix at 01:40:00 08/08/25 UTC", None),
+        (GPS.FixType.NO_FIX, "Position at 01:40:00 08/08/25 UTC (no fix - last position)", "no fix"),
+        (GPS.FixType.ACOUSTIC, "Position at 01:40:00 08/08/25 UTC (acoustic fix)", "acoustic"),
+    ],
+)
+def test_surface_placemark_names_a_fix_that_is_not_gps(
+    fix_type: GPS.FixType | None, description: str, row: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A surface placemark says when its position isn't a GPS fix, in the description and a balloon row."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    position = MakeKML.surface_pos(-152.095, 71.863, 1754617200.0, 100, 3, None, fix_type)
+    text, pairs = MakeKML.surface_placemark_text(position, 250)
+    assert text == description
+    assert dict(pairs).get("Fix type") == row
+    last_text, _ = MakeKML.surface_placemark_text(position, 250, last=True)
+    assert last_text.startswith("Last GPS fix at" if row is None else "Last position at")
+
+
+def test_last_position_placemark_shows_its_own_sms() -> None:
+    """The last position's ViaSMS row is its own (it read a leftover loop variable)."""
+    position = MakeKML.surface_pos(-152.095, 71.863, 1754617200.0, 100, 3, "FixType:Iridium", GPS.FixType.IRIDIUM)
+    _, pairs = MakeKML.surface_placemark_text(position, 250, last=True)
+    assert dict(pairs)["ViaSMS"] == "FixType:Iridium"

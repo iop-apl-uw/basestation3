@@ -164,6 +164,9 @@ def GPS_lat_lon_and_recov(fmt: str | None, dive_prefix: bool | None, session: Co
                     Utils.format_lat_lon(fix.lon, fmt, False),
                     time.strftime("%m/%d/%y %H:%M:%S", fix.datetime),
                 )
+                # Say when the position isn't a GPS fix (the nmea line above is left as devices expect it)
+                if note := GPS.fix_type_note(gps_fix.fix_type):
+                    latlon = f"{latlon} {note}"
     else:
         # The glider still called in - the message keeps the dive prefix and any recovery or escape
         latlon = "No GPS fix available for this call"
@@ -451,7 +454,8 @@ class CommLog:
     def predict_drift(self, fmt: str, n_predictions: int = 3, n_fixes: int = 5) -> str:
         """Computes a drift prediction message based on the last N fixes in the comm log.
 
-        As specified in the fmt. Supports driftNddmmss etc.
+        As specified in the fmt. Supports driftNddmmss etc. Only the GPS fixes of the latest call's dive are used
+        (see GPS.FixType): a no-fix line's last position, or an acoustic or Iridium position, isn't surface drift.
 
         Args:
             fmt: The format, e.g. drift3ddmm.
@@ -483,6 +487,14 @@ class CommLog:
             this_dive_num = session.dive_num
             if this_fix is None:
                 continue  # no idea where we are
+            if session.gps_fix is not None and session.gps_fix.fix_type is not GPS.FixType.GPS:
+                # A no-fix line's last position, or an acoustic/Iridium position, isn't surface drift - but the
+                # prediction is still for the latest call's dive, so it doesn't fall back on an earlier dive's fixes
+                if dive_num is None:
+                    dive_num = this_dive_num
+                continue
+            if most_recent_fix is None and dive_num is not None and this_dive_num != dive_num:
+                break  # no GPS fix yet in the latest call's dive
             if last_fix:
                 try:
                     if this_dive_num != dive_num:

@@ -38,6 +38,7 @@ import time
 
 import BaseOpts
 import CommLog
+import GPS
 import Utils
 from BaseLog import BaseLogger, log_critical, log_error, log_info
 
@@ -145,7 +146,10 @@ def main(
             this_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", this_fix.datetime)
             this_lat = Utils.ddmm2dd(this_fix.lat)
             this_lon = Utils.ddmm2dd(this_fix.lon)
-            fo.write("%s,%.7f,%.7f,0\n" % (this_ts, this_lat, this_lon))
+            # Only a GPS fix is a measured surface position - a no-fix line's last position, or an acoustic,
+            # Iridium or post-processed one, is an estimate
+            is_estimate = 0 if this_fix.fix_type is GPS.FixType.GPS else 1
+            fo.write("%s,%.7f,%.7f,%d\n" % (this_ts, this_lat, this_lon, is_estimate))
         except Exception:
             log_error("Could not process session", "exc")
             continue
