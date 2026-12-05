@@ -42,7 +42,7 @@ import testutils
 import ExtractTimeseries
 import Utils
 
-# One dive, 0-100 s. depth is sampled every 10 s, temperature every 20 s, salinity only after the dive.
+# One dive, 0-100 s. depth is sampled every 10 s, temperature every 20 s, salinity only in dive 2.
 _DEPTH_T = np.arange(5.0, 100.0, 10.0)
 _DEPTH = _DEPTH_T * 2.0
 _TEMP_T = np.arange(10.0, 100.0, 20.0)
@@ -80,6 +80,9 @@ def _timeseries_nc(path: Path) -> Path:
             ("ctd_depth", "ctd_data_point", _TEMP_T * 2.0),
             ("salin_time", "salin_data_point", _SALIN_T),
             ("salinity", "salin_data_point", _SALIN),
+            ("sg_data_point_dive_number", "sg_data_point", np.ones(len(_DEPTH))),
+            ("ctd_data_point_dive_number", "ctd_data_point", np.ones(len(_TEMP))),
+            ("salin_data_point_dive_number", "salin_data_point", [2, 2]),
         ):
             ds.createVariable(name, "f8", (dim,))[:] = values
     return path
@@ -103,7 +106,7 @@ def _pandas_collection() -> Utils.PandasCollection:
                 {"trajectory": 1, "ctd_time": _TEMP_T, "temperature": _TEMP}
             ),
             "salin_data_point": pd.DataFrame(
-                {"trajectory": 1, "salin_time": _SALIN_T, "salinity": _SALIN}
+                {"trajectory": 2, "salin_time": _SALIN_T, "salinity": _SALIN}
             ),
         }
     )
@@ -250,22 +253,141 @@ def test_unreadable_file_returns_none(
     assert caplog.text.count(f"Unable to open {missing}") == 2
 
 
-def test_parquet_without_gps_times_returns_none(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Parquet data with no log_gps_time: logged and None (was a TypeError on None)."""
+def test_parquet_needs_no_gps_times() -> None:
+    """Samples are picked by dive, so parquet data without log_gps_time still gives profiles and dive plots."""
     pd_df_c = _profile_collection()
     del pd_df_c.dataframes["gps_info"]
+    d, _ = ExtractTimeseries.timeSeriesToProfile("temperature", 4, 1, 1, 1, 0, 100, 10, None, pd_df_c=pd_df_c)
+    assert d is not None
+    assert np.isfinite(d["temperature"]).any()
+    message = ExtractTimeseries.extractVars(None, ["depth"], 1, 1, pd_df_c=pd_df_c)
+    assert message is not None
+    assert message["depth"] == _DEPTH.tolist()
+
+
+def test_parquet_without_depth_returns_none(caplog: pytest.LogCaptureFixture) -> None:
+    """No depth to find each dive's deepest sample: logged and None."""
+    pd_df_c = _profile_collection()
+    del pd_df_c.dataframes["sg_data_point"]["depth"]
     with caplog.at_level(logging.ERROR):
         assert ExtractTimeseries.timeSeriesToProfile(
             "temperature", 4, 1, 1, 1, 0, 100, 10, None, pd_df_c=pd_df_c
         ) == (None, None)
-        assert (
-            ExtractTimeseries.extractVars(None, ["depth"], 1, 1, pd_df_c=pd_df_c)
-            is None
+    assert "No depth in the parquet data" in caplog.text
+
+
+# Four dives, k * 1000 + 0..190 s, deepest (100 m) at 100 s. Dives 2 and 3 don't surface at their end, so they
+# and dive 4 repeat dive 2's starting fix (1990), as sg156 Ellett_Array_16b's do ($N_NOSURFACE -5).
+# temperature is 10 x the dive number, so a profile holding another dive's samples shows it.
+_NS_T = np.arange(0.0, 200.0, 10.0)
+_NS_DEPTH = 100.0 - np.abs(_NS_T - 100.0)
+_NS_GPS = {1: [980.0, 990.0, 1200.0], 2: [1200.0, 1990.0, 1990.0], 3: [1990.0, 1990.0, 1990.0], 4: [1990.0, 1990.0, 4200.0]}
+
+
+def _no_surface_samples() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The four dives' samples, every dimension sampled alike.
+
+    Returns:
+        dive, time, depth and temperature for each sample.
+    """
+    dives = np.repeat([1, 2, 3, 4], len(_NS_T))
+    return dives, np.tile(_NS_T, 4) + dives * 1000.0, np.tile(_NS_DEPTH, 4), dives * 10.0
+
+
+def _no_surface_nc(path: Path, dive_numbers: bool = True) -> Path:
+    """The four dives as a mission timeseries netCDF (start_time GPS2, end_time GPSE, as MakeMissionTimeSeries).
+
+    Args:
+        path: The file to write.
+        dive_numbers: Whether to write the <dim>_dive_number variables (an older file doesn't have them).
+
+    Returns:
+        path.
+    """
+    dives, t, depth, temp = _no_surface_samples()
+    with netCDF4.Dataset(path, "w") as ds:
+        for dim, n in (("trajectory", 4), ("sg_data_point", len(t)), ("ctd_data_point", len(t))):
+            ds.createDimension(dim, n)
+        variables = [
+            ("dive_number", "trajectory", [1, 2, 3, 4]),
+            ("start_time", "trajectory", [_NS_GPS[k][1] for k in (1, 2, 3, 4)]),
+            ("end_time", "trajectory", [_NS_GPS[k][2] for k in (1, 2, 3, 4)]),
+            ("deepest_sample_time", "trajectory", [k * 1000.0 + 100.0 for k in (1, 2, 3, 4)]),
+            ("time", "sg_data_point", t),
+            ("depth", "sg_data_point", depth),
+            ("ctd_time", "ctd_data_point", t),
+            ("ctd_depth", "ctd_data_point", depth),
+            ("temperature", "ctd_data_point", temp),
+        ]
+        if dive_numbers:
+            variables += [("sg_data_point_dive_number", "sg_data_point", dives),
+                          ("ctd_data_point_dive_number", "ctd_data_point", dives)]
+        for name, dim, values in variables:
+            ds.createVariable(name, "f8", (dim,))[:] = values
+    return path
+
+
+def _no_surface_collection() -> Utils.PandasCollection:
+    """The four dives as parquet data.
+
+    Returns:
+        A PandasCollection with one dataframe per dimension.
+    """
+    dives, t, depth, temp = _no_surface_samples()
+    return Utils.PandasCollection(
+        {
+            "gps_info": pd.DataFrame(
+                {"trajectory": np.repeat([1, 2, 3, 4], 3), "log_gps_time": np.concatenate([_NS_GPS[k] for k in (1, 2, 3, 4)])}
+            ),
+            "sg_data_point": pd.DataFrame({"trajectory": dives, "time": t, "depth": depth}),
+            "ctd_data_point": pd.DataFrame(
+                {"trajectory": dives, "ctd_time": t, "ctd_depth": depth, "temperature": temp}
+            ),
+        }
+    )
+
+
+@pytest.mark.parametrize("source", ["netcdf", "parquet"])
+@pytest.mark.parametrize("which", [1, 2, 3, 4])
+def test_dives_that_did_not_surface(tmp_path: Path, source: str, which: int) -> None:
+    """Every dive's profiles hold its own samples and only those, whatever its GPS fixes say."""
+    if source == "parquet":
+        d, _ = ExtractTimeseries.timeSeriesToProfile(
+            "temperature", which, 1, 4, 1, 0, 100, 20, None, pd_df_c=_no_surface_collection()
         )
-    assert "No log_gps_time or depth in the parquet data" in caplog.text
-    assert "No log_gps_time in the parquet data" in caplog.text
+    else:
+        d, _ = ExtractTimeseries.timeSeriesToProfile("temperature", which, 1, 4, 1, 0, 100, 20, _no_surface_nc(tmp_path / "ts.nc"))
+    assert d is not None
+    assert [int(p) for p in d["dive"]] == [k for k in (1, 2, 3, 4) for _ in range(2 if which == 3 else 1)]
+    for i, p in enumerate(d["dive"]):
+        values = d["temperature"][:, i]
+        assert np.isfinite(values).any(), f"dive {p}"
+        np.testing.assert_array_equal(values[np.isfinite(values)], int(p) * 10.0, err_msg=f"dive {p}")
+
+
+@pytest.mark.parametrize("source", ["netcdf", "parquet"])
+def test_dive_plot_of_a_dive_that_did_not_surface(tmp_path: Path, source: str) -> None:
+    """extractVars on one dive without a fix of its own returns that dive's samples."""
+    if source == "parquet":
+        message = ExtractTimeseries.extractVars(None, ["temperature"], 3, 3, pd_df_c=_no_surface_collection())
+    else:
+        message = ExtractTimeseries.extractVars(_no_surface_nc(tmp_path / "ts.nc"), ["temperature"], 3, 3)
+    assert message is not None
+    assert message["epoch"] == (_NS_T + 3000.0).tolist()
+    assert message["temperature"] == [30.0] * len(_NS_T)
+
+
+def test_older_timeseries_file_uses_gps_times(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A file without <dim>_dive_number keeps the GPS windows, and says so."""
+    nc = _no_surface_nc(tmp_path / "ts.nc", dive_numbers=False)
+    with caplog.at_level(logging.WARNING):
+        d, _ = ExtractTimeseries.timeSeriesToProfile("temperature", 4, 1, 1, 1, 0, 100, 20, nc)
+        message = ExtractTimeseries.extractVars(nc, ["temperature"], 1, 1)
+    assert d is not None
+    np.testing.assert_array_equal(d["temperature"][np.isfinite(d["temperature"])], 10.0)
+    assert message is not None
+    assert message["temperature"] == [10.0] * len(_NS_T)
+    assert "has no ctd_data_point_dive_number - its dives are picked by GPS times" in caplog.text
 
 
 def _second_time_column() -> Utils.PandasCollection:

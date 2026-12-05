@@ -157,40 +157,57 @@ def _rows_pd(pd_df_c: Utils.PandasCollection, varname: str) -> pd.DataFrame | No
     return pd.concat(frames).sort_values("trajectory", kind="stable")
 
 def _dive_times_pd(pd_df_c: Utils.PandasCollection, dives: range) -> _DiveTimes | None:
-    """Each dive's start, deepest sample and end times from the parquet data.
+    """Each dive's deepest sample time from the parquet data.
+
+    Samples are picked by their dive (trajectory), so only the time that splits a dive into its halves is needed.
 
     Args:
         pd_df_c: The mission's parquet data.
         dives: The dives.
 
     Returns:
-        Dive -> (start, deepest, end) times; (0, -1, -1) for a dive not in the data, and no entry for a
-        dive whose depths are all NaN. None if the data has no log_gps_time or depth (logged).
+        Dive -> (NaN, deepest, NaN) times; (0, -1, -1) for a dive not in the data, and no entry for a
+        dive whose depths are all NaN. None if the data has no depth (logged).
     """
-    pq_df = pd_df_c.find_first_col("log_gps_time")
     sg_df = _rows_pd(pd_df_c, "depth")
-    if pq_df is None or sg_df is None:
-        log_error("No log_gps_time or depth in the parquet data")
+    if sg_df is None:
+        log_error("No depth in the parquet data")
         return None
 
     times: _DiveTimes = {}
     for p in dives:
-        if pq_df["trajectory"][pq_df["trajectory"] == p].size == 0:
+        in_dive = sg_df["trajectory"] == p
+        if not in_dive.any():
             times[p] = (0, -1, -1)
             continue
-        log_gps = pq_df.loc[pq_df["trajectory"] == p]["log_gps_time"]
-        #t0, _, t2 = log_gps[log_gps.notna()].to_numpy()
-        t0, _, t2 = log_gps.to_numpy()
-        depth = sg_df["value"][sg_df["trajectory"] == p]
-        #max_depth_i = numpy.nanargmax(depth[depth.notna()])
         try:
-            max_depth_i = numpy.nanargmax(depth)
+            max_depth_i = numpy.nanargmax(sg_df["value"][in_dive])
         except ValueError:
             continue
-        ttime = sg_df["time"][sg_df["trajectory"] == p]
-        #t1 = ttime[ttime.notna()].to_numpy()[max_depth_i]
-        times[p] = (t0, ttime.to_numpy()[max_depth_i], t2)
+        times[p] = (numpy.nan, sg_df["time"][in_dive].to_numpy()[max_depth_i], numpy.nan)
     return times
+
+def _dive_halves(
+    x: dict, p: int, t0: float | numpy.ndarray, t1: float | numpy.ndarray, t2: float | numpy.ndarray
+) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
+    """A dive's samples: its down half, its up half and the whole dive.
+
+    Args:
+        x: The variable's samples (extractVarTimeDepth), with "dive" when each sample's dive is known.
+        p: The dive.
+        t0: The dive's start time; used only without "dive".
+        t1: Its deepest sample's time, which splits the halves.
+        t2: Its end time; used only without "dive".
+
+    Returns:
+        Boolean masks over the samples: down, up and the whole dive.
+    """
+    t = x["time"]
+    if "dive" in x:
+        in_dive = x["dive"] == p
+        return in_dive & (t < t1), in_dive & (t > t1), in_dive
+    # an older timeseries file: by the dive's GPS times, which miss a dive that didn't surface
+    return (t > t0) & (t < t1), (t > t1) & (t < t2), (t > t0) & (t < t2)
 
 def dumps(d: object) -> str:
     """Encodes d (which may hold numpy arrays) as JSON.
@@ -209,6 +226,10 @@ def timeSeriesToProfile(var: str, which: int,
                         extnci: netCDF4.Dataset | None = None, x: dict | None = None,
                         pd_df_c: Utils.PandasCollection | None = None) -> tuple[dict | None, dict | None]:
     """Bins a timeseries variable into depth profiles, one per dive (or half dive).
+
+    Each sample is picked by its dive and split at the dive's deepest sample. GPS times aren't used, except for an
+    older timeseries file without the dive numbers: a dive that didn't surface repeats the last fix, so its window
+    would miss its own samples and take in the dives before it.
 
     Args:
         var: The variable.
@@ -267,8 +288,10 @@ def timeSeriesToProfile(var: str, which: int,
             continue
         t0, t1, t2 = dive_times[p]
 
+        down, up, whole = _dive_halves(x, p, t0, t1, t2)
+
         if which in (Globals.WhichHalf.down, Globals.WhichHalf.both):
-            ixs = (x['time'] > t0) &(x['time'] < t1)
+            ixs = down
             out_dives.append(p + 0.25)
             out_which.append(1)
             out_avg_time.append(x['time'][ixs].mean())
@@ -289,7 +312,7 @@ def timeSeriesToProfile(var: str, which: int,
             i = i + 1
 
         if which in (Globals.WhichHalf.up, Globals.WhichHalf.both):
-            ixs = (x['time'] > t1) & (x['time'] < t2)
+            ixs = up
             out_dives.append(p + 0.5)
             out_which.append(4)
             out_avg_time.append(x['time'][ixs].mean())
@@ -310,7 +333,7 @@ def timeSeriesToProfile(var: str, which: int,
             i = i + 1
 
         if which == Globals.WhichHalf.combine:
-            ixs = (x['time'] > t0) & (x['time'] < t2)
+            ixs = whole
             out_dives.append(p + 0.5)
             out_which.append(4)
             with warnings.catch_warnings():
@@ -410,11 +433,13 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
                 extnci: netCDF4.Dataset | None = None, pd_df_c: Utils.PandasCollection | None = None) -> dict | None:
     """Extracts variables over a range of dives, on a common time base.
 
+    Each sample is picked by its dive, so a dive that didn't surface (no GPS fix of its own) has its samples.
+
     Args:
         nc_filename: The timeseries netCDF file, if neither extnci nor pd_df_c is given.
         varNames: The variables.
         dive1: The first dive.
-        diveN: The last dive (clipped to the last one there is).
+        diveN: The last dive (one past the mission's last dive is the mission's last dive).
         extnci: The open timeseries netCDF file.
         pd_df_c: The mission's parquet data, used in place of the netCDF file.
 
@@ -424,19 +449,6 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
         samples in the range, or not in the data set, are left out with a warning.
     """
     if pd_df_c is not None:
-        gps_df = pd_df_c.find_first_col("log_gps_time")
-        if gps_df is None:
-            log_error("No log_gps_time in the parquet data")
-            return None
-
-        # Every dive has GPS times - an instrument's dimension can lack the last dives
-        dmax = gps_df['trajectory'].max()
-        if dmax < diveN:
-            diveN = dmax
-
-        t0 = gps_df.loc[gps_df["trajectory"] == dive1]["log_gps_time"].to_numpy()[0]
-        t2 = gps_df.loc[gps_df["trajectory"] == diveN]["log_gps_time"].to_numpy()[2]
-
         x = {}
         for p in varNames:
             x[p] = {}
@@ -445,12 +457,9 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
             if rows is None:
                 continue
 
-            var = rows["value"].to_numpy()
-            var_t = rows["time"].to_numpy()
-            if len(var_t):
-                ixs = (var_t > t0) & (var_t < t2)
-                x[p]['t'] = var_t[ixs]
-                x[p]['value'] = var[ixs]
+            ixs = rows["trajectory"].between(dive1, diveN).to_numpy()
+            x[p]['t'] = rows["time"].to_numpy()[ixs]
+            x[p]['value'] = rows["value"].to_numpy()[ixs]
 
         return _timeseries_message(x)
     else:
@@ -477,7 +486,7 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
             var = nci.variables[p][:]
             dim = nci.variables[p].dimensions[0]
 
-            var_t = []
+            var_t = numpy.empty(0)
             if p.endswith("time"):
                 var_t = var
             else:
@@ -487,7 +496,11 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
                         break
 
             if len(var_t):
-                ixs = (var_t > t0) & (var_t < t2)
+                dive = _dive_numbers_nc(nci, dim)
+                if dive is not None:
+                    ixs = (dive >= dive1) & (dive <= diveN)
+                else:
+                    ixs = (var_t > t0) & (var_t < t2)
                 x[p]['t'] = var_t[ixs]
                 x[p]['value'] = var[ixs]
 
@@ -497,6 +510,26 @@ def extractVars(nc_filename: str | pathlib.Path | None, varNames: list[str], div
             nci.close()
 
         return message
+
+def _dive_numbers_nc(nci: netCDF4.Dataset, dim: str) -> numpy.ndarray | None:
+    """Each sample's dive on a dimension of a timeseries netCDF file.
+
+    Args:
+        nci: The open timeseries netCDF file.
+        dim: The dimension.
+
+    Returns:
+        The dimension's <dim>_dive_number, or None if the file doesn't have it (written by an older
+        MakeMissionTimeSeries - logged).
+    """
+    name = f"{dim}_dive_number"
+    if name in nci.variables:
+        return numpy.ma.filled(nci.variables[name][:], -1)  # a missing dive number matches no dive
+    log_warning(
+        f"{nci.filepath()} has no {name} - its dives are picked by GPS times, which miss a dive that didn't surface"
+        " (remake it with MakeMissionTimeSeries --force)"
+    )
+    return None
 
 def extractVarTimeDepth(nc_filename: str | pathlib.Path | None, varname: str,
                         extnci: netCDF4.Dataset | None = None) -> dict | None:
@@ -508,7 +541,8 @@ def extractVarTimeDepth(nc_filename: str | pathlib.Path | None, varname: str,
         extnci: The open timeseries netCDF file.
 
     Returns:
-        "time", "depth" and the variable's values, or None if the file or variable is missing.
+        "time", "depth" and the variable's values, and "dive" (each sample's dive) when the file has it;
+        None if the file or variable is missing.
     """
     nci = extnci if extnci is not None else _open_timeseries(nc_filename)
     if nci is None:
@@ -529,6 +563,9 @@ def extractVarTimeDepth(nc_filename: str | pathlib.Path | None, varname: str,
         message['depth'] = nci.variables['ctd_depth'][:]
         message['time'] = nci.variables['ctd_time'][:]
         message[varname] = nci.variables[varname][:]
+        dive = _dive_numbers_nc(nci, dim)
+        if dive is not None:
+            message['dive'] = dive
 
         if extnci is None:
             nci.close()
@@ -549,6 +586,9 @@ def extractVarTimeDepth(nc_filename: str | pathlib.Path | None, varname: str,
             message['depth'] = f(var_t)
             message['time'] = var_t
             message[varname] = nci.variables[varname][:]
+            dive = _dive_numbers_nc(nci, dim)
+            if dive is not None:
+                message['dive'] = dive
         else:
             log_error(f'no time variable found for {varname}({dim})')
 
@@ -568,7 +608,8 @@ def extractVarTimeDepth_pd(pd_df_c: Utils.PandasCollection, varname: str) -> dic
         varname: The variable.
 
     Returns:
-        "time", "depth" and the variable's values, or None if they couldn't be extracted (logged).
+        "time", "depth", "dive" (each sample's dive) and the variable's values, or None if they couldn't be
+        extracted (logged).
     """
     if varname not in pd_df_c:
         log_error(f"{varname} not found in the parquet data set")
@@ -600,7 +641,7 @@ def extractVarTimeDepth_pd(pd_df_c: Utils.PandasCollection, varname: str) -> dic
             log_error(f"Could not extract variable {varname}", "exc")
             return None
 
-    return {"depth": depth, "time": var_t, varname: rows["value"].to_numpy()}
+    return {"depth": depth, "time": var_t, varname: rows["value"].to_numpy(), "dive": rows["trajectory"].to_numpy()}
 
 if __name__ == "__main__":
     if sys.argv[1] == "p":
