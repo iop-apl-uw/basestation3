@@ -522,6 +522,21 @@ class GliderEarlyGPSClient:
             else:
                 self._log_session(session)
 
+    def _notify_call(self, session: CommLog.ConnectSession, sg_id: int) -> None:
+        """Runs the commloggps extensions and the GPS pagers for a call.
+
+        Args:
+            session: The session in progress.
+            sg_id: The glider's id (from the session's counter line).
+        """
+        BaseDotFiles.process_extensions(
+            ("commloggps",),
+            self.__base_opts,
+            session=session,
+        )
+        BaseDotFiles.process_pagers(self.__base_opts, sg_id, ("gps",), session=session)
+        BaseCtrlFiles.process_pagers_yml(self.__base_opts, sg_id, ("gps",), session=session)
+
     def process_counter_line(self, session: CommLog.ConnectSession, force: bool = False) -> None:
         """Sends a counter line's GPS fix on - extensions, pagers, the mission db, urls and vis.
 
@@ -532,7 +547,8 @@ class GliderEarlyGPSClient:
             force: Process it even if the logout has been seen.
         """
         ret_val = None
-        if session.gps_fix is None:
+        fix = session.gps_fix.position() if session.gps_fix is not None else None
+        if session.gps_fix is None and session.unusable_gps_line is None:
             # The glider's state (indoors, on deck, a self test), not a failure
             log_warning("No GPS fix in most recent counter line - skipping")
         elif session.dive_num is None:
@@ -543,22 +559,17 @@ class GliderEarlyGPSClient:
             # ret_val = "Logout seen - must be second counter line - skipping"
             # Ignore second counter line
             pass
-        elif (fix := session.gps_fix.position()) is None:
-            ret_val = "GPS fix in most recent counter line has no position or time - skipping"
+        elif fix is None:
+            # The glider called in, but its GPS line gave no usable fix (e.g. an under-ice nav fix with a
+            # malformed time) - the GPS pagers are the "called in" notice, so they still go out, without a
+            # position. Everything that needs a position (urls, vis, the mission db) is skipped.
+            gps_line = session.gps_fix.raw_line if session.gps_fix is not None else session.unusable_gps_line
+            log_info(f"No usable GPS fix in the most recent counter line ({gps_line}) - GPS pagers sent without a position")
+            if not self._first_time:
+                self._notify_call(session, session.sg_id)
         else:
             if not self._first_time:
-                BaseDotFiles.process_extensions(
-                    ("commloggps",),
-                    self.__base_opts,
-                    session=session,
-                )
-
-                BaseDotFiles.process_pagers(
-                    self.__base_opts, session.sg_id, ("gps",), session=session
-                )
-                BaseCtrlFiles.process_pagers_yml(
-                    self.__base_opts, session.sg_id, ("gps",), session=session
-                )
+                self._notify_call(session, session.sg_id)
 
             try:
                 gliderLat = Utils.ddmm2dd(fix.lat)

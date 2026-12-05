@@ -514,6 +514,7 @@ def test_process_counter_line_no_gps_fix_is_a_warning(
 
     session = MagicMock()
     session.gps_fix = None
+    session.unusable_gps_line = None  # no GPS line at all
     client.process_counter_line(session)
 
     warnings.assert_called_once_with("No GPS fix in most recent counter line - skipping")
@@ -533,3 +534,67 @@ def test_process_comm_log_wrapper_keeps_its_place_after_an_error(tmp_path: Path)
     # No comm.log: process_comm_log returns (None, None, None, None, 1)
     assert client.process_comm_log_wrapper() == 1
     assert (client._start_pos, client._commlog_session, client._commlog_linecount) == (123, session, 7)
+
+
+def _patch_notifications(monkeypatch: pytest.MonkeyPatch) -> dict[str, MagicMock]:
+    mocks = {name: MagicMock() for name in ("extensions", "pagers", "pagers_yml", "urls", "add_session", "vis")}
+    monkeypatch.setattr(GliderEarlyGPS.BaseDotFiles, "process_extensions", mocks["extensions"])
+    monkeypatch.setattr(GliderEarlyGPS.BaseDotFiles, "process_pagers", mocks["pagers"])
+    monkeypatch.setattr(GliderEarlyGPS.BaseCtrlFiles, "process_pagers_yml", mocks["pagers_yml"])
+    monkeypatch.setattr(GliderEarlyGPS.BaseDotFiles, "process_urls", mocks["urls"])
+    monkeypatch.setattr(GliderEarlyGPS.BaseDB, "addSession", mocks["add_session"])
+    monkeypatch.setattr(GliderEarlyGPS.Utils, "notifyVis", mocks["vis"])
+    return mocks
+
+
+def _called_in_session(unusable_gps_line: str | None) -> CommLog.ConnectSession:
+    session = CommLog.ConnectSession(time.gmtime(0), "UTC")
+    session.dive_num = 255
+    session.sg_id = 262
+    session.unusable_gps_line = unusable_gps_line
+    return session
+
+
+def test_process_counter_line_pages_a_call_with_an_unusable_fix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The GPS pager is the "called in" notice: it goes out for a call whose GPS line gave no usable fix.
+
+    sg262 BBOS_Sep26 (2026-11-21): an under-ice nav fix with a DDMM,HHMM time - invalid, so the call had no
+    fix and no pager went out. Nothing that needs a position (urls, vis, the mission db) runs.
+    """
+    base_opts = _make_base_opts(tmp_path)
+    base_opts.instrument_id = 262
+    client = GliderEarlyGPS.GliderEarlyGPSClient(tmp_path / "comm.log", base_opts, [], first_time=False)
+    mocks = _patch_notifications(monkeypatch)
+    session = _called_in_session("GPS,2111,0016,7152.144,-6758.859,0,69535.0,0,-30.8")
+    log_info, log_error = MagicMock(), MagicMock()
+    monkeypatch.setattr(GliderEarlyGPS, "log_info", log_info)
+    monkeypatch.setattr(GliderEarlyGPS, "log_error", log_error)
+
+    client.process_counter_line(session)
+
+    mocks["extensions"].assert_called_once_with(("commloggps",), base_opts, session=session)
+    mocks["pagers"].assert_called_once_with(base_opts, 262, ("gps",), session=session)
+    mocks["pagers_yml"].assert_called_once_with(base_opts, 262, ("gps",), session=session)
+    for name in ("urls", "add_session", "vis"):
+        mocks[name].assert_not_called()
+    assert any(
+        "No usable GPS fix in the most recent counter line (GPS,2111,0016," in str(c.args[0])
+        for c in log_info.call_args_list
+    )
+    log_error.assert_not_called()
+
+
+def test_process_counter_line_without_a_gps_line_still_skips(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A call with no GPS line at all (indoors, on deck, a self test) sends nothing, as before."""
+    base_opts = _make_base_opts(tmp_path)
+    client = GliderEarlyGPS.GliderEarlyGPSClient(tmp_path / "comm.log", base_opts, [], first_time=False)
+    mocks = _patch_notifications(monkeypatch)
+
+    client.process_counter_line(_called_in_session(None))
+
+    for mock in mocks.values():
+        mock.assert_not_called()

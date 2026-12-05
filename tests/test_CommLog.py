@@ -111,11 +111,55 @@ def test_malformed_gps_timestamp_gives_no_fix(tmp_path: Path, caplog: pytest.Log
     assert commlog is not None
     session = commlog.sessions[0]
     assert session.gps_fix is None
+    # Kept, so GliderEarlyGPS still sends the GPS pagers for the call
+    assert session.unusable_gps_line == "GPS,2111,0016,7152.144,-6758.859,0,69535.0,0,-30.8"
     assert "Malformed date/time (2111,0016)" in caplog.text
     assert "TypeError" not in caplog.text
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
     # The callers that crashed on the fix with no time
     assert CommLog.GPS_lat_lon_and_recov(None, False, session)[0] == "No GPS fix available for this call"
+
+
+def test_good_gps_fix_has_no_unusable_line(tmp_path: Path) -> None:
+    """A counter line with a good fix keeps it, and records no unusable line."""
+    comm_log = tmp_path / "comm.log"
+    comm_log.write_text(
+        "Connected at 2026-08-08T01:40:00Z (sg250)\nlogged in\n"
+        "100:0:1:0:0:3:0:1549:2194:201:-60.9:-0.01:20.4:15.33:0.00:8.59:42.7:16.4:0.0:-1.1 "
+        "GPS,080825,014256,7151.857,-15205.947,181,99.0,181,12.7\n"
+        "Disconnected at 2026-08-08T01:50:00Z (normal)\n"
+    )
+    base_opts = MagicMock()
+    base_opts.mission_dir = tmp_path
+    commlog, _, _, _, _ = CommLog.process_comm_log(comm_log, base_opts)
+    assert commlog is not None
+    session = commlog.sessions[0]
+    assert session.gps_fix is not None and session.gps_fix.fix_type is GPS.FixType.NO_FIX
+    assert session.unusable_gps_line is None
+
+
+@pytest.mark.parametrize(
+    ("recov_code", "escape_reason", "expected"),
+    [
+        (None, None, "No GPS fix available for this call"),
+        ("QUIT_COMMAND", None, "No GPS fix available for this call QUIT_COMMAND"),
+        (None, "ESCAPE_REASON", "No GPS fix available for this call ESCAPE_REASON"),
+    ],
+)
+def test_no_fix_message_keeps_prefix_and_recovery(
+    recov_code: str | None, escape_reason: str | None, expected: str
+) -> None:
+    """A call with no fix still says which dive and call it was, and any recovery or escape."""
+    session = CommLog.ConnectSession(time.gmtime(0), "UTC")
+    session.dive_num = 255
+    session.calls_made = 1
+    session.call_cycle = 0
+    session.recov_code = recov_code
+    session.escape_reason = escape_reason
+    message, recov, escape, prefix = CommLog.GPS_lat_lon_and_recov("ddmm", True, session)
+    assert message == expected
+    assert (recov, escape) == (recov_code, escape_reason)
+    assert prefix == "dive:255 calls_made:1 call_cycle:0 "
 
 
 def _session_with_fix(reboot_count: int | None) -> CommLog.ConnectSession:

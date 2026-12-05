@@ -96,3 +96,49 @@ def test_malformed_timestamp_marks_fix_invalid(
     assert "Malformed date/time" in caplog.text
     assert "fix marked invalid" in caplog.text
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("hdop", "expected"),
+    [
+        (0.0, GPS.FixType.GPS),
+        (1.1, GPS.FixType.GPS),
+        (98.9, GPS.FixType.GPS),
+        (99.0, GPS.FixType.NO_FIX),
+        (99.9, GPS.FixType.UNKNOWN),  # sg528 NASCAR_Dec16, unexplained
+        (100.0, GPS.FixType.POST_PROCESSED),
+        (101.0, GPS.FixType.UNKNOWN),  # 2005-2008 missions
+        (902.0, GPS.FixType.UNKNOWN),
+        (1001.0, GPS.FixType.UNKNOWN),  # newer acoustic system, no hits
+        (1999.0, GPS.FixType.UNKNOWN),
+        (2000.0, GPS.FixType.ACOUSTIC),
+        (2069.0, GPS.FixType.ACOUSTIC),  # real RAFOS, 2 hits
+        (4255.0, GPS.FixType.ACOUSTIC),  # newer system, 3 hits
+        (9999.0, GPS.FixType.IRIDIUM),
+        (10000.0, GPS.FixType.ACOUSTIC),  # not Iridium
+        (69535.0, GPS.FixType.ACOUSTIC),  # sg262 BBOS, 3 hits
+        (-1.0, GPS.FixType.UNKNOWN),
+        (None, GPS.FixType.UNKNOWN),
+        (float("nan"), GPS.FixType.UNKNOWN),
+    ],
+)
+def test_fix_type_from_hdop(hdop: float | None, expected: GPS.FixType) -> None:
+    """The agreed HDOP rule (2026-11-23; 99 = no fix, 2026-12-05)."""
+    assert GPS.fix_type_from_hdop(hdop) is expected
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("GPS,260506,151750,4807.211,-12223.095,34,1.1,34,18.0", GPS.FixType.GPS),
+        ("GPS,080825,014256,7151.857,-15205.947,181,99.0,181,12.7", GPS.FixType.NO_FIX),
+        ("GPS,290826,001545,7555.271,-14348.290,0,4255.0,0,13.4", GPS.FixType.ACOUSTIC),
+        # Invalid (malformed time), but the HDOP still says what it was
+        ("GPS,2111,0016,7152.144,-6758.859,0,69535.0,0,-30.8", GPS.FixType.ACOUSTIC),
+        ("GPS,260506,151750,4807.211,-12223.095,34,x,34,18.0", GPS.FixType.UNKNOWN),
+        ("NOTGPS,1,2,3", GPS.FixType.UNKNOWN),
+    ],
+)
+def test_gpsfix_fix_type(line: str, expected: GPS.FixType) -> None:
+    """GPSFix.fix_type decodes the line's HDOP, including lines that didn't parse."""
+    assert GPS.GPSFix(line).fix_type is expected

@@ -57,6 +57,7 @@ import BaseNetCDF
 import BaseOpts
 import CommLog
 import FileMgr
+import GPS
 import LogFile
 import MakeDiveProfiles
 import Utils
@@ -1729,7 +1730,7 @@ def main(
                                 continue
 
                             if (
-                                session.gps_fix.hdop == 99.0
+                                session.gps_fix.fix_type is GPS.FixType.NO_FIX
                                 and iridium_splits
                                 and len(iridium_splits) >= 4
                             ):

@@ -31,11 +31,12 @@
 """Contains all routines for extracting data from a glider's comm logfile."""
 
 import io
+import math
 import re
 import sys
 import time
 import typing
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 
 import Utils
 from BaseLog import log_debug, log_error, log_info, log_warning
@@ -47,6 +48,62 @@ class GPS_I(IntEnum):
     GPS1 = 0  # $GPS1
     GPS2 = 1  # $GPS2
     GPSE = 2  # $GPS
+
+
+class FixType(StrEnum):
+    """What kind of position a GPS line reports, from its HDOP - see fix_type_from_hdop."""
+
+    GPS = "GPS"
+    NO_FIX = "no fix"  # HDOP 99 - the line carries the receiver's last position
+    POST_PROCESSED = "post-processed"  # HDOP 100 - estimated afterwards (EstimatePos_Using_RAFOS)
+    IRIDIUM = "Iridium"  # HDOP 9999
+    ACOUSTIC = "acoustic"  # HDOP >= 2000 (not 9999) - an under-ice nav fix (RAFOS or the newer system)
+    UNKNOWN = "unknown"  # any other HDOP, or none
+
+
+def fix_type_from_hdop(hdop: float | None) -> FixType:
+    """Decodes a GPS line's HDOP into the kind of fix it reports.
+
+    The rule agreed for basestation3 (2026-11-23, review/docs/2026-11-23-under-ice-hdop.org, from every dive
+    .log on the mirrors):
+
+    - ``0 <= hdop < 99``: a GPS fix, and the HDOP is the receiver's.
+    - ``99``: no fix. The firmware seeds its fix loop with HDOP 99 and keeps it when no fix read had an HDOP
+      below 99. Pilots call it a GPS timeout, but the actual timeout test is the time to fix against
+      ``$T_GPS``. The line still carries the receiver's last position.
+    - ``100``: a position estimated afterwards from acoustic fixes (EstimatePos_Using_RAFOS.py).
+    - ``9999``: an Iridium position (10000 is *not* Iridium).
+    - ``>= 2000`` (other than 9999): an acoustic navigation fix - ``nhit*1000 + corr`` for real RAFOS
+      (firmware <= 66.12), ``(nhit+1)*1000 + meanC`` for the newer system.
+    - Anything else (99.9, 101-999, 901-903, 1001 = an acoustic attempt with no hits, ...) or no HDOP: unknown,
+      not a usable position.
+
+    >>> fix_type_from_hdop(1.1)
+    <FixType.GPS: 'GPS'>
+    >>> fix_type_from_hdop(99.0)
+    <FixType.NO_FIX: 'no fix'>
+    >>> fix_type_from_hdop(69535.0)
+    <FixType.ACOUSTIC: 'acoustic'>
+
+    Args:
+        hdop: The line's HDOP field, or None when it couldn't be parsed.
+
+    Returns:
+        The kind of fix.
+    """
+    if hdop is None or math.isnan(hdop):
+        return FixType.UNKNOWN
+    if 0.0 <= hdop < 99.0:
+        return FixType.GPS
+    if hdop == 99.0:
+        return FixType.NO_FIX
+    if hdop == 100.0:
+        return FixType.POST_PROCESSED
+    if hdop == 9999.0:
+        return FixType.IRIDIUM
+    if hdop >= 2000.0:
+        return FixType.ACOUSTIC
+    return FixType.UNKNOWN
 
 
 #
@@ -287,6 +344,16 @@ class GPSFix:
             log_error("Invalid GPS (%s)" % gps_line)
             print("Invalid GPS (%s)" % gps_line)
             self.isvalid = False
+
+    @property
+    def fix_type(self) -> FixType:
+        """The kind of fix this line reports, from its HDOP (see fix_type_from_hdop).
+
+        Returns:
+            The fix type - UNKNOWN when the HDOP couldn't be parsed.
+        """
+        # A line that isn't a GPS line at all never sets hdop
+        return fix_type_from_hdop(getattr(self, "hdop", None))
 
     def position(self) -> FixPosition | None:
         """The fix's position and time, for code that needs all three.

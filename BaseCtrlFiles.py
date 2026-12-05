@@ -445,7 +445,7 @@ def send_inreach(
     endpoint = send_dict["endpoint"]
     user = send_dict["user"]
 
-    if gps_fix is None or not gps_fix.isvalid or gps_fix.datetime is None or gps_fix.lat is None or gps_fix.lon is None:
+    if gps_fix is None or (fix := gps_fix.position()) is None:
         log_info(f"No valid gps fix for inreach message user:{user}, endpoint:{BaseDotFiles.redact_endpoint(endpoint)}")
         return
     for check_val in ("imei", "usr", "pwd"):
@@ -456,7 +456,7 @@ def send_inreach(
     msg = "%s:%s" % (subject_line, message_body)
     
     try:
-        epoch_ms = int(time.mktime(gps_fix.datetime)) * 1000.0
+        epoch_ms = int(time.mktime(fix.datetime)) * 1000.0
     except Exception:
         log_error("Unable extract fix/time from message body", 'exc')
         return
@@ -469,8 +469,8 @@ def send_inreach(
                 "ReferencePoint": {
                     "Altitude":0,
                     "Coordinate": {
-                        "Latitude":Utils.ddmm2dd(gps_fix.lat),
-                        "Longitude":Utils.ddmm2dd(gps_fix.lon),
+                        "Latitude":Utils.ddmm2dd(fix.lat),
+                        "Longitude":Utils.ddmm2dd(fix.lon),
                     },
                     "Course":0,
                     "Label":"SG%03d" % instrument_id,

@@ -4049,9 +4049,11 @@ def make_dive_profile(
         GPS2E_ok = (
             GPS2.ok and GPSE.ok and gps_dive_time_s > 0
         )  # time advanced during dive?
+        # Is this actually a GPS fix (vs. an acoustic, Iridium or post-processed position, or no fix)
         GPS2E_gpsfix = (
-            GPS2.hdop < 99.0 and GPSE.hdop < 99.0
-        )  # Is this actually a GPS fix (vs. a RAFOS or Iridium fix or no fix)
+            GPS.fix_type_from_hdop(GPS2.hdop) is GPS.FixType.GPS
+            and GPS.fix_type_from_hdop(GPSE.hdop) is GPS.FixType.GPS
+        )
         try:
             # In the case of yoyo dives either GPS2 is latched (as the last in the series)
             # or GPSE is latched (for the first in the series) or both (in the middle)

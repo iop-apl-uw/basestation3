@@ -164,14 +164,15 @@ def GPS_lat_lon_and_recov(fmt: str | None, dive_prefix: bool | None, session: Co
                     Utils.format_lat_lon(fix.lon, fmt, False),
                     time.strftime("%m/%d/%y %H:%M:%S", fix.datetime),
                 )
-        if recov_code:
-            return ("%s %s" % (latlon, recov_code), recov_code, None, prefix)
-        elif escape_reason:
-            return ("%s %s" % (latlon, escape_reason), None, escape_reason, prefix)
-        else:
-            return (latlon, None, None, prefix)
     else:
-        return ("No GPS fix available for this call", None, None, None)
+        # The glider still called in - the message keeps the dive prefix and any recovery or escape
+        latlon = "No GPS fix available for this call"
+    if recov_code:
+        return ("%s %s" % (latlon, recov_code), recov_code, None, prefix)
+    elif escape_reason:
+        return ("%s %s" % (latlon, escape_reason), None, escape_reason, prefix)
+    else:
+        return (latlon, None, None, prefix)
 
 
 class CommLog:
@@ -768,6 +769,9 @@ class ConnectSession:
         self.disconnect_ts: time.struct_time | None = None
         self.reconnect_ts: time.struct_time | None = None
         self.gps_fix: GPS.GPSFix | None = None
+        # The counter line's GPS line when it gave no usable fix (gps_fix is then None) - the glider still
+        # called in, so the GPS pagers go out without a position
+        self.unusable_gps_line: str | None = None
         # CONSIDER - make this another object?  Or Lat/Lon an object?
         self.phone_fix_lat: float | None = None
         self.phone_fix_lon: float | None = None
@@ -1298,7 +1302,10 @@ def crack_counter_line(
                     gps_fix = GPS.GPSFix(raw_strs[1], start_date_str=start_time)
                     if gps_fix.isvalid and gps_fix.datetime is not None:
                         session.gps_fix = gps_fix
+                        session.unusable_gps_line = None
                     else:
+                        if session.gps_fix is None:
+                            session.unusable_gps_line = raw_strs[1]
                         # GPSFix has logged why - consumers treat the call as having no fix
                         log_info(
                             f"No GPS fix for this call: file {comm_log_file_name}, lineno {line_count}"
