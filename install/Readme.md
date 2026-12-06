@@ -25,6 +25,14 @@ without repeating the one-time group/PAM/package steps:
 
     sudo install/update_basestation.sh --pilot-user <user>
 
+The PAM login edit is one of the one-time steps the update skips. It gained a
+step for Ubuntu 26.04 (keeping `pam_systemd` out of glider logins - see the
+[PAM section](../Readme.md#pam-pluggable-authentication-modules) of the main
+Readme), so an existing basestation, and any server moving to 26.04, should run
+it once on its own. It's idempotent and backs up `/etc/pam.d/login` first:
+
+    cd /usr/local/basestation3 && sudo bash -c 'source install/lib_install.sh && patch_pam_login'
+
 ## What these scripts do not cover
 
 - chroot jail setup (see [Jail ReadMe.md](../jail/ReadMe.md))

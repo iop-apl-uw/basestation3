@@ -202,3 +202,27 @@ def test_install_login_logout_scripts_copied(installed_container: dockerutils.Co
             ["test", "-f", f"/usr/local/basestation/{name}"],
         )
         assert result.returncode == 0, f"{name} missing"
+
+
+def test_install_pam_login_patched(installed_container: dockerutils.Container) -> None:
+    """/etc/pam.d/login has no motd/lastlog/systemd session modules.
+
+    pam_systemd (via common-session) writes an OSC 3008 escape sequence at
+    login from systemd 258 on, which breaks the glider's login; the install
+    copies common-session's lines in without it.
+
+    Args:
+        installed_container: Container the install script already ran in.
+
+    Raises:
+        AssertionError: If a module the glider login can't have is still
+            active, or common-session's other lines didn't make it in.
+    """
+    result = dockerutils.exec_in(
+        installed_container.container_id,
+        ["grep", "-vE", r"^[[:space:]]*(#|$)", "/etc/pam.d/login"],
+    )
+    active = result.stdout
+    for module in ("pam_motd.so", "pam_lastlog.so", "pam_systemd.so", "@include common-session"):
+        assert module not in active, f"{module} still active in /etc/pam.d/login:\n{active}"
+    assert "pam_unix.so" in active, f"common-session wasn't copied in:\n{active}"

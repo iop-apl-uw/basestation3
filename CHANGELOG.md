@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Breaking / Upgrade Notes
+- Ubuntu 26.04 (systemd 258 or later): gliders can't log in. `pam_systemd` writes an escape sequence (`ESC]3008;...`) to the terminal at login, and the glider, which expects nothing between its password and the prompt, hangs up about 16 s after connecting; nothing shows on the basestation side. The sequence grows once process IDs pass 100000, so a server can work for a while after the upgrade and then stop (seaglider.pub, 2026-12-06). Fix: keep `pam_systemd` out of `/etc/pam.d/login` - see the PAM section of Readme.md. On an existing basestation run `sudo bash -c 'source install/lib_install.sh && patch_pam_login'` from `/usr/local/basestation3`; `install_basestation.sh` now makes the edit
+
 ### User-Facing Changes
 - Whole-mission files (timeseries and profile): `standard_name` was latitude for a longitude, or the reverse, on `start_longitude`, `end_latitude`, `mean_latitude` and `mean_longitude`. The data and units were right
 - Whole-mission timeseries: variables could be in the file with no data behind them (reading as NaN, zeros or whatever was in memory), when a sensor was on for only part of the mission, or a dive brought in a new instrument on an existing dimension. A dive with no data for a variable now has missing values in it (its `_FillValue`, else NaN, or QC 9), and the other dives' data is kept. A dive that can't be used is left out whole. Missions whose CTD moved between scicon and the truck lost the dives after the move if they had `ctd_pressure_qc` - fixed
@@ -22,6 +25,7 @@ All notable changes to this project are documented in this file.
 - Path options (in `.conf` files and on the command line) can start with a placeholder: `${mission_dir}`, `${group_etc}`, `${basestation_dir}` or `${basestation_etc}` - e.g. `gliderdac_deployment_config = ${mission_dir}/sg123.yml`. Each expands to its option's final value; an unknown or unset placeholder is a usage error. See the header of sg000/sg000.conf
 
 ### Engineering / Internal Changes
+- `install/lib_install.sh` `patch_pam_login`: run twice in the same second, it removed the first run's backup of `/etc/pam.d/login`; backups now have unique names. New testlong `test_pam_login.py` runs the PAM step on Ubuntu 22.04, 24.04 and 26.04
 - `GPS.FixType` and `GPS.fix_type_from_hdop` (and `GPSFix.fix_type`) decode a GPS line's HDOP into the kind of fix it reports - GPS, no fix (99), post-processed (100), Iridium (9999), acoustic (>= 2000) or unknown - by the rule agreed for under-ice fixes. MakeDiveProfiles (which fixes count as GPS for DAC) and MakeKML (switching to the Iridium position on no fix) use it instead of testing the HDOP; their output is unchanged. `CommLog.ConnectSession.unusable_gps_line` keeps a counter line's GPS line that gave no usable fix
 - `BaseNetCDF.create_nc_var` doesn't create a variable whose value doesn't fit its dimensions (one logged error); it used to leave it in the file with no data behind it. If an assignment fails for another reason, the variable holds missing values
 - netCDF variable declarations are a validated pydantic model, `NcVarMeta`, instead of 4-element lists: `BaseNetCDF.nc_var_metadata` holds one per variable, and code reads its fields by name. Extensions and `.cnf` files can still hand over the 4-element list or tuple; one that isn't valid is a logged error naming the extension, variable and field, and only that variable is skipped. netCDF output is unchanged

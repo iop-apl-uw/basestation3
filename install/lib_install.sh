@@ -106,20 +106,33 @@ add_user_to_gliders_group() {
     fi
 }
 
-# Comments out the pam_motd/pam_lastlog lines in /etc/pam.d/login that
-# otherwise interfere with the basestation <-> Seaglider login handshake.
-# Idempotent (only touches currently-uncommented lines) and takes a
-# timestamped backup before editing.
+# Edits /etc/pam.d/login so that nothing extra reaches the glider between
+# its password and the prompt - anything there breaks the basestation <->
+# Seaglider login handshake:
+#   - comments out the pam_motd/pam_lastlog lines (and any pam_systemd line);
+#   - replaces "@include common-session" with that file's active lines,
+#     leaving out pam_systemd. From systemd 258 (Ubuntu 26.04) pam_systemd
+#     writes an OSC 3008 escape sequence (~240 bytes, longer once PIDs pass
+#     100000) to the terminal at login, and the glider gives up waiting for
+#     its prompt. Glider logins don't need a logind session; ssh logins
+#     (/etc/pam.d/sshd) keep theirs.
+# Idempotent (only touches currently-uncommented lines; the include is gone
+# after the first run) and takes a timestamped backup before editing. If
+# pam-auth-update later changes common-session, the copy in login isn't
+# updated - restore the include and rerun.
 patch_pam_login() {
     require_root
     local pam_file="/etc/pam.d/login"
+    local common_session="/etc/pam.d/common-session"
     if [ ! -f "$pam_file" ]; then
         log_warn "$pam_file not found - skipping PAM edit"
         return 0
     fi
 
+    # Unique name: a second run in the same second would otherwise copy over
+    # the first run's backup, find nothing to change, and remove it
     local backup
-    backup="${pam_file}.bak.$(date +%s)"
+    backup="$(mktemp "${pam_file}.bak.$(date +%s).XXXXXX")"
     cp "$pam_file" "$backup"
 
     sed -E -i \
@@ -127,8 +140,26 @@ patch_pam_login() {
               s|^([[:space:]]*)(session[[:space:]]+optional[[:space:]]+pam_motd\.so[[:space:]]+motd=/run/motd\.dynamic.*)$|\1#\2|
               s|^([[:space:]]*)(session[[:space:]]+optional[[:space:]]+pam_motd\.so[[:space:]]+noupdate.*)$|\1#\2|
               s|^([[:space:]]*)(session[[:space:]]+optional[[:space:]]+pam_lastlog\.so.*)$|\1#\2|
+              s|^([[:space:]]*)(session[[:space:]]+[^[:space:]]+[[:space:]]+pam_systemd\.so.*)$|\1#\2|
             }' \
         "$pam_file"
+
+    local include_re='^[[:space:]]*@include[[:space:]]+common-session[[:space:]]*$'
+    if grep -qE "$include_re" "$pam_file"; then
+        if [ -f "$common_session" ]; then
+            local inlined
+            inlined="$(mktemp)"
+            {
+                echo "# $common_session, copied in by basestation3's install/lib_install.sh without"
+                echo "# pam_systemd: its OSC 3008 escape sequence at login breaks the glider login."
+                grep -vE '^[[:space:]]*(#|$)|pam_systemd\.so' "$common_session"
+            } >"$inlined"
+            sed -E -i -e "/$include_re/{r $inlined" -e 'd}' "$pam_file"
+            rm -f "$inlined"
+        else
+            log_warn "$common_session not found - left '@include common-session' in $pam_file"
+        fi
+    fi
 
     if diff -u "$backup" "$pam_file" >/tmp/pam_login.diff 2>&1; then
         log_info "$pam_file already up to date, no changes made"

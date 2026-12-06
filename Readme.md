@@ -119,13 +119,49 @@ as ```gliders``` and the group has read/write/execute permissions:
 	sudo adduser <user> gliders
 
 #### PAM (Pluggable Authentication Modules)
-The PAM system is prone to generating a considerable ammont of output that interferes
-with the basestation <-> Seaglider login handshaking.  In /etc/pam.d/login, locate and
-comment out the following lines:
+The PAM system is prone to generating a considerable amount of output that interferes
+with the basestation <-> Seaglider login handshaking: the glider expects nothing between
+its password and the prompt.  Two edits to `/etc/pam.d/login` are needed (the
+[install scripts](install/Readme.md) make both):
 
-    #session    optional   pam_motd.so motd=/run/motd.dynamic
-	#session    optional   pam_motd.so noupdate
-	#session    optional   pam_lastlog.so
+1. Comment out the following lines:
+
+        #session    optional   pam_motd.so motd=/run/motd.dynamic
+        #session    optional   pam_motd.so noupdate
+        #session    optional   pam_lastlog.so
+
+2. Keep `pam_systemd` out of the login session.  From systemd 258 (Ubuntu 26.04 on),
+   `pam_systemd` writes an escape sequence (`ESC]3008;...`, about 240 bytes, and longer
+   once the server's process IDs pass 100000) to the terminal at login.  Gliders then
+   can't log in: on the basestation side the login looks normal, but the glider sends
+   nothing after its password and hangs up about 16 seconds after connecting.  Because
+   the sequence grows with the process IDs, a server can work for a while after the
+   upgrade and then stop.  `pam_systemd` comes in through `@include common-session`,
+   so replace that line with the active lines of `/etc/pam.d/common-session`, leaving
+   out `pam_systemd`:
+
+        sudo cp -p /etc/pam.d/login /etc/pam.d/login.pre-pam-systemd
+        grep -vE '^\s*(#|$)|pam_systemd' /etc/pam.d/common-session > /tmp/common-session-nosystemd
+        cat /tmp/common-session-nosystemd
+        sudo sed -i -e '/^\s*@include\s\+common-session\s*$/{r /tmp/common-session-nosystemd' -e 'd}' /etc/pam.d/login
+        grep -n -A8 'common-account' /etc/pam.d/login
+
+   Glider logins don't need a logind session, and ssh logins (`/etc/pam.d/sshd`) keep
+   theirs.  This is harmless on older releases, so make it on every basestation.  If
+   `pam-auth-update` later changes `common-session`, the copy in `/etc/pam.d/login`
+   isn't updated - put the `@include common-session` back and redo the step.  When a
+   package upgrade asks whether to replace a modified `/etc/pam.d/login`, keep your
+   version (or take the new one and redo both edits).
+
+On an existing basestation, the same two edits can be made from the checkout with
+
+    cd /usr/local/basestation3 && sudo bash -c 'source install/lib_install.sh && patch_pam_login'
+
+which backs up `/etc/pam.d/login`, shows the changes, and does nothing if they are
+already made.  To check, log in as a glider the way the glider does - `telnet localhost
+<rudicsd port>` - and confirm that the glider's prompt (e.g. `{}` and `sg123= `) comes
+straight after the password, with nothing in between.  `su - sg123` doesn't go through
+this PAM stack, so it won't show the problem.
 
 ### Quick install
 
