@@ -38,7 +38,6 @@ import functools
 import itertools
 import json
 import netrc
-import os
 import pathlib
 import pdb
 import re
@@ -2348,9 +2347,6 @@ def main(cmdline_args: list[str] | None = None) -> int | None:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main() or 0

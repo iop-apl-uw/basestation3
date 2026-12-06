@@ -64,4 +64,5 @@ def test_zone_names() -> None:
     winter = datetime.datetime(2007, 1, 2, 12, tzinfo=BaseTime.Pacific)
     assert (summer.tzname(), winter.tzname(), repr(BaseTime.Pacific)) == ("PDT", "PST", "Pacific")
     assert BaseTime.Pacific.dst(None) == BaseTime.ZERO
-    assert BaseTime.first_sunday_on_or_after(datetime.datetime(2007, 4, 1)) == datetime.datetime(2007, 4, 1)
+    # A wall-clock date: no zone involved
+    assert BaseTime.first_sunday_on_or_after(datetime.datetime(2007, 4, 1)) == datetime.datetime(2007, 4, 1)  # noqa: DTZ001

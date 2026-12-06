@@ -30,13 +30,13 @@
 
 """Routines for creating KML files from netCDF data, comm.log and target files."""
 
+import calendar
 import collections
 import collections.abc
 import cProfile
 import functools
 import io
 import math
-import os
 import pathlib
 import pdb
 import pstats
@@ -1687,7 +1687,7 @@ def main(
                     surface_pos(
                         Utils.ddmm2dd(fix.lon),
                         Utils.ddmm2dd(fix.lat),
-                        time.mktime(fix.datetime),
+                        calendar.timegm(fix.datetime),
                         session.dive_num,
                         session.call_cycle,
                         None,
@@ -1695,9 +1695,9 @@ def main(
                     )
                 )
             if session.disconnect_ts and session.dive_num is not None:
-                call_time[session.dive_num] += time.mktime(
+                call_time[session.dive_num] += calendar.timegm(
                     session.disconnect_ts
-                ) - time.mktime(session.connect_ts)
+                ) - calendar.timegm(session.connect_ts)
 
     # If there is a sms_message.log, process that
     sms_log_filename = base_opts.mission_dir / "sms_messages.log"
@@ -1783,7 +1783,7 @@ def main(
                                         surface_pos(
                                             Utils.ddmm2dd(float(iridium_splits[3])),
                                             Utils.ddmm2dd(float(iridium_splits[2])),
-                                            time.mktime(ts),
+                                            calendar.timegm(ts),
                                             session.dive_num,
                                             session.call_cycle,
                                             "FixType:Iridium",
@@ -1804,7 +1804,7 @@ def main(
                                     surface_pos(
                                         Utils.ddmm2dd(fix.lon),
                                         Utils.ddmm2dd(fix.lat),
-                                        time.mktime(fix.datetime),
+                                        calendar.timegm(fix.datetime),
                                         session.dive_num,
                                         session.call_cycle,
                                         f"FixType:{session.gps_fix.fix_type.value}",
@@ -2448,9 +2448,6 @@ def main(
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         if "--profile" in sys.argv:

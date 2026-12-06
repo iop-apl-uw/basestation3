@@ -108,8 +108,8 @@ def main() -> int:
                 stop_ncf_filename = base_opts.mission_dir / f"p{base_opts.instrument_id:03d}{stop_id:04d}.nc"
                 dsi_start = Utils.open_netcdf_file(start_ncf_filename)
                 dsi_stop = Utils.open_netcdf_file(stop_ncf_filename)
-                start_t = datetime.datetime.fromtimestamp(dsi_start.variables["log_gps_time"][1])
-                stop_t = datetime.datetime.fromtimestamp(dsi_stop.variables["log_gps_time"][2])
+                start_t = datetime.datetime.fromtimestamp(dsi_start.variables["log_gps_time"][1], tz=datetime.UTC)
+                stop_t = datetime.datetime.fromtimestamp(dsi_stop.variables["log_gps_time"][2], tz=datetime.UTC)
 
                 log_info(f"{sk}:{start_id} - {stop_id} => {(stop_t - start_t).days} days")
 

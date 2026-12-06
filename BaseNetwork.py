@@ -981,7 +981,7 @@ class log_parser:
         Returns:
             [epoch time, decimal latitude, decimal longitude, hdop].
         """
-        ttime = time.mktime(time.strptime(x[1] + x[0], "%H%M%S%d%m%y"))
+        ttime = calendar.timegm(time.strptime(x[1] + x[0], "%H%M%S%d%m%y"))
         lat = Utils.ddmm2dd(np.float64(x[2]))
         lon = Utils.ddmm2dd(np.float64(x[3]))
         hdop = np.float64(x[4])
@@ -2185,9 +2185,6 @@ def main(
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         main()

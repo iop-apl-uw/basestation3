@@ -30,9 +30,9 @@
 
 """Contains all routines for extracting data from a glider's data file."""
 
+import calendar
 import collections
 import copy
-import os
 import pathlib
 import pdb
 import re
@@ -374,7 +374,7 @@ class DataFile:
             self.timeouts_obs[new_cls] = self.timeouts_obs.pop(old_cls)
 
         # Convert obs to epoch times and count up timeouts
-        start_time = time.mktime(start_ts)
+        start_time = calendar.timegm(start_ts)
         for cls, obs in self.timeouts_obs.items():
             try:
                 for ob in obs:
@@ -909,9 +909,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

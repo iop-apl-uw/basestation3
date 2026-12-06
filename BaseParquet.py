@@ -32,7 +32,6 @@
 
 import collections
 import cProfile
-import os
 import pathlib
 import pdb
 import pstats
@@ -395,9 +394,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         if "--profile" in sys.argv:

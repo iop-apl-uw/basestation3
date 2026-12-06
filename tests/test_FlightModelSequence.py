@@ -32,10 +32,8 @@ call, with the flight database (restart cache, volmax, abs_compress) carried bet
 """
 
 import logging
-import os
 import pickle
 import shutil
-import time
 from pathlib import Path
 
 import pytest
@@ -69,8 +67,6 @@ def _arrive(mission_dir: Path, dive_nums: list[int]) -> None:
 
 def _reset_module_state() -> None:
     """Fresh module state, as a new Base.py process would have (as testutils.run_mission does)."""
-    os.environ["TZ"] = "UTC"
-    time.tzset()
     Sensors.set_globals()
     BaseNetCDF.set_globals()
     FlightModel.set_globals()

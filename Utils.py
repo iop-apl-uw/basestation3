@@ -2067,7 +2067,7 @@ def parse_time(ts: str, f_gps_rollover: bool = False) -> float:
     time_struct = time.strptime(time_string, "%m %d %y %H %M %S")
     if f_gps_rollover:
         time_struct = fix_gps_rollover(time_struct)
-    return time.mktime(time_struct) + (float(dec_sec_part) / 1000.0)
+    return calendar.timegm(time_struct) + (float(dec_sec_part) / 1000.0)
 
 
 def format_time(t: float) -> str:
@@ -2077,10 +2077,10 @@ def format_time(t: float) -> str:
         t: The time, epoch seconds.
 
     Returns:
-        "mm dd yy HH MM SS mmm" (years since 1900), local time.
+        "mm dd yy HH MM SS mmm" (years since 1900), UTC.
     """
     milli, sec = math.modf(t)
-    st = time.localtime(sec)
+    st = time.gmtime(sec)
 
     # year_part = st.tm_year - 1900
 
@@ -2771,7 +2771,7 @@ def fix_TC_times(log_f: LogFile.LogFile, eng_f: DataFiles.DataFile) -> None:
         if eng_f.start_ts is None:
             eng_file_start_time = 0
         else:
-            eng_file_start_time = time.mktime(eng_f.start_ts)
+            eng_file_start_time = calendar.timegm(eng_f.start_ts)
         elapsed_time_s_v = eng_f.get_col("elaps_t")
         if elapsed_time_s_v is None:
             log_error("Failed to generate updated start_times for TC data - no elaps_t column")

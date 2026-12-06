@@ -38,7 +38,7 @@ import sys
 import time
 import traceback
 import typing
-from datetime import datetime
+from datetime import UTC, datetime
 
 import numpy as np
 import pandas
@@ -261,7 +261,7 @@ def mission_energy(
             # )
 
             try:
-                end_t = datetime.strptime(end_date, "%Y-%m-%dT%H:%M:%SZ").timestamp()
+                end_t = datetime.strptime(end_date, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp()
             except ValueError as e:
                 log_warning(f"Failed to convert {end_date} ({e})")
             else:
@@ -366,7 +366,7 @@ def mission_energy(
                 # )
 
                 try:
-                    end_t = datetime.strptime(end_date, "%Y-%m-%dT%H:%M:%SZ").timestamp()
+                    end_t = datetime.strptime(end_date, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp()
                 except ValueError as e:
                     log_warning(f"Failed to convert {end_date} ({e})")
                 else:

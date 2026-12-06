@@ -30,9 +30,9 @@
 
 """Contains all routines for extracting data from a glider's comm logfile."""
 
+import calendar
 import collections
 import contextlib
-import os
 import pathlib
 import pdb
 import re
@@ -603,7 +603,7 @@ def parse_log_file(
                 log_file.start_ts = time.strptime("1 1 70 0 0 0", "%m %d %y %H %M %S")
 
             log_file_start_time = int(
-                time.mktime(log_file.start_ts)
+                calendar.timegm(log_file.start_ts)
             )  # make st_secs and end_secs 'i'
 
             log_debug(
@@ -751,26 +751,26 @@ def parse_log_file(
         and "$GPS2" in log_file.data
         and log_file.data["$GPS1"].datetime is not None
         and log_file.data["$GPS2"].datetime is not None
-        and time.mktime(log_file.data["$GPS2"].datetime)
-        < time.mktime(log_file.data["$GPS1"].datetime)
+        and calendar.timegm(log_file.data["$GPS2"].datetime)
+        < calendar.timegm(log_file.data["$GPS1"].datetime)
     ):
         log_info(
             "%s: GPS2 = %f (%s) less then GPS1 = %f (%s), subtracting a day from GPS1 (midnight rollover between GPS1 and GPS2)"
             % (
                 in_filename,
-                time.mktime(log_file.data["$GPS2"].datetime),
+                calendar.timegm(log_file.data["$GPS2"].datetime),
                 log_file.data["$GPS2"].datetime,
-                time.mktime(log_file.data["$GPS1"].datetime),
+                calendar.timegm(log_file.data["$GPS1"].datetime),
                 log_file.data["$GPS1"].datetime,
             )
         )
         log_file.data["$GPS1"].datetime = time.gmtime(
-            time.mktime(log_file.data["$GPS1"].datetime) - 86400
+            calendar.timegm(log_file.data["$GPS1"].datetime) - 86400
         )
         log_info(
             "New GPS1 = %f (%s)"
             % (
-                time.mktime(log_file.data["$GPS1"].datetime),
+                calendar.timegm(log_file.data["$GPS1"].datetime),
                 log_file.data["$GPS1"].datetime,
             )
         )
@@ -782,26 +782,26 @@ def parse_log_file(
         and "$GPS1" in log_file.data
         and log_file.data["$GPS"].datetime is not None
         and log_file.data["$GPS1"].datetime is not None
-        and time.mktime(log_file.data["$GPS"].datetime)
-        < time.mktime(log_file.data["$GPS1"].datetime)
+        and calendar.timegm(log_file.data["$GPS"].datetime)
+        < calendar.timegm(log_file.data["$GPS1"].datetime)
     ):
         log_info(
             "%s: GPS = %f (%s) less then GPS1 = %f (%s), subtracting a day from GPS1 (midnight rollover between GPS2 and log start - very rare)"
             % (
                 in_filename,
-                time.mktime(log_file.data["$GPS"].datetime),
+                calendar.timegm(log_file.data["$GPS"].datetime),
                 log_file.data["$GPS"].datetime,
-                time.mktime(log_file.data["$GPS1"].datetime),
+                calendar.timegm(log_file.data["$GPS1"].datetime),
                 log_file.data["$GPS1"].datetime,
             )
         )
         log_file.data["$GPS1"].datetime = time.gmtime(
-            time.mktime(log_file.data["$GPS1"].datetime) - 86400
+            calendar.timegm(log_file.data["$GPS1"].datetime) - 86400
         )
         log_info(
             "New GPS1 = %f (%s)"
             % (
-                time.mktime(log_file.data["$GPS1"].datetime),
+                calendar.timegm(log_file.data["$GPS1"].datetime),
                 log_file.data["$GPS1"].datetime,
             )
         )
@@ -811,33 +811,33 @@ def parse_log_file(
         and "$GPS2" in log_file.data
         and log_file.data["$GPS"].datetime is not None
         and log_file.data["$GPS2"].datetime is not None
-        and time.mktime(log_file.data["$GPS"].datetime)
-        < time.mktime(log_file.data["$GPS2"].datetime)
+        and calendar.timegm(log_file.data["$GPS"].datetime)
+        < calendar.timegm(log_file.data["$GPS2"].datetime)
     ):
         log_info(
             "%s: GPS = %f (%s) less then GPS2 = %f (%s), subtracting a day from GPS2 (midnight rollover between GPS2 and log start - very rare)"
             % (
                 in_filename,
-                time.mktime(log_file.data["$GPS"].datetime),
+                calendar.timegm(log_file.data["$GPS"].datetime),
                 log_file.data["$GPS"].datetime,
-                time.mktime(log_file.data["$GPS2"].datetime),
+                calendar.timegm(log_file.data["$GPS2"].datetime),
                 log_file.data["$GPS2"].datetime,
             )
         )
         log_file.data["$GPS2"].datetime = time.gmtime(
-            time.mktime(log_file.data["$GPS2"].datetime) - 86400
+            calendar.timegm(log_file.data["$GPS2"].datetime) - 86400
         )
         log_info(
             "New GPS2 = %f (%s)"
             % (
-                time.mktime(log_file.data["$GPS2"].datetime),
+                calendar.timegm(log_file.data["$GPS2"].datetime),
                 log_file.data["$GPS2"].datetime,
             )
         )
 
     gc_data = {}
     # log_file_start_time = int(
-    #    time.mktime(log_file.start_ts)
+    #    calendar.timegm(log_file.start_ts)
     # )  # make st_secs and end_secs 'i'
     try:
         gc_header_parts = log_file.data["$GCHEAD"].split(",")
@@ -1263,9 +1263,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
 
 if __name__ == "__main__":
-    # Force time and date to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     retval = 0
     try:

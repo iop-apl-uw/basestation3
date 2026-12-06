@@ -27,6 +27,16 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import os
+import time
+
+# Glider times are UTC, and basestation converts them without depending on the process time zone
+# (calendar.timegm / time.gmtime, never time.mktime / time.localtime - ruff bans those). The suite runs in a zone
+# with a half-hour offset and daylight saving so a local-time conversion shows up as a wrong time, not a pass.
+# Each xdist worker imports this file, so every worker gets it. BASESTATION_TEST_TZ picks another zone.
+os.environ["TZ"] = os.environ.get("BASESTATION_TEST_TZ") or "Australia/Adelaide"
+time.tzset()
+
 # A number of modules (Sensors, BaseNetCDF, FlightModel, Base) keep
 # module-level singleton/accumulator state that's only ever initialized once,
 # on import (each module's own set_globals(), called once at the bottom of

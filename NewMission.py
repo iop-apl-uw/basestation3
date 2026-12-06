@@ -38,7 +38,6 @@ import pdb
 import shutil
 import subprocess
 import sys
-import time
 import traceback
 
 import BaseDB
@@ -304,9 +303,6 @@ def main() -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

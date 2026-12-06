@@ -32,7 +32,7 @@
 """Fetches and reads Aviso (Copernicus) near real time sea surface height files."""
 
 import argparse
-import os
+import calendar
 import pathlib
 import pdb
 import shutil
@@ -423,11 +423,11 @@ def main() -> int:
     if base_opts.start_time:
         stime = base_opts.start_time
     else:
-        stime = time.strftime("%Y%m%d")
+        stime = time.strftime("%Y%m%d", time.gmtime())
 
     earliest_time = None
     if base_opts.delete_older:
-        earliest_time = time.mktime(time.strptime(stime, "%Y%m%d")) - (
+        earliest_time = calendar.timegm(time.strptime(stime, "%Y%m%d")) - (
             3600 * 24 * base_opts.delete_older
         )
 
@@ -457,8 +457,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     retval = 1
     try:

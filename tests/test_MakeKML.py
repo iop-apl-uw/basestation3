@@ -160,21 +160,21 @@ def test_kml_is_the_same_when_the_ctd_changes_dimension(tmp_path: pathlib.Path) 
 @pytest.mark.parametrize(
     ("fix_type", "description", "row"),
     [
-        (None, "GPS fix at 01:40:00 08/08/25 UTC", None),
-        (GPS.FixType.GPS, "GPS fix at 01:40:00 08/08/25 UTC", None),
-        (GPS.FixType.NO_FIX, "Position at 01:40:00 08/08/25 UTC (no fix - last position)", "no fix"),
-        (GPS.FixType.ACOUSTIC, "Position at 01:40:00 08/08/25 UTC (acoustic fix)", "acoustic"),
+        (None, "GPS fix at {t}", None),
+        (GPS.FixType.GPS, "GPS fix at {t}", None),
+        (GPS.FixType.NO_FIX, "Position at {t} (no fix - last position)", "no fix"),
+        (GPS.FixType.ACOUSTIC, "Position at {t} (acoustic fix)", "acoustic"),
     ],
 )
 def test_surface_placemark_names_a_fix_that_is_not_gps(
-    fix_type: GPS.FixType | None, description: str, row: str | None, monkeypatch: pytest.MonkeyPatch
+    fix_type: GPS.FixType | None, description: str, row: str | None
 ) -> None:
     """A surface placemark says when its position isn't a GPS fix, in the description and a balloon row."""
-    monkeypatch.setenv("TZ", "UTC")
-    time.tzset()
     position = MakeKML.surface_pos(-152.095, 71.863, 1754617200.0, 100, 3, None, fix_type)
     text, pairs = MakeKML.surface_placemark_text(position, 250)
-    assert text == description
+    # The zone name of a UTC time is "UTC" on macOS, "GMT" on Linux
+    assert text == description.format(t=time.strftime("%H:%M:%S %m/%d/%y %Z", time.gmtime(1754617200.0)))
+    assert "01:40:00 08/08/25" in text
     assert dict(pairs).get("Fix type") == row
     last_text, _ = MakeKML.surface_placemark_text(position, 250, last=True)
     assert last_text.startswith("Last GPS fix at" if row is None else "Last position at")

@@ -43,10 +43,10 @@ ZERO = datetime.timedelta(0)
 HOUR = datetime.timedelta(hours=1)
 
 # In the US, DST starts at 2am (standard time) on the first Sunday in April.
-DSTSTART = datetime.datetime(1, 4, 1, 2)
+DSTSTART = datetime.datetime(1, 4, 1, 2)  # noqa: DTZ001 - a wall-clock rule, used with the zone's tzinfo
 # and ends at 2am (DST time; 1am standard time) on the last Sunday of Oct.
 # which is the first Sunday on or after Oct 25.
-DSTEND = datetime.datetime(1, 10, 25, 1)
+DSTEND = datetime.datetime(1, 10, 25, 1)  # noqa: DTZ001 - a wall-clock rule, used with the zone's tzinfo
 
 
 def first_sunday_on_or_after(dt: datetime.datetime) -> datetime.datetime:
@@ -197,11 +197,7 @@ def convert_commline_to_utc(ts_string: str, time_zone: str | None) -> time.struc
 
 
 if __name__ == "__main__":
-    import os
 
-    # Force time and date to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     base_opts = BaseOpts.BaseOptions("Testing for timezone handling")
     BaseLogger(base_opts)  # initializes BaseLog

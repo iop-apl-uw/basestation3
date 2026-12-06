@@ -26,9 +26,9 @@
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import asyncio
+import calendar
 import os.path
 import sys
-import time
 
 import aiofiles
 import aiofiles.os
@@ -101,23 +101,23 @@ async def collectSummary(glider, path):
     prev_connected = None
  
     if ongoing_session and ongoing_session.connect_ts:
-        connected    = time.mktime(ongoing_session.connect_ts)
+        connected    = calendar.timegm(ongoing_session.connect_ts)
         if session and session.connect_ts:
-            prev_connected = time.mktime(session.connect_ts)
+            prev_connected = calendar.timegm(session.connect_ts)
 
     elif session and session.connect_ts:
-        connected    = time.mktime(session.connect_ts)
+        connected    = calendar.timegm(session.connect_ts)
         if i > 0 and commlog.sessions[i-1] and commlog.sessions[i-1].connect_ts:
-            prev_connected = time.mktime(commlog.sessions[i-1].connect_ts)
+            prev_connected = calendar.timegm(commlog.sessions[i-1].connect_ts)
     else:
         connected = None
     
     if ongoing_session and ongoing_session.disconnect_ts:
-        disconnected = time.mktime(ongoing_session.disconnect_ts)
+        disconnected = calendar.timegm(ongoing_session.disconnect_ts)
     elif ongoing_session:
         disconnected = 0
     elif session and session.disconnect_ts:
-        disconnected = time.mktime(session.disconnect_ts)
+        disconnected = calendar.timegm(session.disconnect_ts)
     else:
         disconnected = None 
 
@@ -184,7 +184,7 @@ async def collectSummary(glider, path):
             out['disconnect']  = disconnected
 
         if last_GPS is not None:
-            out['fix']      = time.mktime(last_GPS.datetime)
+            out['fix']      = calendar.timegm(last_GPS.datetime)
             out['lat']      = Utils.ddmm2dd(last_GPS.lat)
             out['lon']      = Utils.ddmm2dd(last_GPS.lon)
     except Exception as e:

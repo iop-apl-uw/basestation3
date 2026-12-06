@@ -59,7 +59,7 @@ async def hitsTable(path):
                     minu = int(yyyymmddhhmmss[10:12])
                     sec  = float(yyyymmddhhmmss[12:])
                    
-                    epoch_t = int(datetime.datetime(year, mo, day, hour, minu, int(sec)).timestamp())
+                    epoch_t = int(datetime.datetime(year, mo, day, hour, minu, int(sec), tzinfo=datetime.UTC).timestamp())
                     if epoch_t in hits:
                         hits[epoch_t].update({ 'CACST': ','.join(pcs[2:]), 'mfd': mfd, 'dive': dive })
                     else:

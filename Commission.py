@@ -37,7 +37,6 @@
 """
 
 import grp
-import os
 import pathlib
 import pwd
 import shutil
@@ -368,13 +367,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import time
 
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

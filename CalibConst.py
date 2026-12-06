@@ -30,12 +30,10 @@
 
 """CalibConst.py: seaglider calibration constants (matlab file) parser."""
 
-import os
 import pathlib
 import pdb
 import re
 import sys
-import time
 import traceback
 
 import BaseNetCDF
@@ -248,9 +246,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     ret_val = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         ret_val = main()

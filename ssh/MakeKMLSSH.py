@@ -33,8 +33,8 @@
 """Routines for creating SSH KML files from aviso data."""
 
 import argparse
+import calendar
 import datetime
-import os
 import pathlib
 import pdb
 import sys
@@ -239,21 +239,21 @@ def make_kml(
     if not start_time and not end_time:
         display_screenoverlay = True
         write_times = False
-        start_t = datetime.datetime.today()
-        end_t = datetime.datetime.today()
+        start_t = datetime.datetime.now(datetime.UTC)
+        end_t = datetime.datetime.now(datetime.UTC)
         fo.write("<name>SSH contours %s</name>\n" % start_t.strftime("%Y%m%d"))
     else:
         display_screenoverlay = False
         write_times = True
         if start_time:
-            start_t = datetime.datetime.strptime(start_time, "%Y%m%d")
+            start_t = datetime.datetime.strptime(start_time, "%Y%m%d").replace(tzinfo=datetime.UTC)
         else:
-            start_t = datetime.datetime.today()
+            start_t = datetime.datetime.now(datetime.UTC)
 
         if end_time:
-            end_t = datetime.datetime.strptime(end_time, "%Y%m%d")
+            end_t = datetime.datetime.strptime(end_time, "%Y%m%d").replace(tzinfo=datetime.UTC)
         else:
-            end_t = datetime.datetime.today()
+            end_t = datetime.datetime.now(datetime.UTC)
 
         fo.write(
             "<name>SSH contours %s - %s</name>\n"
@@ -385,13 +385,13 @@ def make_kml(
                     st = time.strftime(
                         "%Y-%m-%dT%H:%M:%SZ",
                         time.gmtime(
-                            time.mktime(time.strptime(stime, "%Y%m%d")) - (12 * 3600)
+                            calendar.timegm(time.strptime(stime, "%Y%m%d")) - (12 * 3600)
                         ),
                     )
                     et = time.strftime(
                         "%Y-%m-%dT%H:%M:%SZ",
                         time.gmtime(
-                            time.mktime(time.strptime(stime, "%Y%m%d")) + (12 * 3600)
+                            calendar.timegm(time.strptime(stime, "%Y%m%d")) + (12 * 3600)
                         ),
                     )
                     fo.write(
@@ -453,14 +453,14 @@ def make_kml(
                         st = time.strftime(
                             "%Y-%m-%dT%H:%M:%SZ",
                             time.gmtime(
-                                time.mktime(time.strptime(stime, "%Y%m%d"))
+                                calendar.timegm(time.strptime(stime, "%Y%m%d"))
                                 - (12 * 3600)
                             ),
                         )
                         et = time.strftime(
                             "%Y-%m-%dT%H:%M:%SZ",
                             time.gmtime(
-                                time.mktime(time.strptime(stime, "%Y%m%d"))
+                                calendar.timegm(time.strptime(stime, "%Y%m%d"))
                                 + (12 * 3600)
                             ),
                         )
@@ -487,13 +487,13 @@ def make_kml(
                 st = time.strftime(
                     "%Y-%m-%dT%H:%M:%SZ",
                     time.gmtime(
-                        time.mktime(time.strptime(stime, "%Y%m%d")) - (12 * 3600)
+                        calendar.timegm(time.strptime(stime, "%Y%m%d")) - (12 * 3600)
                     ),
                 )
                 et = time.strftime(
                     "%Y-%m-%dT%H:%M:%SZ",
                     time.gmtime(
-                        time.mktime(time.strptime(stime, "%Y%m%d")) + (12 * 3600)
+                        calendar.timegm(time.strptime(stime, "%Y%m%d")) + (12 * 3600)
                     ),
                 )
                 fo.write(
@@ -665,9 +665,6 @@ def main(instrument_id: int | None = None, base_opts: BaseOpts.BaseOptions | Non
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
     try:
         retval = main()
     except SystemExit:
