@@ -40,9 +40,6 @@ from QC import * # for directives support
 if __name__ == "__main__":
     # We are called as a normal python script from the command line
     retval = 1
-    # Force to be in UTC
-    os.environ['TZ'] = 'UTC'
-    time.tzset()
     base_opts = BaseOpts.BaseOptions("Validation of processing directives")
     base_opts.verbose = True # force -v
     BaseLogger(base_opts)

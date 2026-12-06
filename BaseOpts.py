@@ -52,7 +52,6 @@ import pathlib
 import pdb
 import re
 import sys
-import time
 import traceback
 import types
 import typing
@@ -2580,9 +2579,6 @@ class BaseOptions:
 if __name__ == "__main__":
     return_val = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         additional_args = {

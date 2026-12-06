@@ -33,6 +33,7 @@ Cleans up and converts raw data files & organizes files associated
 with dive.
 """
 
+import calendar
 import collections.abc
 import cProfile
 import functools
@@ -237,7 +238,7 @@ def read_processed_files(
             fc = FileMgr.FileCode(raw_parts[0], instrument_id)
             if fc.is_pdos_log():
                 try:
-                    pdos_logfiles_dict[raw_parts[0]] = time.mktime(
+                    pdos_logfiles_dict[raw_parts[0]] = calendar.timegm(
                         time.strptime(raw_parts[1].lstrip(), "%H:%M:%S %d %b %Y %Z")
                     )
                 except ValueError, IndexError:
@@ -245,12 +246,12 @@ def read_processed_files(
                     pdos_logfiles_dict[raw_parts[0]] = time.time()
             elif fc.is_seaglider() or fc.is_seaglider_selftest() or fc.is_logger():
                 try:
-                    files_dict[raw_parts[0]] = time.mktime(
+                    files_dict[raw_parts[0]] = calendar.timegm(
                         time.strptime(raw_parts[1].lstrip(), "%H:%M:%S %d %b %Y %Z")
                     )
                 except ValueError:
                     # Old format - read it in w/o regard to timezone
-                    files_dict[raw_parts[0]] = time.mktime(
+                    files_dict[raw_parts[0]] = calendar.timegm(
                         time.strptime(raw_parts[1].lstrip())
                     )
             else:
@@ -2365,7 +2366,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                     and known_files[ii] in session.file_stats
                     # A session still open (no disconnect yet) isn't a completed upload
                     and session.disconnect_ts is not None
-                    and time.mktime(session.disconnect_ts)
+                    and calendar.timegm(session.disconnect_ts)
                     > pathlib.Path(known_file).stat().st_mtime
                 ):
                     if (
@@ -3455,9 +3456,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     return_val = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         if "--profile" in sys.argv:

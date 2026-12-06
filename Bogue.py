@@ -38,7 +38,6 @@ Bogue's syndrome is duplicated sector data transmitted by the glider.
 import os
 import pathlib
 import sys
-import time
 
 import BaseOpts
 import BaseOptsType
@@ -249,9 +248,6 @@ def main() -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

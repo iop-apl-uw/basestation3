@@ -30,7 +30,6 @@
 
 """Routines for analysis based plots for reduced TS profiles."""
 
-import os
 import pathlib
 import pdb
 import sys
@@ -773,9 +772,6 @@ def main(
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

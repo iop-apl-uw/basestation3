@@ -30,6 +30,7 @@
 
 """Contains all routines for extracting data from a glider's comm logfile."""
 
+import calendar
 import io
 import math
 import re
@@ -268,7 +269,7 @@ class GPSFix:
                                 )
                             log_debug(
                                 "GPS = %f (%s)"
-                                % (time.mktime(self.datetime), self.datetime)
+                                % (calendar.timegm(self.datetime), self.datetime)
                             )
                         except ValueError:
                             # Six digits each, but not a date and time (month 13, hour 25...)

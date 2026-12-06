@@ -30,11 +30,9 @@
 
 """Strip1A.py: Strips '1A's from files, called by basestation code."""
 
-import os
 import pathlib
 import pdb
 import sys
-import time
 import traceback
 
 import BaseOpts
@@ -207,9 +205,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

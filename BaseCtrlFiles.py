@@ -33,15 +33,14 @@ Also in other locations - the basestation and group etc directories.
 """
 
 # fmt: off
+import calendar
 import copy
 import functools
 import json
-import os
 import pathlib
 import pdb
 import re
 import sys
-import time
 import traceback
 from collections.abc import Callable, Collection
 
@@ -456,7 +455,7 @@ def send_inreach(
     msg = "%s:%s" % (subject_line, message_body)
     
     try:
-        epoch_ms = int(time.mktime(fix.datetime)) * 1000.0
+        epoch_ms = int(calendar.timegm(fix.datetime)) * 1000.0
     except Exception:
         log_error("Unable extract fix/time from message body", 'exc')
         return
@@ -1444,9 +1443,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

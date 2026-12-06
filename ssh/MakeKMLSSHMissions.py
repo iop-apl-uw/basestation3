@@ -741,9 +741,6 @@ def main(instrument_id: int | None = None, base_opts: BaseOpts.BaseOptions | Non
 
 
 if __name__ == "__main__":
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
     try:
         retval = main()
     except Exception:

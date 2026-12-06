@@ -51,6 +51,15 @@ restructured for the linter.
   work (`os.path.splitext` with `# noqa: PTH122`): those names are compared with other names, and going
   through `Path` normalizes them (`./x`, `a//b`).
 
+## Times
+
+Glider and comm.log times are UTC, and the code converts them without depending on the process time zone (the
+programs don't set `TZ`): `calendar.timegm` (not `time.mktime`), `time.gmtime` (not `time.localtime`), and
+tz-aware `datetime`s (`datetime.fromtimestamp(t, tz=UTC)`, `.replace(tzinfo=UTC)`). ruff enforces this (`TID251`
+banned local-time calls, `DTZ` naive datetimes); a deliberate local time - shown to a person in their own zone -
+takes a `noqa` with the reason. The test suite runs in a non-UTC zone (tests/conftest.py), so a local-time
+conversion fails a test.
+
 ## Values not yet set
 
 For attributes and module globals that start out without a value:

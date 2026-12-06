@@ -34,6 +34,7 @@
 
 """Routines for creating dive profiles from a Seaglider's eng and log files."""
 
+import calendar
 import contextlib
 import copy
 import cProfile
@@ -2697,7 +2698,7 @@ def load_dive_profile_data(
         if eng_f.start_ts is None:
             log_error(f"No start time in the eng data for {nc_dive_file_name} - bailing out")
             raise RuntimeError(True)
-        eng_file_start_time = time.mktime(eng_f.start_ts)  # secs since the epoch
+        eng_file_start_time = calendar.timegm(eng_f.start_ts)  # secs since the epoch
         for file_type, file_info in list(file_table.items()):
             (
                 file_names,
@@ -3052,7 +3053,7 @@ def make_dive_fix(name: str, fix: GPS.GPSFix, ok: bool, std_gps_error: float) ->
         fix=fix,
         ok=ok and fix.isvalid and error <= std_gps_error,
         error=error,
-        time_s=time.mktime(fix.datetime),
+        time_s=calendar.timegm(fix.datetime),
         lat_dd=Utils.ddmm2dd(fix.lat),
         lon_dd=Utils.ddmm2dd(fix.lon),
         hdop=fix.hdop,
@@ -3610,7 +3611,7 @@ def make_dive_profile(
                 #     aux_temp_v = Utils.interp1d(ctd_epoch_time_s_v, temp_raw_v, aux_epoch_time_s_v, kind='linear')
                 #     auxPress_v = compute_kistler_pressure(kistler_cnf, log_f, auxPress_counts_v, aux_temp_v) # [psi]
 
-                sg_epoch_time_s_v = time.mktime(eng_f.start_ts) + eng_f.get_col(
+                sg_epoch_time_s_v = calendar.timegm(eng_f.start_ts) + eng_f.get_col(
                     "elaps_t"
                 )
                 sg_press_v = (
@@ -3787,13 +3788,13 @@ def make_dive_profile(
         log_debug(
             "Engfile start time = %s"
             % time.strftime(
-                "%H:%M:%S %d %b %Y %Z", time.gmtime(time.mktime(eng_f.start_ts))
+                "%H:%M:%S %d %b %Y %Z", time.gmtime(calendar.timegm(eng_f.start_ts))
             )
         )
 
         # Setup these variables early so available for nc writing in case of error
         # global variable
-        eng_file_start_time = time.mktime(eng_f.start_ts)  # secs since the epoch
+        eng_file_start_time = calendar.timegm(eng_f.start_ts)  # secs since the epoch
         i_eng_file_start_time = int(eng_file_start_time)  # integer version for GC work
         elapsed_time_s_v = eng_f.get_col(
             "elaps_t"
@@ -8262,7 +8263,7 @@ def make_dive_profile(
             BaseNetCDF.nc_sg_log_prefix + "start",
             BaseNetCDF.nc_scalar,
             False,
-            time.mktime(log_f.start_ts),
+            calendar.timegm(log_f.start_ts),
         )
 
         # Data
@@ -8370,7 +8371,7 @@ def make_dive_profile(
             gps_fix_lat = getattr(gps_fix, "lat", None)
             gps_fix_lon = getattr(gps_fix, "lon", None)
             gps_time.append(
-                time.mktime(gps_datetime) if gps_datetime is not None else np.nan
+                calendar.timegm(gps_datetime) if gps_datetime is not None else np.nan
             )
             gps_lat.append(
                 Utils.ddmm2dd(gps_fix_lat) if gps_fix_lat is not None else np.nan
@@ -8816,9 +8817,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         if "--profile" in sys.argv:

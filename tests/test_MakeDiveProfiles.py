@@ -27,6 +27,7 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import calendar
 import logging
 import os
 import pathlib
@@ -299,7 +300,7 @@ def test_make_dive_fix() -> None:
     assert dive_fix.ok
     assert dive_fix.qc == MakeDiveProfiles.QC.QC_GOOD
     assert dive_fix.error == 12.5
-    assert dive_fix.time_s == time.mktime(gps_fix.datetime)
+    assert dive_fix.time_s == calendar.timegm(gps_fix.datetime)
     assert dive_fix.lat_dd == pytest.approx(48 + 7.211 / 60)
     assert dive_fix.lon_dd == pytest.approx(-(122 + 23.095 / 60))
     assert dive_fix.hdop == 1.1

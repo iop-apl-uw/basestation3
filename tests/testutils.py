@@ -29,7 +29,6 @@
 
 
 import logging
-import os
 import pathlib
 import shutil
 import time
@@ -81,8 +80,6 @@ def run_mission(
     required_msgs: optional list of messages that must appear
     capsys: optional stdout/stderr capture - if present, will be serached for required_mesages
     """
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     # Clean up previous run - if any
     if mission_dir.exists():

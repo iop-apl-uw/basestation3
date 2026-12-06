@@ -24,6 +24,7 @@
 
 """Seabird payload CTD basestation sensor extension."""
 
+import calendar
 import pathlib
 import re
 import shutil
@@ -366,7 +367,7 @@ def eng_file_reader(
             continue
 
         c = casts[cast]
-        starttime = time.mktime(
+        starttime = calendar.timegm(
             time.strptime(c["starttime"].rstrip().lstrip(), "%d %b %Y %H:%M:%S")
         )
 

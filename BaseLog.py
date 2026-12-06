@@ -36,6 +36,7 @@ import logging
 import os
 import pathlib
 import sys
+import time
 import traceback
 from io import StringIO
 
@@ -192,15 +193,7 @@ class BaseLogger:
         Raises:
             RuntimeError: BaseLogger.log is not set (no BaseLogger was created).
         """
-        if include_time:
-            formatter = logging.Formatter(
-                fmt="{asctime}: {levelname}: {message}",
-                style="{",
-                datefmt="%H:%M:%S %d %b %Y %Z",
-            )
-        else:
-            # Remove timestamps for easier log comparison and reading
-            formatter = logging.Formatter(fmt="{levelname}: {message}", style="{")
+        formatter = log_formatter(include_time)
 
         if log_llevel is not None:
             handle.setLevel(log_llevel)
@@ -348,6 +341,30 @@ class BaseLogger:
             value = self.stringBuffer.getvalue()
             self.stringBuffer = None
             return value
+
+
+def log_formatter(include_time: bool) -> logging.Formatter:
+    """The formatter for basestation log lines.
+
+    Times are UTC whatever the process time zone is, and say so with a literal "UTC" (strftime's %Z of a UTC time
+    reads "GMT" on Linux).
+
+    Args:
+        include_time: Put timestamps on the lines.
+
+    Returns:
+        The formatter.
+    """
+    if not include_time:
+        # Remove timestamps for easier log comparison and reading
+        return logging.Formatter(fmt="{levelname}: {message}", style="{")
+    formatter = logging.Formatter(
+        fmt="{asctime}: {levelname}: {message}",
+        style="{",
+        datefmt="%H:%M:%S %d %b %Y UTC",
+    )
+    formatter.converter = time.gmtime
+    return formatter
 
 
 def __log_caller_info(s: object, loc: str | None) -> str:

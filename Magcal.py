@@ -386,7 +386,7 @@ def magcal_worker(
             warnings.simplefilter('ignore', FutureWarning)            
             igrf = ppigrf.igrf(dive_nc_file[0]['log_gps_lon'][0],
                                dive_nc_file[0]['log_gps_lat'][0],
-                               0, datetime.datetime.fromtimestamp(dive_nc_file[0]['log_gps_time'][0]))
+                               0, datetime.datetime.fromtimestamp(dive_nc_file[0]['log_gps_time'][0], tz=datetime.UTC).replace(tzinfo=None))  # ppigrf wants a naive UTC date
         Wf = 0.1
         Wfh = 1.0
         F = 1.0

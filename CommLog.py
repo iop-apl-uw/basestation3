@@ -34,6 +34,7 @@ Intended to be called from another module (Base.py) OR stand-alone (to generate 
 """
 
 import argparse
+import calendar
 import collections
 import contextlib
 import copy
@@ -500,7 +501,7 @@ class CommLog:
                     if this_dive_num != dive_num:
                         break  # from a previous dive
                     delta_time_h = (
-                        time.mktime(last_fix.datetime) - time.mktime(this_fix.datetime)
+                        calendar.timegm(last_fix.datetime) - calendar.timegm(this_fix.datetime)
                     ) / secs_per_hour
                     if delta_time_h == 0:
                         log_info("Zero time delta - repeated GPS - skipping")
@@ -548,7 +549,7 @@ class CommLog:
         mrf_lat = Utils.ddmm2dd(most_recent_fix.lat)
         mrf_lon = Utils.ddmm2dd(most_recent_fix.lon)
         mrf_time = most_recent_fix.datetime
-        mrf_time_s = time.mktime(mrf_time)
+        mrf_time_s = calendar.timegm(mrf_time)
 
         hrs_since_mrf = (time.time() - mrf_time_s) / secs_per_hour
         elapsed_hours = int(hrs_since_mrf)
@@ -593,7 +594,7 @@ class CommLog:
         alt_drift_bear_deg_true, _, alt_drift_dist = geod.inv(
             alt_lons[0], alt_lats[0], alt_lons[1], alt_lats[1]
         )
-        alt_drift_elapsed_s = time.mktime(first_fix.datetime) - time.mktime(
+        alt_drift_elapsed_s = calendar.timegm(first_fix.datetime) - calendar.timegm(
             last_fix.datetime
         )
         alt_drift_speed_kn = alt_drift_dist * nm_per_m / (alt_drift_elapsed_s / 3600.0)
@@ -850,14 +851,14 @@ class ConnectSession:
         fix = self.gps_fix.position() if self.gps_fix is not None else None
         return {
             "glider": self.sg_id,
-            "connected": time.mktime(self.connect_ts),
+            "connected": calendar.timegm(self.connect_ts),
             "dive": self.dive_num,
             "cycle": self.call_cycle,
             "call": self.calls_made,
             # No GPS fix on this call (e.g. a self test indoors): no position or fix time
             "lat": Utils.ddmm2dd(fix.lat) if fix else None,
             "lon": Utils.ddmm2dd(fix.lon) if fix else None,
-            "epoch": time.mktime(fix.datetime) if fix else None,
+            "epoch": calendar.timegm(fix.datetime) if fix else None,
             "RH": self.rh,
             "intP": self.int_press,
             "temp": self.temperature,
@@ -873,7 +874,7 @@ class ConnectSession:
             "density": self.sea_density,
             "iridLat": Utils.ddmm2dd(self.phone_fix_lat) if self.phone_fix_lat else 0,
             "iridLon": Utils.ddmm2dd(self.phone_fix_lon) if self.phone_fix_lon else 0,
-            "irid_t": time.mktime(self.phone_fix_datetime)
+            "irid_t": calendar.timegm(self.phone_fix_datetime)
             if self.phone_fix_datetime
             else 0,
         }
@@ -1564,7 +1565,7 @@ def process_comm_log(
                     else:
                         session.sg_id = sg_id
 
-                raw_file_lines[-1][0] = time.mktime(session.connect_ts)
+                raw_file_lines[-1][0] = calendar.timegm(session.connect_ts)
 
                 if call_back and "connected" in call_back.callbacks:
                     try:
@@ -1576,7 +1577,7 @@ def process_comm_log(
                 reconnect_ts, time_zone, username = crack_connect_line(raw_line)
                 if reconnect_ts is None:
                     continue
-                raw_file_lines[-1][0] = time.mktime(reconnect_ts)
+                raw_file_lines[-1][0] = calendar.timegm(reconnect_ts)
 
                 if session:
                     session.reconnect_ts = reconnect_ts
@@ -1607,7 +1608,7 @@ def process_comm_log(
                 disconnect_ts, time_zone, logout_status = crack_connect_line(raw_line)
                 if disconnect_ts is None:
                     continue
-                raw_file_lines[-1][0] = time.mktime(disconnect_ts)
+                raw_file_lines[-1][0] = calendar.timegm(disconnect_ts)
 
                 if session:
                     session.disconnect_ts = disconnect_ts
@@ -1759,14 +1760,14 @@ def process_comm_log(
                     # Try ISO8601 first
                     utc_time_stamp = None
                     with contextlib.suppress(ValueError):
-                        utc_time_stamp = time.mktime(
+                        utc_time_stamp = calendar.timegm(
                             time.strptime(ts_string, "%Y-%m-%dT%H:%M:%SZ")
                         )
                     if utc_time_stamp:
                         raw_file_lines[-1][0] = utc_time_stamp
                     else:
                         # Old version with local time
-                        raw_file_lines[-1][0] = time.mktime(
+                        raw_file_lines[-1][0] = calendar.timegm(
                             BaseTime.convert_commline_to_utc(
                                 ts_string, session.time_zone
                             )
@@ -2107,7 +2108,7 @@ def process_comm_log(
 
                     if len(tmp) > 3:
                         try:
-                            session.launch_time = time.mktime(
+                            session.launch_time = calendar.timegm(
                                 time.strptime(tmp[3].split("=")[1], "%d%m%y:%H%M%S")
                             )
                         except ValueError:
@@ -2209,7 +2210,7 @@ def process_history_log(history_log_file_name: str | os.PathLike) -> list[list]:
         # Next line is the command
         command_history[-1][1] = "%s (%s)" % (
             time.strftime(
-                "%a %b %d %H:%M:%S %Y", time.localtime(last_ts)
+                "%a %b %d %H:%M:%S %Y", time.gmtime(last_ts)
             ),
             raw_line,
         )
@@ -2431,9 +2432,6 @@ def main() -> int:
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         if "--profile" in sys.argv:

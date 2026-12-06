@@ -146,7 +146,7 @@ def main() -> int:
     # )
     arrival_time = time.strftime(
         "%Y-%m-%dT%H:%M:%S %Z",
-        time.localtime(latest_fix[0] + ttg),
+        time.localtime(latest_fix[0] + ttg),  # noqa: TID251 - the pilot's local arrival time, on purpose
     )
 
     print(

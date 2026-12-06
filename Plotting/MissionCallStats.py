@@ -30,10 +30,10 @@
 
 """Plots file transfer stats from comm.log."""
 
+import calendar
 import collections
 import os
 import pathlib
-import time
 import typing
 
 import numpy as np
@@ -203,7 +203,7 @@ def mission_callstats(
         dive_number.append(session.dive_num)
         session_time = 0.0
         if session.disconnect_ts and session.dive_num is not None:
-            session_time = time.mktime(session.disconnect_ts) - time.mktime(
+            session_time = calendar.timegm(session.disconnect_ts) - calendar.timegm(
                 session.connect_ts
             )
         session_times.append(session_time)

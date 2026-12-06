@@ -31,6 +31,7 @@
 """Runs a monitor of the comm log traffic for the duration of the call - quits on disconnect or reconnect."""
 
 import argparse
+import calendar
 import inspect
 import os
 import pathlib
@@ -574,7 +575,7 @@ class GliderEarlyGPSClient:
             try:
                 gliderLat = Utils.ddmm2dd(fix.lat)
                 gliderLon = Utils.ddmm2dd(fix.lon)
-                gliderTime = time.mktime(fix.datetime)
+                gliderTime = calendar.timegm(fix.datetime)
 
                 send_str = '"%s %s %s"' % (
                     Utils.format_lat_lon_dd(gliderLat, "ddmm", True),
@@ -891,8 +892,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     retval = main()
     sys.exit(retval)

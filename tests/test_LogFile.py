@@ -27,9 +27,9 @@
 ## LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 ## OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import calendar
 import io
 import pathlib
-import time
 from collections.abc import Iterator
 
 import numpy as np
@@ -205,7 +205,7 @@ def test_gc_value_without_metadata_is_none(tmp_path: pathlib.Path, monkeypatch: 
     assert log_file is not None and log_file.gc_data
     assert log_file.gc_data["st_secs"] == [None]
     assert log_file.gc_data["data_pts"] == [None]
-    assert log_file.gc_data["end_secs"][0] == 20 + time.mktime(log_file.start_ts)
+    assert log_file.gc_data["end_secs"][0] == 20 + calendar.timegm(log_file.start_ts)
 
 
 def test_dump_writes_the_mission(tmp_path: pathlib.Path) -> None:

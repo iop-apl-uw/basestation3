@@ -164,7 +164,10 @@ select = [
     "D",
     # pathlib
     "PTH",
-
+    # Glider times are UTC: no local-time conversions (flake8-tidy-imports banned-api, see
+    # [tool.ruff.lint.flake8-tidy-imports.banned-api]) and no naive datetimes (flake8-datetimez)
+    "TID251",
+    "DTZ",
 ]
 # Note: when migrating to numpy2.0, grep for NPY201 for locations that need updating
 ignore = [
@@ -189,6 +192,11 @@ ignore = [
 ]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"time.mktime".msg = "local time - use calendar.timegm (glider times are UTC)"
+"time.localtime".msg = "local time - use time.gmtime (glider times are UTC)"
+"time.ctime".msg = "local time - use time.strftime(..., time.gmtime(t))"
+"time.asctime".msg = "local time without an argument - use time.strftime(..., time.gmtime(t))"
 
 [tool.ruff.lint.per-file-ignores]
 # Fixed exemptions:

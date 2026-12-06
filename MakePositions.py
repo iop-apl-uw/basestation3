@@ -31,7 +31,7 @@
 
 """Extension for creating a text file containing glider positions from the comm.log."""
 
-import os
+import calendar
 import pathlib
 import sys
 import time
@@ -131,7 +131,7 @@ def main(
         ):
             continue
         try:
-            if predictedTime and predictedTime > time.mktime(this_fix.datetime):
+            if predictedTime and predictedTime > calendar.timegm(this_fix.datetime):
                 predicted_ts = time.strftime(
                     "%Y-%m-%dT%H:%M:%SZ", time.gmtime(predictedTime)
                 )
@@ -167,9 +167,6 @@ def main(
 if __name__ == "__main__":
     retval = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         retval = main()

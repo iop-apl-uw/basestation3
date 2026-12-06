@@ -33,7 +33,7 @@ import pathlib
 import types
 import typing
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -173,7 +173,7 @@ def test_reprocess(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, add
 
     def update_timestamps(mission_dir: pathlib.Path) -> None:
         for p in mission_dir.iterdir():
-            new_time = datetime(2026, 5, 10, 0, 0, 0).timestamp()
+            new_time = datetime(2026, 5, 10, 0, 0, 0, tzinfo=UTC).timestamp()
             if p.is_dir():
                 continue
             os.utime(p, (new_time, new_time))

@@ -35,11 +35,9 @@ cross-checks (e.g. mass, Seabird CT coefficients) against a selftest capture
 or per-dive log file.
 """
 
-import os
 import pathlib
 import re
 import sys
-import time
 from collections.abc import Callable
 from typing import TypedDict
 
@@ -1651,9 +1649,6 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 if __name__ == "__main__":
     ret_val = 1
 
-    # Force to be in UTC
-    os.environ["TZ"] = "UTC"
-    time.tzset()
 
     try:
         ret_val = main()
