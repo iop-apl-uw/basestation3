@@ -37,6 +37,7 @@ import calendar
 import collections.abc
 import cProfile
 import functools
+import math
 import os
 import pathlib
 import pdb
@@ -1134,6 +1135,27 @@ def process_file_group(
     return ret_val
 
 
+def log_raw_aborts(comm_log: CommLog.CommLog) -> None:
+    """Warns of rawrcv runs that gave up part way through the last call.
+
+    The files not received are resent by the glider on a later call; earlier calls aren't
+    reported again, so reprocessing doesn't repeat the mission's history.
+
+    Args:
+        comm_log: The parsed comm.log.
+    """
+    session = comm_log.last_surfacing()
+    if session is None:
+        return
+    for ts, message in session.raw_aborts:
+        when = (
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+            if math.isfinite(ts)
+            else "unknown time"
+        )
+        log_warning(f"Raw transfer run aborted at {when}: {message}")
+
+
 def check_file_fragments(
     defrag_file_name: str,
     fragment_list: list[str],
@@ -1189,17 +1211,36 @@ def check_file_fragments(
 
         fragment_cntr = fragment_cntr + 1
 
+        sizes = fragment_size_dict[FileMgr.get_non_1a_filename(pathlib.Path(fragment).name)]
+        # rawrcv's verdict on the last attempt: a short file (E0) is caught by the size checks below,
+        # but one that arrived whole and failed its check (E1, E2) looks the right size
+        raw_status = sizes.raw_status
+        if raw_status is not None and raw_status not in ("OK", "E0"):
+            msg = "Fragment %s failed its raw transfer check on the last attempt (%s: %s)" % (
+                fragment,
+                raw_status,
+                CommLog.RAW_STATUS_MEANINGS.get(raw_status, "unknown code"),
+            )
+            log_warning(msg)
+            log_conversion_alert(
+                defrag_file_name,
+                msg,
+                generate_resend(fragment, instrument_id),
+            )
+            ret_val = False
+            continue
+        short_note = " (E0: short transfer)" if raw_status == "E0" else ""
+
         current_fragment_size = pathlib.Path(fragment).stat().st_size
         # preceeding frags must be frag_size (may be padded with \1A chars)
         if fragment_list.index(fragment) != (number_of_fragments - 1):
-            expectedsize = fragment_size_dict[
-                FileMgr.get_non_1a_filename(pathlib.Path(fragment).name)
-            ].expectedsize
+            expectedsize = sizes.expectedsize
             if current_fragment_size != expectedsize:
-                msg = "Fragment %s file size (%d) not equal to expected size (%d)" % (
+                msg = "Fragment %s file size (%d) not equal to expected size (%d)%s" % (
                     fragment,
                     current_fragment_size,
                     expectedsize,
+                    short_note,
                 )
                 log_warning(msg)
                 log_conversion_alert(
@@ -1217,14 +1258,13 @@ def check_file_fragments(
             # First check if we have a known mismatch between the expected vs received size - this really
             # is just applies to raw for the last fragment in the chain.  If that isn't the case,
             # the last frag size should be <= frag_size
-            expectedsize, receivedsize = fragment_size_dict[
-                FileMgr.get_non_1a_filename(pathlib.Path(fragment).name)
-            ]
+            expectedsize, receivedsize = sizes.expectedsize, sizes.receivedsize
             if receivedsize >= 0 and expectedsize != receivedsize:
-                msg = "Fragment %s file size (%d) not equal to expected size (%d)" % (
+                msg = "Fragment %s file size (%d) not equal to expected size (%d)%s" % (
                     fragment,
                     receivedsize,
                     expectedsize,
+                    short_note,
                 )
                 log_warning(msg)
                 log_conversion_alert(
@@ -1960,6 +2000,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     #    fragment_size = 4096
     # fragment_dict = comm_log.get_fragment_dictionary()
     fragment_size_dict = comm_log.get_fragment_size_dict()
+    log_raw_aborts(comm_log)
 
     # Collect all files to be processed - be sure to include all files, including the flash files
     file_collector = FileMgr.FileCollector(base_opts.mission_dir, instrument_id)

@@ -30,6 +30,7 @@
 import logging
 import os
 import pathlib
+import time
 import types
 import typing
 from collections.abc import Sequence
@@ -431,6 +432,73 @@ def test_check_file_fragments(tmp_path: pathlib.Path) -> None:
     short, sizes = fragments((8192, 4000, 100))
     assert not Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), short, sizes, 686)
 
+
+
+def _fragments(
+    tmp_path: pathlib.Path, sizes: tuple[int, ...], statuses: tuple[str | None, ...]
+) -> tuple[list[str], dict]:
+    import CommLog
+
+    names = []
+    for n, size in enumerate(sizes):
+        f = tmp_path / f"sg0042dz.x0{n}"
+        f.write_bytes(b"\0" * size)
+        names.append(str(f))
+    return names, {
+        # raw: "Receiving" gave the size and "Received" the count; otherwise the fragment size, nothing received
+        pathlib.Path(f).name: (
+            CommLog.file_expected_actual_nt(size, size, status)
+            if status
+            else CommLog.file_expected_actual_nt(8192, -1)
+        )
+        for f, size, status in zip(names, sizes, statuses, strict=True)
+    }
+
+
+@pytest.mark.parametrize("status", ["E2", "E1", "E7"])
+def test_check_file_fragments_failed_raw_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    """A fragment that arrived whole but failed rawrcv's check on its last attempt needs a resend."""
+    alerts = []
+    monkeypatch.setattr(Base, "log_conversion_alert", lambda *args: alerts.append(args))
+    names, sizes = _fragments(tmp_path, (8192, 8192, 100), ("OK", status, "OK"))
+    assert not Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), names, sizes, 42)
+    ((_, msg, resend),) = alerts
+    assert f"sg0042dz.x01 failed its raw transfer check on the last attempt ({status}:" in msg
+    assert resend
+
+
+def test_check_file_fragments_raw_ok_and_old_logs(tmp_path: pathlib.Path) -> None:
+    """OK verdicts, and no verdict at all (old rawrcv, X/YMODEM), pass as before."""
+    names, sizes = _fragments(tmp_path, (8192, 8192, 100), ("OK", None, "OK"))
+    assert Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), names, sizes, 42)
+
+
+def test_check_file_fragments_short_notes_e0(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    alerts = []
+    monkeypatch.setattr(Base, "log_conversion_alert", lambda *args: alerts.append(args))
+    names, sizes = _fragments(tmp_path, (8192, 41), ("OK", "E0"))
+    sizes["sg0042dz.x01"] = sizes["sg0042dz.x01"]._replace(expectedsize=8192)
+    assert not Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), names, sizes, 42)
+    ((_, msg, _),) = alerts
+    assert msg.endswith("not equal to expected size (8192) (E0: short transfer)")
+
+
+def test_log_raw_aborts_last_call_only(caplog: pytest.LogCaptureFixture) -> None:
+    import CommLog
+
+    older, last = CommLog.ConnectSession(time.gmtime(0), None), CommLog.ConnectSession(time.gmtime(0), None)
+    older.raw_aborts = [(1796637755.0, "bad filename")]
+    last.raw_aborts = [(1796637755.0, "did not receive 52 header bytes"), (float("nan"), "bad filename")]
+    with caplog.at_level(logging.WARNING):
+        Base.log_raw_aborts(CommLog.CommLog([older, last], [], {}, {}))
+        Base.log_raw_aborts(CommLog.CommLog([], [], {}, {}))
+    warnings = [r.getMessage().split(": ", 1)[1] for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnings == [
+        "Raw transfer run aborted at 2026-12-07T10:02:35Z: did not receive 52 header bytes",
+        "Raw transfer run aborted at unknown time: bad filename",
+    ]
 
 @needs_non_root
 def test_expunge_secrets_unwritable(tmp_path: pathlib.Path) -> None:

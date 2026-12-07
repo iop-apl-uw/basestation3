@@ -29,6 +29,7 @@
 
 """CommLog.process_comm_log."""
 
+import calendar
 import logging
 import time
 from pathlib import Path
@@ -273,3 +274,145 @@ def test_predict_drift_stays_with_the_latest_dive(tmp_path: Path) -> None:
     """A new dive's first call without a GPS fix gives no drift - not the previous dive's (sg250 AMOS_Jul25)."""
     calls = [*_GPS_CALLS, _call(40, "GPS,080825,014000,7151.800,-15205.700,181,99.0,181,12.7", 0).replace("100:", "101:", 1)]
     assert _comm_log(tmp_path, "new_dive.log", calls).predict_drift("ddmm") == "Unable to determine drift rate"
+
+
+# --- rawrcv / rawrcvb / rawsend outcomes (rawxfer/rawrcv.c) -----------------------------------
+
+_RAW_CALL = (
+    "Connected at 2026-12-07T10:00:00Z (sg686)\nlogged in\n"
+    "2026-12-07T10:00:10Z [sg686] ready to receive 4 files\n"
+    # E2 then a good resend
+    "2026-12-07T10:00:11Z [sg686] Receiving 8192 bytes of sg0470dz.x00\n"
+    "2026-12-07T10:00:40Z [sg686] Received 8192 bytes of sg0470dz.x00 (282.5 Bps)\n"
+    "2026-12-07T10:00:40Z [sg686] E2 02e99f76db54b55558ae9108a6f24bc7 0223b12a2890fb465c5581f00f09b22c\n"
+    "2026-12-07T10:00:41Z [sg686] Receiving 8192 bytes of sg0470dz.x00\n"
+    "2026-12-07T10:01:10Z [sg686] Received 8192 bytes of sg0470dz.x00 (282.5 Bps)\n"
+    "2026-12-07T10:01:10Z [sg686] OK\n"
+    # short, never resent
+    "2026-12-07T10:01:11Z [sg686] Receiving 8192 bytes of sg0470dz.x01\n"
+    "2026-12-07T10:01:51Z [sg686] Received 41 bytes of sg0470dz.x01 (1.0 Bps)\n"
+    "2026-12-07T10:01:51Z [sg686] E0 8192 41\n"
+    # MD5 mismatch, never resent
+    "2026-12-07T10:01:52Z [sg686] Receiving 974 bytes of sg0470dz.x02\n"
+    "2026-12-07T10:01:55Z [sg686] Received 974 bytes of sg0470dz.x02 (324.7 Bps)\n"
+    "2026-12-07T10:01:55Z [sg686] E2 f7db3502d880ac4c962f30e87ed6eeff f30389f5a8ef5ea423500f6e079126a5\n"
+    "2026-12-07T10:02:35Z [sg686] did not receive 52 header bytes\n"
+    # a verdict with nothing received before it
+    "2026-12-07T10:02:36Z [sg686] OK\n"
+    # single-file rawrcv: E1, a future code, a header timeout and the old size line
+    "2026-12-07T10:03:00Z [sg686] ready to receive sg0470lz.x00\n"
+    "2026-12-07T10:03:00Z [sg686] received four size bytes 0 0 16 0\n"
+    "2026-12-07T10:03:01Z [sg686] Receiving 4096 bytes of sg0470lz.x00\n"
+    "2026-12-07T10:03:20Z [sg686] Received 4096 bytes of sg0470lz.x00 (204.8 Bps)\n"
+    "2026-12-07T10:03:20Z [sg686] E1 4096 4000\n"
+    "2026-12-07T10:03:21Z [sg686] ready to receive sg0470lz.x01\n"
+    "2026-12-07T10:03:22Z [sg686] Receiving 100 bytes of sg0470lz.x01\n"
+    "2026-12-07T10:03:23Z [sg686] Received 100 bytes of sg0470lz.x01 (100.0 Bps)\n"
+    "2026-12-07T10:03:23Z [sg686] E7 100 100\n"
+    "2026-12-07T10:03:30Z [sg686] ready to receive sg0470lz.x02\n"
+    "2026-12-07T10:04:10Z [sg686] did not receive four size bytes for sg0470lz.x02\n"
+    "2026-12-07T10:04:11Z [sg686] bad filename\n"
+    "2026-12-07T10:04:12Z [sg686] bad filename Xsg0272dz.x05\n"  # older rawrcvb named it
+    # rawsend: a short upload keeps the size it set out to send
+    "2026-12-07T10:04:20Z [sg686] Sending 302 bytes of cmdfile\n"
+    "2026-12-07T10:04:21Z [sg686] Sent 200 bytes of cmdfile\n"
+    "Disconnected at 2026-12-07T10:05:00Z (normal)\n"
+)
+
+
+def _parse(tmp_path: Path, text: str) -> CommLog.CommLog:
+    comm_log = tmp_path / "comm.log"
+    comm_log.write_text(text)
+    base_opts = MagicMock()
+    base_opts.mission_dir = tmp_path
+    commlog, _, _, _, _ = CommLog.process_comm_log(comm_log, base_opts)
+    assert commlog is not None
+    return commlog
+
+
+def test_raw_status_and_aborts(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING):
+        session = _parse(tmp_path, _RAW_CALL).sessions[0]
+    # the orphan OK at 10:02:36Z isn't attributed to anything
+    assert session.raw_status == {
+        "sg0470dz.x00": ["E2", "OK"],
+        "sg0470dz.x01": ["E0"],
+        "sg0470dz.x02": ["E2"],
+        "sg0470lz.x00": ["E1"],
+        "sg0470lz.x01": ["E7"],
+    }
+    t0 = calendar.timegm(time.strptime("2026-12-07T10:02:35Z", "%Y-%m-%dT%H:%M:%SZ"))
+    assert session.raw_aborts == [
+        (t0, "did not receive 52 header bytes"),
+        (t0 + 95, "did not receive four size bytes for sg0470lz.x02"),
+        (t0 + 96, "bad filename"),
+        (t0 + 97, "bad filename Xsg0272dz.x05"),
+    ]
+    assert session.file_retries["sg0470dz.x00"] == 1
+    assert session.file_stats["cmdfile"] == CommLog.file_stats_nt(302, 200, 200, -1)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_fragment_size_dict_raw_status(tmp_path: Path) -> None:
+    sizes = _parse(tmp_path, _RAW_CALL).get_fragment_size_dict()
+    assert sizes["sg0470dz.x00"] == (8192, 8192, "OK")
+    assert sizes["sg0470dz.x01"] == (8192, 41, "E0")
+    assert sizes["sg0470dz.x02"].raw_status == "E2"
+    assert sizes["sg0470lz.x00"].raw_status == "E1"
+    assert sizes["sg0099dz.x00"] == (8192, -1, None)  # never seen
+
+
+def test_fragment_size_dict_latest_session_wins(tmp_path: Path) -> None:
+    """A fragment that failed on one call and came through on the next is good."""
+    resent = (
+        "Connected at 2026-12-07T12:00:00Z (sg686)\nlogged in\n"
+        "2026-12-07T12:00:11Z [sg686] Receiving 974 bytes of sg0470dz.x02\n"
+        "2026-12-07T12:00:14Z [sg686] Received 974 bytes of sg0470dz.x02 (324.7 Bps)\n"
+        "2026-12-07T12:00:14Z [sg686] OK\n"
+        "Disconnected at 2026-12-07T12:05:00Z (normal)\n"
+    )
+    sizes = _parse(tmp_path, _RAW_CALL + resent).get_fragment_size_dict()
+    assert sizes["sg0470dz.x02"].raw_status == "OK"
+    assert sizes["sg0470dz.x01"].raw_status == "E0"
+
+
+def test_no_status_lines_gives_none(tmp_path: Path) -> None:
+    """Old single-file rawrcv, given only a name, writes no verdict."""
+    old = (
+        "Connected at 2011-03-05T07:40:00Z (sg141)\nlogged in\n"
+        "2011-03-05T07:42:11Z [sg141] Receiving 4096 bytes of sg0083dz.x01\n"
+        "2011-03-05T07:42:25Z [sg141] Received 4096 bytes of sg0083dz.x01\n"
+        "Disconnected at 2011-03-05T07:42:52Z (normal)\n"
+    )
+    commlog = _parse(tmp_path, old)
+    assert commlog.sessions[0].raw_status == {} and commlog.sessions[0].raw_aborts == []
+    assert commlog.get_fragment_size_dict()["sg0083dz.x01"] == (4096, 4096, None)
+
+
+def test_fragment_size_dict_verdict_from_session_without_disconnect(tmp_path: Path) -> None:
+    """The good resend was in a call with no Disconnected line (sg247 SMODE_Aug22 sc0107bg.x00, 2022-09-22).
+
+    That session isn't kept, but its verdict still counts - the file on disk is the good one.
+    """
+    no_disconnect = (
+        "Connected at 2026-12-07T12:00:00Z (sg686)\nlogged in\n"
+        "2026-12-07T12:00:11Z [sg686] Receiving 974 bytes of sg0470dz.x02\n"
+        "2026-12-07T12:00:14Z [sg686] Received 974 bytes of sg0470dz.x02 (324.7 Bps)\n"
+        "2026-12-07T12:00:14Z [sg686] OK\n"
+        # an attempt cut off before its verdict leaves no verdict
+        "2026-12-07T12:00:15Z [sg686] Receiving 4096 bytes of sg0470lz.x00\n"
+        "Connected at 2026-12-07T13:00:00Z (sg686)\nlogged in\n"
+        "Disconnected at 2026-12-07T13:05:00Z (normal)\n"
+    )
+    commlog = _parse(tmp_path, _RAW_CALL + no_disconnect)
+    assert len(commlog.sessions) == 2  # the one with no Disconnected is dropped
+    sizes = commlog.get_fragment_size_dict()
+    assert sizes["sg0470dz.x02"].raw_status == "OK"
+    assert sizes["sg0470lz.x00"].raw_status is None
+
+
+def test_fragment_size_dict_no_verdict_after_xmodem(tmp_path: Path) -> None:
+    """A fragment last sent by X/YMODEM has no raw verdict, whatever rawrcv said before."""
+    commlog = _parse(tmp_path, _RAW_CALL)
+    commlog.file_transfer_method["sg0470dz.x02"] = "xmodem"
+    assert commlog.get_fragment_size_dict()["sg0470dz.x02"].raw_status is None

@@ -92,8 +92,21 @@ file_expected_actual_nt = collections.namedtuple(
     [
         "expectedsize",  # Size expected (or fragment size if xmodem)
         "receivedsize",  # Number or bytes actually received
+        "raw_status",  # rawrcv's verdict on the last raw attempt ("OK", "E0", "E1", "E2"), or None
     ],
+    defaults=[None],
 )
+
+# rawrcv/rawrcvb (rawxfer/rawrcv.c) verdicts, written after each file's "Received" line
+RAW_STATUS_MEANINGS = {
+    "OK": "transfer good",
+    "E0": "short transfer",
+    "E1": "size header disagrees with the size given",
+    "E2": "MD5 mismatch",
+}
+# Lines where rawrcv/rawrcvb gives up on the rest of its run (the glider resends on a later call)
+_RAW_ABORT_RE = re.compile(r"^(did not receive .*|bad filename\b.*)$")
+_RAW_STATUS_RE = re.compile(r"^(OK|E\d+)$")
 
 
 def GPS_lat_lon_and_recov(fmt: str | None, dive_prefix: bool | None, session: ConnectSession) -> tuple[str | None, str | None, str | None, str | None]:
@@ -188,6 +201,7 @@ class CommLog:
         raw_lines_with_ts: list,
         files_transfered: dict,
         file_transfer_method: dict[str, str],
+        raw_final_status: dict[str, str] | None = None,
     ) -> None:
         """A parsed comm.log (see process_comm_log).
 
@@ -196,11 +210,14 @@ class CommLog:
             raw_lines_with_ts: Each line, with its time stamp.
             files_transfered: The files transferred and how.
             file_transfer_method: Fragment name -> the protocol last used for it.
+            raw_final_status: File name -> rawrcv's verdict on its last raw attempt in the whole
+                comm.log (including sessions with no Disconnected line, which `sessions` leaves out).
         """
         self.sessions = sessions
         self.file_stats = {}
         # Dictionay of the most recently used trasnfer mehcanism for each fragment
         self.file_transfer_method = file_transfer_method
+        self.raw_final_status = raw_final_status if raw_final_status is not None else {}
         self.raw_lines_with_ts = raw_lines_with_ts
         self.files_transfered = files_transfered
 
@@ -245,7 +262,8 @@ class CommLog:
         none is specified
 
         Returns:
-            Fragment name -> (expected size, received size); a name not seen gives (8192, -1).
+            Fragment name -> (expected size, received size, rawrcv's verdict on the last attempt or None);
+            a name not seen gives (8192, -1, None).
         """
         # This covers the cases where there are files in the directory, but no
         # entries in the comm.log
@@ -270,8 +288,14 @@ class CommLog:
                     else:
                         expected_size = 8192
 
+                    # rawrcv's verdict on the last attempt - None if that wasn't a raw transfer
+                    raw_status = (
+                        self.raw_final_status.get(k)
+                        if self.file_transfer_method.get(k) == "raw"
+                        else None
+                    )
                     fragment_size_dict[k] = file_expected_actual_nt(
-                        expected_size, fs_stats.receivedsize
+                        expected_size, fs_stats.receivedsize, raw_status
                     )
         return fragment_size_dict
 
@@ -831,6 +855,12 @@ class ConnectSession:
         # Dictionary of the file with send retries with in the sesssion
         # This is a rawrcvb thing only
         self.file_retries: collections.defaultdict[str, int] = collections.defaultdict(int)
+        # rawrcv's verdict per attempt for each file received raw ("OK", "E0", "E1", "E2"), in order
+        self.raw_status: dict[str, list[str]] = {}
+        # rawrcv runs that gave up part way: (time stamp, the comm.log message)
+        self.raw_aborts: list[tuple[float, str]] = []
+        # The raw file whose verdict line is still to come
+        self.raw_last_received: str | None = None
 
     def to_dict(self) -> dict:
         """Converts the session to a dict.
@@ -1001,6 +1031,10 @@ class ConnectSession:
             file=fo,
         )
         print(self.file_stats, file=fo)
+        if self.raw_status:
+            print(f"raw transfer status {self.raw_status}", file=fo)
+        for ts, message in self.raw_aborts:
+            print(f"raw transfer aborted at {ts}: {message}", file=fo)
         if self.cmd_directive:
             print(f"cmdfile directive {self.cmd_directive}", file=fo)
         else:
@@ -1450,6 +1484,8 @@ def process_comm_log(
         file_crc_errors = []
 
         file_transfer_method = {}
+        # rawrcv's verdict on each file's last raw attempt - across all sessions, like file_transfer_method
+        raw_final_status: dict[str, str] = {}
 
         for raw_line in comm_log_file:
             line_count = line_count + 1
@@ -1775,12 +1811,6 @@ def process_comm_log(
 
                     session.sg_id = int(sgid_m.group(1))
 
-                    # TODO - add support for raw receive errors:
-                    # 2025-08-21T11:05:48Z [sg527] Received 41 bytes of sg0013dz.x01 (2.0 Bps)
-                    # 2025-08-21T11:05:48Z [sg527] E0 8192 41
-                    # 2025-08-21T11:06:08Z [sg527] did not receive 52 header bytes
-
-
                     # RAW or YMODEM files uploaded to the glider
                     # Thu Aug  4 19:48:52 2016 [sg203] Sent 192 bytes of cmdfile
                     # or
@@ -1789,6 +1819,43 @@ def process_comm_log(
                     # Find the end of the [sgXXX] tag, and work on the end of the string
 
                     action_strs = raw_line[sgid_m.end() :].split()
+                    action = " ".join(action_strs)
+
+                    # rawrcv/rawrcvb (rawxfer/rawrcv.c) - a verdict on the file just received:
+                    # 2025-08-21T11:05:48Z [sg527] Received 41 bytes of sg0013dz.x01 (2.0 Bps)
+                    # 2025-08-21T11:05:48Z [sg527] E0 8192 41
+                    # E1 <size> <size given>, E2 <md5 sent> <md5 received>, or OK
+                    if action_strs and _RAW_STATUS_RE.match(action_strs[0]):
+                        if session.raw_last_received is None:
+                            log_debug(
+                                f"{comm_log_file_name}:{line_count} raw status {action_strs[0]} "
+                                "with no file received before it - skipping"
+                            )
+                        else:
+                            session.raw_status.setdefault(session.raw_last_received, []).append(
+                                action_strs[0]
+                            )
+                            raw_final_status[session.raw_last_received] = action_strs[0]
+                            session.raw_last_received = None
+                        continue
+
+                    # rawrcv/rawrcvb giving up on the rest of its run:
+                    # 2025-08-21T11:06:08Z [sg527] did not receive 52 header bytes
+                    # [sg171] bad filename
+                    # [sg141] did not receive four size bytes for sg0083dz.x02
+                    if _RAW_ABORT_RE.match(action):
+                        ts = raw_file_lines[-1][0]
+                        session.raw_aborts.append(
+                            (float(ts) if ts is not None else float("nan"), action)
+                        )
+                        session.raw_last_received = None
+                        continue
+
+                    # 2024-10-10T08:19:14Z [sg178] ready to receive 6 files
+                    # 2024-05-20T15:13:56Z [sg135] ready to receive sg0000kl.x
+                    if action.startswith("ready to receive"):
+                        session.raw_last_received = None
+                        continue
 
                     if len(action_strs) > 4:
                         if action_strs[0] == "Sending":
@@ -1817,8 +1884,14 @@ def process_comm_log(
                                 session.transfer_method[filename] = "raw"
                                 session.transfered_size[filename] = int(action_strs[1])
                                 session.transfer_direction[filename] = "received"
+                                # Keep the size from the "Sending" line, so a short upload shows
+                                expected_size = (
+                                    session.file_stats[filename].expectedsize
+                                    if filename in session.file_stats
+                                    else -1
+                                )
                                 session.file_stats[filename] = file_stats_nt(
-                                    -1, int(action_strs[1]), int(action_strs[1]), -1
+                                    expected_size, int(action_strs[1]), int(action_strs[1]), -1
                                 )
                             except Exception:
                                 log_error(
@@ -1840,8 +1913,11 @@ def process_comm_log(
                     if len(action_strs) >= 5:
                         # Tue Oct  6 07:37:38 2020 [sg236] Receiving 8192 bytes of sc0041bg.x02
                         if action_strs[0] == "Receiving":
+                            session.raw_last_received = None
                             try:
                                 filename = action_strs[4]
+                                # A new attempt: no verdict until its status line
+                                raw_final_status.pop(filename, None)
                                 if filename in session.file_stats:
                                     session.file_retries[filename] += 1
                                 session.file_stats[filename] = file_stats_nt(
@@ -1872,6 +1948,7 @@ def process_comm_log(
                                 file_transfer_method[filename] = "raw"
                                 session.transfer_method[filename] = "raw"
                                 session.transfer_direction[filename] = "sent"
+                                session.raw_last_received = filename
                                 session.transfered_size[filename] = int(action_strs[1])
                                 if len(action_strs) == 5:
                                     session.file_stats[filename] = file_stats_nt(
@@ -2150,7 +2227,7 @@ def process_comm_log(
         comm_log_file.close()
 
         commlog = CommLog(
-            sessions, raw_file_lines, files_transfered, file_transfer_method
+            sessions, raw_file_lines, files_transfered, file_transfer_method, raw_final_status
         )
         log_debug("process_comm_log finished")
         return (commlog, start_pos, session, line_count, 0)
