@@ -245,6 +245,7 @@ def send_email_text(
     else:
         email_send_to.extend(to_email_addr)
 
+    mail_server = "localhost"
     try:
         if sys.platform == "darwin":
             # on Mac OSX use some smtp server as the mail forwarder
@@ -254,6 +255,7 @@ def send_email_text(
                     "Unable to send mail via smtp on Mac OS X -- requires an smtp account and password."
                 )
                 return 1
+            mail_server = smtp_server
             smtp = smtplib.SMTP(smtp_server, 587)  # port 465 or 587
             smtp.ehlo()
             smtp.starttls()
@@ -264,9 +266,17 @@ def send_email_text(
                     from_email_addr  # smtp servers often rewrite from_line to use 'Original Name <account_name@gmail.com>'
                 )
         else:  # linux of some sort
-            smtp = smtplib.SMTP("localhost")
+            smtp = smtplib.SMTP(mail_server)
         smtp.sendmail(email_send_from, email_send_to, email_msg.as_string())
         smtp.close()
+    except (ConnectionError, TimeoutError) as exception:
+        # One line, no traceback: a mail server that is down or restarting (a server upgrade, say)
+        # isn't exceptional. The subject names the message; the body can be long or multi-line
+        log_error(
+            f"Unable to send message {subject_line} to {to_email_addr}: mail server {mail_server} "
+            f"unreachable ({exception!r}) - continuing"
+        )
+        return 1
     except Exception:
         log_error(
             "Unable to send message %s (%s) to %s"

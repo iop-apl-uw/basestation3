@@ -808,6 +808,30 @@ def test_send_email_text_strips_control_characters(monkeypatch: pytest.MonkeyPat
     assert "\x00" not in sent
 
 
+
+@pytest.mark.parametrize("error", [ConnectionRefusedError(111, "Connection refused"), TimeoutError("timed out")])
+def test_send_email_text_unreachable_server_logs_one_line(monkeypatch: pytest.MonkeyPatch, error: OSError) -> None:
+    monkeypatch.setattr(BaseDotFiles.sys, "platform", "linux")  # the localhost SMTP path
+    opts = MagicMock(reply_addr=None)
+    with (
+        patch.object(BaseDotFiles.smtplib, "SMTP", side_effect=error),
+        patch.object(BaseDotFiles, "log_error") as log_error,
+    ):
+        assert BaseDotFiles.send_email_text(opts, "sg686@x", "pilot@x", "SG686", "ALERTS", "line 1\nline 2") == 1
+    (message,), kwargs = log_error.call_args
+    assert not kwargs and log_error.call_count == 1  # no "exc" - no traceback
+    assert "ALERTS" in message and "pilot@x" in message and "localhost" in message and repr(error) in message
+    assert "\n" not in message
+
+
+def test_send_email_text_other_failure_keeps_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(BaseDotFiles.sys, "platform", "linux")
+    opts = MagicMock(reply_addr=None)
+    with patch.object(BaseDotFiles.smtplib, "SMTP") as smtp, patch.object(BaseDotFiles, "log_error") as log_error:
+        smtp.return_value.sendmail.side_effect = BaseDotFiles.smtplib.SMTPRecipientsRefused({"pilot@x": (550, b"no")})
+        assert BaseDotFiles.send_email_text(opts, "sg686@x", "pilot@x", "SG686", "ALERTS", "body") == 1
+    assert log_error.call_args.args[1] == "exc"
+
 # --- extension hooks checked before they're called ---------------------------
 
 _STANDARD_MAIN = (
