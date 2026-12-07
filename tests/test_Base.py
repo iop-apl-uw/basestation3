@@ -43,6 +43,9 @@ import testutils
 import Base
 import BaseOpts
 
+# act runs the CI job as root, and root reads and writes files whatever their permissions
+needs_non_root = pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+
 test_cases = (
     (
         "testdata/sg179_Guam_Oct19_noct",
@@ -387,6 +390,7 @@ def test_process_file_group_network_profile_appends_on_success(
     assert Base.processed_other_files == converted_paths
 
 
+@needs_non_root
 def test_unreadable_history_log(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
     """history.log there but unreadable: logged, no merge (merge_lists_with_ts used to get None and raise)."""
     data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
@@ -428,6 +432,7 @@ def test_check_file_fragments(tmp_path: pathlib.Path) -> None:
     assert not Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), short, sizes, 686)
 
 
+@needs_non_root
 def test_expunge_secrets_unwritable(tmp_path: pathlib.Path) -> None:
     """A log with secrets that can't be rewritten: 1 and an error (its Path name used to raise TypeError)."""
     log = tmp_path / "p6860042.log"
