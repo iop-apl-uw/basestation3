@@ -186,7 +186,23 @@ sudo chroot /home/jail /usr/bin/tcsh -c 'echo ok'
 ```
 
 Every library should resolve, with no "not found" or "version ... not
-found".  A jail built before the server's /lib became a link to /usr/lib
+found".
+
+### Several jails (BaseRunnerMulti sites)
+
+On a server with a jail per site, `update_jails.py` runs the update, and the
+check, on every jailed site in the sites file (default
+`/home/admin/sites.yml`), or just the sites named:
+
+```
+sudo /opt/basestation/bin/python /usr/local/basestation3/jail/update_jails.py
+sudo /opt/basestation/bin/python /usr/local/basestation3/jail/update_jails.py aoml pmel
+/opt/basestation/bin/python /usr/local/basestation3/jail/update_jails.py --dry_run
+```
+
+A jail that fails its check is listed as FAILED at the end (exit 1); the
+others are still updated.  `--glider_scripts_only` copies just
+glider_login/glider_logout.  A jail built before the server's /lib became a link to /usr/lib
 (usrmerge) has a /lib directory of its own, searched first; the update copies
 each library to both places, so an old copy there can't shadow the new one.
 
