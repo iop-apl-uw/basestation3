@@ -32,6 +32,8 @@ import glob
 import os
 import pathlib
 import shutil
+import subprocess
+import sys
 
 # pip install pylddwrap
 import lddwrap
@@ -76,6 +78,107 @@ def copy_trees(jail_root, f_create, trees=TREE_COPY, terminfo_dirs=TERMINFO_DIRS
             shutil.copytree(tree, tgt_tree, dirs_exist_ok=True)
 
 
+def _install(src, tgt):
+    """Copies src to tgt. A regular file is replaced by a rename, not rewritten in place.
+
+    A library rewritten in place under a process that has it mapped (a glider's tcsh, mid-call) can crash
+    that process; the rename leaves the old file to running processes. A symlink in the jail is written
+    through, as before.
+    """
+    if tgt.is_symlink() or not tgt.exists():
+        shutil.copy2(src, tgt)
+        return
+    tmp = tgt.with_name(f".{tgt.name}.create_jail")
+    shutil.copy2(src, tmp)
+    stat_info = os.stat(tgt)
+    os.chown(tmp, stat_info.st_uid, stat_info.st_gid)
+    os.replace(tmp, tgt)
+
+
+def lib_twin(jail_root, path):
+    """The same file in the jail's other library directory: /lib/... <-> /usr/lib/....
+
+    Since usrmerge the host's /lib is a link to /usr/lib, and ldd names a library by either path (Ubuntu
+    26.04: /usr/lib). A jail built before then has a real /lib directory, searched first, so an older copy
+    there would shadow the one just copied to /usr/lib (2026-12-08 iopbase3: tcsh "GLIBC_2.42 not found").
+
+    Args:
+        jail_root: The jail's root directory (a pathlib.Path).
+        path: The host path being copied (a pathlib.Path).
+
+    Returns:
+        The twin path in the jail, or None if path isn't under /lib or /usr/lib.
+    """
+    parts = path.parts
+    if parts[1:2] == ("lib",):
+        return jail_root.joinpath("usr", *parts[1:])
+    if parts[1:3] == ("usr", "lib"):
+        return jail_root.joinpath(*parts[2:])
+    return None
+
+
+def copy_file(jail_root, src, f_create):
+    """Copies one host file into the jail - and over a same-named copy in the other library directory.
+
+    Args:
+        jail_root: The jail's root directory (a pathlib.Path).
+        src: The host file (a pathlib.Path).
+        f_create: Copy (True) or only print what would be copied (False).
+    """
+    tgt = jail_root.joinpath(str(src)[1:])
+    print(src, tgt)
+    if f_create:
+        _install(src, tgt)
+    twin = lib_twin(jail_root, src)
+    # Only a real file of its own: a link, or the same file (the jail's /lib a link to usr/lib), is left alone
+    if twin is None or twin.is_symlink() or not twin.is_file():
+        return
+    if tgt.exists() and twin.samefile(tgt):
+        return
+    print(src, twin, "(other library directory)")
+    if f_create:
+        _install(src, twin)
+
+
+def check_jail(jail_root, binaries, loader):
+    """Checks, inside the jail, that each binary finds its libraries and that the glider shell runs.
+
+    Runs as root (chroot): the jail's own loader lists each binary's libraries as it would resolve them in
+    the jail, then tcsh is started there. A library missing or too old (2026-12-08 iopbase3: "version
+    GLIBC_2.42 not found") fails here instead of at the next glider login.
+
+    Args:
+        jail_root: The jail's root directory (a pathlib.Path).
+        binaries: Paths in the jail of the binaries to check (e.g. "/usr/bin/tcsh").
+        loader: Path in the jail of the dynamic loader (e.g. "/lib/ld-linux-aarch64.so.1").
+
+    Returns:
+        A description of each failed check; empty if all passed.
+    """
+    failures = []
+    for binary in binaries:
+        result = subprocess.run(
+            ["chroot", str(jail_root), loader, "--list", binary], capture_output=True, text=True, check=False
+        )
+        output = (result.stdout + result.stderr).strip()
+        if result.returncode != 0 or "not found" in output:
+            failures.append(f"{binary}: libraries don't resolve in the jail (exit {result.returncode}):\n{output}")
+    result = subprocess.run(
+        ["chroot", str(jail_root), "/usr/bin/tcsh", "-c", "echo ok"], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0 or result.stdout.strip() != "ok":
+        failures.append(
+            f"/usr/bin/tcsh doesn't run in the jail (exit {result.returncode}):\n{(result.stdout + result.stderr).strip()}"
+        )
+    if failures:
+        print(f"JAIL CHECK FAILED for {jail_root} - glider logins will fail:")
+        for failure in failures:
+            print(f"  {failure}")
+    else:
+        print(f"Jail check passed for {jail_root}: {len(binaries)} binaries resolve their libraries, tcsh runs")
+    return failures
+
+
 class FullPaths(argparse.Action):
     """Expand user- and relative-paths"""
 
@@ -89,6 +192,12 @@ class FullPaths(argparse.Action):
 def mk_jail(
     jail_root_name, glider_home_dir, glider_home_dir_target, f_create, f_update
 ):
+    """Creates or updates the jail.
+
+    Returns:
+        (binaries, loader): the dynamically linked binaries copied in and the loader they use, for
+        check_jail; loader is None if none was found.
+    """
     if f_update:
         f_create = True
 
@@ -155,11 +264,17 @@ def mk_jail(
     for script_file in script_files:
         files_to_copy.add(pathlib.Path(script_file))
 
+    binaries = []  # the dynamically linked ones, checked in the jail at the end
+    loader = None
     for sgf in seaglider_files:
         path = pathlib.Path(sgf)
         files_to_copy.add(path)
         deps = lddwrap.list_dependencies(path=path)
+        if any(dep.path for dep in deps):
+            binaries.append(sgf)
         for dep in deps:
+            if dep.path and dep.path.name.startswith("ld-linux"):
+                loader = str(dep.path)
             if dep.path:
                 files_to_copy.add(dep.path)
                 # Build a list of directories to be added to the dirs list, adding in descending order
@@ -209,10 +324,7 @@ def mk_jail(
             os.chown(tgt_dir, stat_info.st_uid, stat_info.st_gid)
 
     for ff in files_to_copy:
-        tgt_file = jail_root.joinpath(str(ff)[1:])
-        print(ff, tgt_file)
-        if f_create:
-            shutil.copy2(ff, tgt_file)
+        copy_file(jail_root, ff, f_create)
 
     copy_trees(jail_root, f_create)
 
@@ -241,6 +353,16 @@ def mk_jail(
                 shutil.copymode(src_file, tgt_file)
                 stat_info = os.stat(src_file)
                 os.chown(tgt_file, stat_info.st_uid, stat_info.st_gid)
+
+    return binaries, loader
+
+
+def run_check(jail_root, binaries, loader):
+    """check_jail, as a final step: returns the exit status (0 passed, 1 failed)."""
+    if loader is None:
+        print("JAIL CHECK FAILED: no dynamic loader (ld-linux*) found among the binaries' libraries")
+        return 1
+    return 1 if check_jail(pathlib.Path(jail_root), binaries, loader) else 0
 
 
 def update_glider_scripts(jail_root_name: str) -> None:
@@ -303,6 +425,12 @@ if __name__ == "__main__":
         default=False,
     )
     ap.add_argument(
+        "--check",
+        help="Only check that the jail's binaries find their libraries and tcsh runs (also done after --create/--update)",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+    )
+    ap.add_argument(
         "--glider_dir",
         help="Path to glider directory to include in the jail",
         action=FullPaths,
@@ -323,15 +451,20 @@ if __name__ == "__main__":
     else:
         # Add option to include a glider directory in the jail
 
-        mk_jail(
+        # --check alone: work out what would be copied (nothing is), then check what's in the jail
+        binaries, loader = mk_jail(
             args.jail_root,
-            args.glider_dir,
+            None if args.check else args.glider_dir,
             args.glider_dir_target,
-            args.create,
-            args.update,
+            False if args.check else args.create,
+            False if args.check else args.update,
         )
         if args.create:
             print(f"Jail created in {args.jail_root}")
+        if args.check or args.create or args.update:
+            exit_status = run_check(args.jail_root, binaries, loader)
+            if exit_status:
+                sys.exit(exit_status)
 
         if args.glider_dir:
             jailed_passwd = os.path.join(args.jail_root, "/etc/passwd")

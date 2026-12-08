@@ -168,6 +168,28 @@ jail.  That can be done by running:
 sudo /opt/basestation/bin/python /usr/local/basestation3/jail/create_jail.py --update /home/jail
 ```
 
+As its last step, `--create`/`--update` checks the jail from inside (chroot):
+each binary it copied must find its libraries there, and tcsh must run.  A
+failure prints "JAIL CHECK FAILED ... glider logins will fail" with the
+details, and the script exits 1 - fix it before the next glider call.  To run
+just the check:
+
+```
+sudo /opt/basestation/bin/python /usr/local/basestation3/jail/create_jail.py --check /home/jail
+```
+
+By hand, the same check for tcsh is:
+
+```
+sudo chroot /home/jail /lib/ld-linux-aarch64.so.1 --list /usr/bin/tcsh
+sudo chroot /home/jail /usr/bin/tcsh -c 'echo ok'
+```
+
+Every library should resolve, with no "not found" or "version ... not
+found".  A jail built before the server's /lib became a link to /usr/lib
+(usrmerge) has a /lib directory of its own, searched first; the update copies
+each library to both places, so an old copy there can't shadow the new one.
+
 # Background notes on current script
 
 These notes are not part of the installation process -
