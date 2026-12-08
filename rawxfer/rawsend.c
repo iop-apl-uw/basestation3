@@ -32,15 +32,36 @@
 #include <unistd.h>
 #include <time.h>
 #include <string.h>
+#include <errno.h>
 
 extern void rsyslog(int prio, const char *format, ...);
+
+/* Writes all n bytes to fd, carrying on after partial writes and signals.
+ * Returns n, or -1 with errno set. */
+static ssize_t
+write_all(int fd, const unsigned char *buf, size_t n)
+{
+    size_t  done = 0;
+    ssize_t w;
+
+    while (done < n) {
+        w = write(fd, buf + done, n - done);
+        if (w < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        done += w;
+    }
+    return done;
+}
 
 int
 main(int argc, char *argv[])
 {
     FILE          *fp;
     unsigned char  buff[1024];
-    int            nread;
+    size_t         nread;
     unsigned int   sent;
     struct stat    statbuf;
     unsigned char *sizebuf;
@@ -50,6 +71,8 @@ main(int argc, char *argv[])
     time_t         start, end;
     char          *fname = NULL;
     int            verbose = 0;
+    int            failed = 0;
+    int            err;
 
     if (argc == 3 && strcmp(argv[1], "-v") == 0) {
         verbose = 1;    
@@ -63,7 +86,7 @@ main(int argc, char *argv[])
         return 1;
     }
 
-    stat(fname, &statbuf);
+    fstat(fileno(fp), &statbuf);
     size = statbuf.st_size;
     sizebuf = (unsigned char *) &size;
     swapbuf[3] = sizebuf[0];
@@ -86,18 +109,34 @@ main(int argc, char *argv[])
 
     start = time(NULL);
 
-    write(1, swapbuf, 4);
-    tcdrain(1);
-
     sent = 0;
-    while(!feof(fp)) {         
-        nread = fread(buff, sizeof(unsigned char), 1024, fp);
-        if (nread) {
-            sent += write(1, buff, nread);
+    if (write_all(1, swapbuf, 4) < 0) {
+        err = errno;
+        rsyslog(0, "write error after %u bytes of %s: %s", sent, fname, strerror(err));
+        failed = 1;
+    }
+    else {
+        tcdrain(1);
+
+        // a write error (line dropped) or read error ends the send; either way
+        // "Sent" below reports what really went out
+        while((nread = fread(buff, sizeof(unsigned char), sizeof(buff), fp)) > 0) {
+            if (write_all(1, buff, nread) < 0) {
+                err = errno;
+                rsyslog(0, "write error after %u bytes of %s: %s", sent, fname, strerror(err));
+                failed = 1;
+                break;
+            }
+            sent += nread;
             tcdrain(1);
+            if (verbose)
+                fprintf(stderr,"%u bytes of %u\r", sent, size);
         }
-        if (verbose)
-            fprintf(stderr,"%u bytes of %u\r", sent, size);
+        if (!failed && ferror(fp)) {
+            err = errno;
+            rsyslog(0, "read error after %u bytes of %s: %s", sent, fname, strerror(err));
+            failed = 1;
+        }
     }
 
     end = time(NULL);
@@ -111,5 +150,5 @@ main(int argc, char *argv[])
     tcsetattr(1, TCSANOW, &orig_tios);
 
     fclose(fp);
-    return 0;
+    return failed;
 }

@@ -1213,13 +1213,17 @@ def check_file_fragments(
 
         sizes = fragment_size_dict[FileMgr.get_non_1a_filename(pathlib.Path(fragment).name)]
         # rawrcv's verdict on the last attempt: a short file (E0) is caught by the size checks below,
-        # but one that arrived whole and failed its check (E1, E2) looks the right size
+        # but one that arrived whole and failed its check (E1, E2) looks the right size - as does an E0
+        # for a file read in full that rawrcvb couldn't store (it logs "cannot create" or "write error")
         raw_status = sizes.raw_status
-        if raw_status is not None and raw_status not in ("OK", "E0"):
+        not_stored = raw_status == "E0" and sizes.expectedsize == sizes.receivedsize
+        if not_stored or (raw_status is not None and raw_status not in ("OK", "E0")):
             msg = "Fragment %s failed its raw transfer check on the last attempt (%s: %s)" % (
                 fragment,
                 raw_status,
-                CommLog.RAW_STATUS_MEANINGS.get(raw_status, "unknown code"),
+                "not stored on the basestation"
+                if not_stored
+                else CommLog.RAW_STATUS_MEANINGS.get(raw_status, "unknown code"),
             )
             log_warning(msg)
             log_conversion_alert(

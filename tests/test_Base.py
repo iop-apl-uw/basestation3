@@ -469,6 +469,17 @@ def test_check_file_fragments_failed_raw_check(
     assert resend
 
 
+def test_check_file_fragments_e0_not_stored(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read in full but not stored (rawrcvb couldn't create it): E0 with the sizes matching needs a resend."""
+    alerts = []
+    monkeypatch.setattr(Base, "log_conversion_alert", lambda *args: alerts.append(args))
+    names, sizes = _fragments(tmp_path, (8192, 8192, 100), ("OK", "E0", "OK"))
+    assert not Base.check_file_fragments(str(tmp_path / "sg0042dz.r"), names, sizes, 42)
+    ((_, msg, resend),) = alerts
+    assert msg.endswith("sg0042dz.x01 failed its raw transfer check on the last attempt (E0: not stored on the basestation)")
+    assert resend
+
+
 def test_check_file_fragments_raw_ok_and_old_logs(tmp_path: pathlib.Path) -> None:
     """OK verdicts, and no verdict at all (old rawrcv, X/YMODEM), pass as before."""
     names, sizes = _fragments(tmp_path, (8192, 8192, 100), ("OK", None, "OK"))

@@ -34,6 +34,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <ctype.h>
+#include <errno.h>
 #include "md5.h"
 
 /* Seconds of silence on stdin before a header or file read gives up (E0, or
@@ -88,6 +89,8 @@ batch(int argc, char *argv[])
     int            i;
     char          *fname;
     char          *prevName = NULL;
+    int            store_errno;
+    int            stored;
 
     if (argc != 2) {
         printf("NO!"); fflush(stdout);
@@ -163,7 +166,14 @@ batch(int argc, char *argv[])
         }
         rsyslog(0, "Receiving %u bytes of %s", size, fname);
 
+        // A file that can't be created (left read-only by another user, a full
+        // directory) is still read off the line, so the glider and we stay in step,
+        // then answered with E0 so the glider resends it.
         fp = fopen(fname, "wb");
+        store_errno = errno;
+        if (fp == NULL) {
+            rsyslog(0, "cannot create %s: %s - file discarded", fname, strerror(store_errno));
+        }
 
         gettimeofday(&start, NULL);
        
@@ -176,7 +186,7 @@ batch(int argc, char *argv[])
 
             if (select(1, &fds, NULL, NULL, &timeout) > 0) {
                 if (read(0, &c, 1) == 1) {
-                    fputc(c, fp);
+                    if (fp) fputc(c, fp);
                     nread ++;
                 }
                 else {
@@ -188,7 +198,16 @@ batch(int argc, char *argv[])
             }
         }
 
-        fflush(fp);
+        stored = 0;
+        if (fp) {
+            // ferror catches a failed fputc (disk full); fclose a failed final flush
+            stored = !ferror(fp);
+            store_errno = errno;
+            if (fclose(fp) != 0) {
+                stored = 0;
+                store_errno = errno;
+            }
+        }
 
         gettimeofday(&stop, NULL);
 
@@ -196,7 +215,16 @@ batch(int argc, char *argv[])
 
         rsyslog(0, "Received %u bytes of %s (%.1f Bps)", nread, fname, nread/secs);
 
-        fclose(fp);
+        if (!stored) {
+            if (fp) {
+                rsyslog(0, "write error on %s: %s", fname, strerror(store_errno));
+            }
+            // nothing usable was stored, whatever was read
+            printf("E0");
+            rsyslog(0, "E0 %u 0", size);
+            fflush(stdout);
+            continue;
+        }
 
         md5_compute(fname, md5_out);
         if (size != nread) {
@@ -258,7 +286,14 @@ main(int argc, char *argv[])
         return batch(argc, argv);
     }
 
-    if (argc < 2 || argc == 3 || argc > 4 || (fp = fopen(argv[1], "wb")) == NULL) {
+    if (argc < 2 || argc == 3 || argc > 4) {
+        printf("NO!"); fflush(stdout);
+        return 1;
+    }
+
+    if ((fp = fopen(argv[1], "wb")) == NULL) {
+        int open_errno = errno;
+        rsyslog(0, "cannot create %s: %s", argv[1], strerror(open_errno));
         printf("NO!"); fflush(stdout);
         return 1;
     }
