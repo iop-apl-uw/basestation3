@@ -191,8 +191,12 @@ The script is intended to help boot strap and update as the system binaries are 
 Does not seem to be needed
 
 ## Termcap
-To shut up output from tcsh, this tree is copied
+To shut up output from tcsh, the terminal definitions are copied, just to
+provide the definition for the "dumb" terminal.  Each of these that exists is
+copied to the same path in the jail (a missing one is skipped):
 
+    /etc/terminfo
     /lib/terminfo
+    /usr/share/terminfo
 
-just to provide the definition for the "dumb" terminal
+Ubuntu 26.04 has no /lib/terminfo; older releases kept the definitions there.

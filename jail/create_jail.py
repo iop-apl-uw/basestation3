@@ -42,6 +42,40 @@ import lddwrap
 # See ReadMe.md for those instructions
 
 
+# Copied whole into the jail. /etc/pam.d first: a missing optional tree must not stop it.
+TREE_COPY = ("/etc/pam.d",)
+
+# Terminal definitions, so the jail's tcsh finds the "dumb" terminal and stays quiet. Each that exists is
+# copied to the same path in the jail - where the jail's libtinfo looks. Ubuntu 26.04 has only /etc/terminfo
+# and /usr/share/terminfo (no /lib/terminfo, which older releases used).
+TERMINFO_DIRS = ("/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo")
+
+
+def copy_trees(jail_root, f_create, trees=TREE_COPY, terminfo_dirs=TERMINFO_DIRS):
+    """Copies the whole trees, then the terminfo directories that exist, into the jail.
+
+    Args:
+        jail_root: The jail's root directory (a pathlib.Path).
+        f_create: Copy (True) or only print what would be copied (False).
+        trees: Directories that must exist and are copied whole.
+        terminfo_dirs: Terminal definition directories; the missing ones are skipped.
+
+    Raises:
+        FileNotFoundError: None of terminfo_dirs exists, or one of trees doesn't.
+    """
+    present = [d for d in terminfo_dirs if pathlib.Path(d).is_dir()]
+    for missing in sorted(set(terminfo_dirs) - set(present)):
+        print(f"{missing} not on this system - skipping")
+    if not present:
+        raise FileNotFoundError(f"No terminfo directory found (looked for {', '.join(terminfo_dirs)})")
+
+    for tree in (*trees, *present):
+        tgt_tree = jail_root.joinpath(str(tree)[1:])
+        print(tree, tgt_tree)
+        if f_create:
+            shutil.copytree(tree, tgt_tree, dirs_exist_ok=True)
+
+
 class FullPaths(argparse.Action):
     """Expand user- and relative-paths"""
 
@@ -148,8 +182,6 @@ def mk_jail(
             f_tmp = pathlib.Path(m)
             files_to_copy.add(f_tmp)
 
-    tree_copy = ["/lib/terminfo", "/etc/pam.d"]
-
     # cp /lib/aarch64-linux-gnu/libnss_files-2.31.so /home/jail/lib/aarch64-linux-gnu/libnss_files-2.31.so
     # cp /lib/aarch64-linux-gnu/libnss_files.so.2 /home/jail/lib/aarch64-linux-gnu/libnss_files.so.2
     # cp /lib/aarch64-linux-gnu/libnss_files.so /home/jail/lib/aarch64-linux-gnu/libnss_files.so
@@ -182,18 +214,14 @@ def mk_jail(
         if f_create:
             shutil.copy2(ff, tgt_file)
 
-    for tree in tree_copy:
-        tgt_tree = jail_root.joinpath(str(tree)[1:])
-        print(tree, tgt_tree)
-        if f_create:
-            shutil.copytree(tree, tgt_tree, dirs_exist_ok=True)
+    copy_trees(jail_root, f_create)
 
     if glider_home_dir and not f_update:
         if glider_home_dir_target:
             tgt_dir = jail_root.joinpath(str(glider_home_dir_target)[1:])
         else:
             tgt_dir = jail_root.joinpath(str(glider_home_dir)[1:])
-        print(glider_home_dir, tgt_tree)
+        print(glider_home_dir, tgt_dir)
         if f_create:
             tgt_dir.mkdir(exist_ok=True)
             shutil.copymode(glider_home_dir, tgt_dir)
