@@ -415,6 +415,66 @@ def test_unreadable_history_log(tmp_path: pathlib.Path, caplog: pytest.LogCaptur
     )
 
 
+@pytest.mark.parametrize("with_history", [True, False])
+def test_comm_merged_with_rudics_log(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, with_history: bool) -> None:
+    """comm_merged.log holds comm.log, history.log and the RUDICS server's lines for the mission, in time order."""
+    data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
+    mission_dir = tmp_path / "mission_dir"
+    # sg272's first comm.log session: Connected 21:13:03Z, Disconnected 21:15:38Z 2026-02-02
+    logged_in = "2026-02-02T21:13:06.500000+00:00 server rudicsd[4242]: /dev/pts/1: user sg272 logged in (uid 1272) UnixEpoch: 1770066786s"
+    shutdown = "2026-02-02T21:15:38.200000+00:00 server rudicsd[4242]: Rudics daemon shutdown[12.47.179.51]: User: sg272 Ended: logout UnixEpoch: 1770066938s Duration: 158s Received: 1 bytes Sent: 1 bytes"
+    other_glider = "2026-02-02T21:14:00.000000+00:00 server rudicsd[4243]: /dev/pts/2: user sg273 logged in (uid 1273) UnixEpoch: 1770066840s"
+    rudics_log = tmp_path / "rudics.log"
+    rudics_log.write_text(f"2026-02-02T21:13:00.000000+00:00 server rudicsd[4242]: Starting up\n{logged_in}\n{other_glider}\n{shutdown}\n")
+    command = "resume"
+
+    def setup(mission_dir: pathlib.Path) -> None:
+        (mission_dir / "files_to_skip.txt").write_text("sg0002dz\nsg0002lz\nsc0002ag\nsc0002bg\n")
+        if with_history:
+            (mission_dir / "history.log").write_text(f"#+{1770066900}\n{command}\n")
+
+    testutils.run_mission(
+        data_dir,
+        mission_dir,
+        Base.main,
+        f"--verbose --local --no-notify_vis --skip_flight_model --plot_types none --ignore_flight_model --rudics_log {rudics_log} --mission_dir {mission_dir}".split(),
+        caplog,
+        ["No dives to process"],
+        pre_test_hook=setup,
+    )
+    merged = (mission_dir / "comm_merged.log").read_text().splitlines()
+    texts = [line.split(": ", 1)[1] for line in merged]
+    assert [int(line.split(":", 1)[0]) for line in merged] == sorted(int(line.split(":", 1)[0]) for line in merged)
+    connected = texts.index("Connected at 2026-02-02T21:13:03Z (sg272)")
+    disconnected = texts.index("Disconnected at 2026-02-02T21:15:38Z (normal)")
+    assert connected < texts.index(logged_in) < disconnected
+    assert texts.index(shutdown) > texts.index(logged_in)
+    assert other_glider not in texts
+    assert any(command in t for t in texts) == with_history
+    assert (mission_dir / "rudics.log").read_text().count("rudicsd[4242]") == 3
+
+
+def test_comm_merged_without_history_or_rudics(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    """No history.log and no RUDICS lines: no comm_merged.log, as before."""
+    data_dir = pathlib.Path("testdata/sg272_NANOOS_Feb26_magcal")
+    mission_dir = tmp_path / "mission_dir"
+
+    def skip_dives(mission_dir: pathlib.Path) -> None:
+        (mission_dir / "files_to_skip.txt").write_text("sg0002dz\nsg0002lz\nsc0002ag\nsc0002bg\n")
+
+    testutils.run_mission(
+        data_dir,
+        mission_dir,
+        Base.main,
+        f"--verbose --local --no-notify_vis --skip_flight_model --plot_types none --ignore_flight_model --rudics_log {tmp_path / 'rudics.log'} --mission_dir {mission_dir}".split(),
+        caplog,
+        ["No dives to process"],
+        pre_test_hook=skip_dives,
+    )
+    assert not (mission_dir / "comm_merged.log").exists()
+    assert not (mission_dir / "rudics.log").exists()
+
+
 def test_check_file_fragments(tmp_path: pathlib.Path) -> None:
     """Full fragments then a shorter last one are fine; a short fragment before the last isn't."""
     import CommLog

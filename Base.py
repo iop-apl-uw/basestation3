@@ -79,6 +79,7 @@ import MakeKML
 import MakeMissionProfile
 import MakeMissionTimeSeries
 import PlotUtils
+import RudicsLog
 import Sensors
 import Strip1A
 import Utils
@@ -1893,7 +1894,15 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         )
 
     log_info("Processing comm_merged.log")
+    # The RUDICS server's lines for this mission's calls (copied to the mission's rudics.log first)
+    rudics_list_with_ts = RudicsLog.update_mission_cache(
+        base_opts.mission_dir,
+        f"sg{instrument_id:03d}",
+        RudicsLog.session_windows(comm_log.sessions),
+        base_opts.rudics_log,
+    )
     history_logfile_name = base_opts.mission_dir / "history.log"
+    command_list_with_ts: list[list] | None = []
     if history_logfile_name.exists():
         try:
             command_list_with_ts = CommLog.process_history_log(history_logfile_name)
@@ -1902,22 +1911,27 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                 "History file processing threw an exception - no merged file produced",
                 "exc",
             )
-        else:
-            new_list_with_ts = CommLog.merge_lists_with_ts(
-                comm_log.raw_lines_with_ts, command_list_with_ts
+            command_list_with_ts = None
+    if command_list_with_ts is not None and (
+        history_logfile_name.exists() or rudics_list_with_ts
+    ):
+        new_list_with_ts = CommLog.merge_lists_with_ts(
+            comm_log.raw_lines_with_ts, command_list_with_ts
+        )
+        new_list_with_ts.extend(rudics_list_with_ts)
+        new_list_with_ts.sort(key=lambda x: x[0])
+        comm_log_merged_name = base_opts.mission_dir / "comm_merged.log"
+        try:
+            comm_log_merged = pathlib.Path(comm_log_merged_name).open("w")
+        except OSError as exception:
+            log_error(
+                "Could not open %s (%s) - no merged comm log created"
+                % (comm_log_merged_name, exception.args)
             )
-            comm_log_merged_name = base_opts.mission_dir / "comm_merged.log"
-            try:
-                comm_log_merged = pathlib.Path(comm_log_merged_name).open("w")
-            except OSError as exception:
-                log_error(
-                    "Could not open %s (%s) - no merged comm log created"
-                    % (comm_log_merged_name, exception.args)
-                )
-            else:
-                for i in new_list_with_ts:
-                    comm_log_merged.write(f"{i[0]:.0f}: {i[1]}\n")
-                comm_log_merged.close()
+        else:
+            for i in new_list_with_ts:
+                comm_log_merged.write(f"{i[0]:.0f}: {i[1]}\n")
+            comm_log_merged.close()
 
     log_info("Finished processing comm_merged.log")
 

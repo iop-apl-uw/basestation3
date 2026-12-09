@@ -715,6 +715,18 @@ global_options_dict: dict[str, options_t] = {
             "action": argparse.BooleanOptionalAction,
         },
     ),
+    "rudics_log": options_t(
+        pathlib.Path("/var/log/rudics.log"),
+        {
+            "Base",
+        },
+        ("--rudics_log",),
+        FullPathlib,
+        {
+            "help": "The RUDICS server's log; the mission's calls are copied to the mission's rudics.log and merged into comm_merged.log",
+            "action": FullPathlibAction,
+        },
+    ),
     "job_id": options_t(
         str(uuid.uuid4()),
         {
