@@ -30,6 +30,7 @@
 import logging
 import os
 import pathlib
+import re
 import time
 import types
 import typing
@@ -443,14 +444,20 @@ def test_comm_merged_with_rudics_log(tmp_path: pathlib.Path, caplog: pytest.LogC
         pre_test_hook=setup,
     )
     merged = (mission_dir / "comm_merged.log").read_text().splitlines()
-    texts = [line.split(": ", 1)[1] for line in merged]
-    assert [int(line.split(":", 1)[0]) for line in merged] == sorted(int(line.split(":", 1)[0]) for line in merged)
-    connected = texts.index("Connected at 2026-02-02T21:13:03Z (sg272)")
-    disconnected = texts.index("Disconnected at 2026-02-02T21:15:38Z (normal)")
-    assert connected < texts.index(logged_in) < disconnected
-    assert texts.index(shutdown) > texts.index(logged_in)
-    assert other_glider not in texts
-    assert any(command in t for t in texts) == with_history
+    # <epoch>[<source>]: <line> - C comm.log, H history.log, R rudics.log
+    parsed = [re.fullmatch(r"(\d+)\[([CHR])\]: (.*)", line) for line in merged]
+    assert all(parsed)
+    epochs = [int(m.group(1)) for m in parsed if m]
+    assert epochs == sorted(epochs)
+    texts = [(m.group(2), m.group(3)) for m in parsed if m]
+    connected = texts.index(("C", "Connected at 2026-02-02T21:13:03Z (sg272)"))
+    disconnected = texts.index(("C", "Disconnected at 2026-02-02T21:15:38Z (normal)"))
+    assert connected < texts.index(("R", logged_in)) < disconnected
+    assert texts.index(("R", shutdown)) > texts.index(("R", logged_in))
+    assert ("R", other_glider) not in texts
+    assert any(source == "H" and command in text for source, text in texts) == with_history
+    # The time is truncated to the second: the shutdown (21:15:38.2) shows the Disconnected line's second
+    assert epochs[texts.index(("R", shutdown))] == epochs[disconnected] == 1770066938
     assert (mission_dir / "rudics.log").read_text().count("rudicsd[4242]") == 3
 
 

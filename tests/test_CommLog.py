@@ -504,3 +504,33 @@ def test_session_traffic_xymodem_blocks() -> None:
         to_files=128,
         to_framing=CommLog.XYMODEM_BLOCK_BYTES + 2 * CommLog.XYMODEM_ACK_BYTES,
     )
+
+
+# --- time_glider_lines: the glider's untimed lines take their history.log command's time -------
+
+
+def test_time_glider_lines() -> None:
+    comm = [
+        [100.0, "Connected at 2026-12-09T03:35:05Z (sg686)"],
+        [None, "logged in"],
+        [None, "ver=67.01,rev=7354M,frag=8,launch=180926:145006"],
+        [None, "not echoed by any command"],
+        [130.0, "2026-12-09T03:35:31Z [sg686] Sending 351 bytes of cmdfile"],
+        [None, "Parsed GO from cmdfile"],  # its echo comes after the next timed line - not taken
+        [140.0, "2026-12-09T03:35:43Z [sg686] ready to receive 5 files"],
+        [200.0, "Disconnected at 2026-12-09T03:38:24Z (normal)"],
+        [300.0, "Connected at 2026-12-09T03:45:00Z (sg686)"],
+        [None, "logged in"],  # the second call's own echo, not the first's
+        [None, "ERROR - upload_files timeout (sg686)"],  # the basestation's line
+    ]
+    history = [
+        [105.0, "Wed (echo logged in >> comm.log)"],
+        [110.0, "Wed (echo ver=67.01,rev=7354M,frag=8,launch=180926:145006 >> comm.log)"],
+        [145.0, "Wed (echo Parsed GO from cmdfile >> comm.log)"],
+        [305.0, "Wed (echo logged in >> comm.log)"],
+        [306.0, "Wed (echo ERROR - upload_files timeout (sg686))"],
+        [None, "no time"],
+    ]
+    timed = CommLog.time_glider_lines(comm, history)
+    assert [ts for ts, _ in timed] == [100.0, 105.0, 110.0, None, 130.0, None, 140.0, 200.0, 300.0, 305.0, None]
+    assert comm[1][0] is None  # the input is left as it was

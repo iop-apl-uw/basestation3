@@ -1915,11 +1915,19 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     if command_list_with_ts is not None and (
         history_logfile_name.exists() or rudics_list_with_ts
     ):
+        # Each line is tagged with the file it came from: [C] comm.log, [H] history.log, [R] rudics.log. Within
+        # one time, a command comes before the comm.log lines it wrote (rudics.log's times have fractions of a
+        # second, the others whole seconds).
         new_list_with_ts = CommLog.merge_lists_with_ts(
-            comm_log.raw_lines_with_ts, command_list_with_ts
+            [
+                [ts, f"[C]: {line}"]
+                for ts, line in CommLog.time_glider_lines(comm_log.raw_lines_with_ts, command_list_with_ts)
+            ],
+            [[ts, f"[H]: {line}"] for ts, line in command_list_with_ts],
         )
-        new_list_with_ts.extend(rudics_list_with_ts)
-        new_list_with_ts.sort(key=lambda x: x[0])
+        new_list_with_ts.extend((ts, f"[R]: {line}") for ts, line in rudics_list_with_ts)
+        source_order = {"[H]": 0, "[C]": 1, "[R]": 2}
+        new_list_with_ts.sort(key=lambda x: (x[0], source_order[x[1][:3]]))
         comm_log_merged_name = base_opts.mission_dir / "comm_merged.log"
         try:
             comm_log_merged = pathlib.Path(comm_log_merged_name).open("w")
@@ -1930,7 +1938,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
             )
         else:
             for i in new_list_with_ts:
-                comm_log_merged.write(f"{i[0]:.0f}: {i[1]}\n")
+                comm_log_merged.write(f"{int(i[0])}{i[1]}\n")  # truncated: the second it happened in
             comm_log_merged.close()
 
     log_info("Finished processing comm_merged.log")

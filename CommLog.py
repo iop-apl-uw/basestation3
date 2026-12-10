@@ -2422,6 +2422,55 @@ def process_history_log(history_log_file_name: str | os.PathLike) -> list[list]:
     return command_history
 
 
+def time_glider_lines(comm_lines: list[list], command_history: list[list]) -> list[list]:
+    """Gives the glider's untimed comm.log lines the time of the history.log command that wrote them.
+
+    The glider writes its lines (logged in, the counter line, ver=, Iridium bars, ...) with `echo ... >> comm.log` or
+    `printf`, so they carry no time of their own; merged on their own, they'd take the time of the line before them
+    (the Connected line, often) and sort ahead of the commands that wrote them. A line takes the time of the first
+    unused command after the line before it that contains its text, up to the next timed line; a line with no such
+    command keeps no time.
+
+    Args:
+        comm_lines: comm.log's [time, line] pairs, oldest first (time None when the line has none).
+        command_history: history.log's [time, command] pairs, from `process_history_log`.
+
+    Returns:
+        A copy of comm_lines with the matched lines' times filled in.
+    """
+    timed = [[ts, line] for ts, line in comm_lines]
+    commands = sorted(
+        ((ts, command) for ts, command in command_history if ts is not None and command is not None),
+        key=lambda pair: pair[0],
+    )
+    # The time of the next timed line after each line, to bound the search
+    next_ts: list[float] = [math.inf] * len(timed)
+    upcoming = math.inf
+    for ii in range(len(timed) - 1, -1, -1):
+        next_ts[ii] = upcoming
+        if timed[ii][0] is not None:
+            upcoming = timed[ii][0]
+
+    last_ts = -math.inf
+    first_unused = 0
+    for ii, (ts, line) in enumerate(timed):
+        if ts is not None:
+            last_ts = ts
+            continue
+        if not is_glider_line(line):
+            continue
+        for jj in range(first_unused, len(commands)):
+            command_ts, command = commands[jj]
+            if command_ts > next_ts[ii]:
+                break
+            if command_ts >= last_ts and line in command:
+                timed[ii][0] = command_ts
+                last_ts = command_ts
+                first_unused = jj + 1
+                break
+    return timed
+
+
 def merge_lists_with_ts(list1: list[list], list2: list[list]) -> list[tuple]:
     """Merges two lists of [time, value] pairs into one sorted by time.
 
