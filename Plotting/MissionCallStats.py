@@ -48,6 +48,7 @@ if typing.TYPE_CHECKING:
 
 import CommLog
 import PlotUtilsPlotly
+import RudicsLog
 from BaseLog import log_debug, log_error, log_info
 from Plotting import plotmissionsingle
 
@@ -140,6 +141,82 @@ def tally_transfers(
     return file_type_tots, file_type_count, file_type_secs, files_transfered_bytes, files_transfered_secs
 
 
+class CallOverhead(typing.NamedTuple):
+    """Per session, the bytes of each RUDICS call that aren't file payload (NaN without the call's byte counts).
+
+    Attributes:
+        from_text: The lines the glider wrote into comm.log.
+        from_framing: Transfer protocol framing from the glider.
+        from_other: The rest of what rudicsd received from the glider.
+        to_framing: Transfer protocol framing to the glider.
+        to_other: The rest of what rudicsd sent to the glider.
+        received: rudicsd's total from the glider.
+        sent: rudicsd's total to the glider.
+    """
+
+    from_text: np.ndarray
+    from_framing: np.ndarray
+    from_other: np.ndarray
+    to_framing: np.ndarray
+    to_other: np.ndarray
+    received: np.ndarray
+    sent: np.ndarray
+
+
+def call_overhead(
+    sessions: list[CommLog.ConnectSession], calls: list[RudicsLog.RudicsCall | None]
+) -> CallOverhead:
+    """Splits each call's RUDICS byte counts into payload and overhead, using what comm.log accounts for.
+
+    "Other" is what neither the files nor the known overhead explain: the login, the shell's echo and prompts,
+    and the commands comm.log doesn't log (the echo wrappers, rawrcvb, callend, logout). A failed attempt's bytes
+    land there too, as only a file's final attempt is counted.
+
+    Args:
+        sessions: The comm.log sessions.
+        calls: Each session's RUDICS call (None when there's none), from `RudicsLog.match_sessions`.
+
+    Returns:
+        The overhead, an array over the sessions for each part.
+    """
+    n_sessions = len(sessions)
+    parts = {name: np.full(n_sessions, np.nan) for name in CallOverhead._fields}
+    for ii, (session, call) in enumerate(zip(sessions, calls, strict=True)):
+        if call is None or call.received is None or call.sent is None:
+            continue
+        traffic = CommLog.session_traffic(session)
+        parts["from_text"][ii] = traffic.from_text
+        parts["from_framing"][ii] = traffic.from_framing
+        parts["from_other"][ii] = call.received - traffic.from_files - traffic.from_text - traffic.from_framing
+        parts["to_framing"][ii] = traffic.to_framing
+        parts["to_other"][ii] = call.sent - traffic.to_files - traffic.to_framing
+        parts["received"][ii] = call.received
+        parts["sent"][ii] = call.sent
+        if parts["from_other"][ii] < 0 or parts["to_other"][ii] < 0:
+            log_debug(
+                f"Call {ii} (dive {session.dive_num}): comm.log accounts for more than rudicsd counted "
+                f"({call.received} received, {call.sent} sent, {traffic})"
+            )
+    return CallOverhead(**parts)
+
+
+# The overhead traces: (CallOverhead field, name, line dash, rudicsd total it's part of)
+_OVERHEAD_TRACES = (
+    ("from_text", "Overhead glider text", "solid", "received"),
+    ("from_framing", "Overhead framing from glider", "solid", "received"),
+    ("from_other", "Overhead other from glider", "solid", "received"),
+    ("to_framing", "Overhead framing to glider", "dash", "sent"),
+    ("to_other", "Overhead other to glider", "dash", "sent"),
+)
+_OVERHEAD_COLORS = {
+    "from_text": "slategray",
+    "from_framing": "steelblue",
+    "from_other": "darkslategray",
+    "to_framing": "steelblue",
+    "to_other": "darkslategray",
+}
+
+
 @plotmissionsingle
 def mission_callstats(
     base_opts: BaseOpts.BaseOptions,
@@ -181,10 +258,12 @@ def mission_callstats(
 
     session_times = []
     dives_times_accum = collections.defaultdict(float)
+    plotted_sessions = []
     # rate = []
     for session in comm_log.sessions:
         if session.dive_num is None:
             continue
+        plotted_sessions.append(session)
         # log_info(session.transfered_size)
         files_transfered_num.append(len(list(session.transfered_size.keys())))
         files_transfered.append(session.transfered_size)
@@ -460,6 +539,39 @@ def mission_callstats(
                 }
             )
 
+    overhead = call_overhead(
+        plotted_sessions,
+        RudicsLog.match_sessions(
+            RudicsLog.session_windows(plotted_sessions),
+            RudicsLog.read_mission_calls(base_opts.mission_dir),
+        ),
+    )
+    if not np.all(np.isnan(overhead.received)):
+        for part, name, dash, total in _OVERHEAD_TRACES:
+            values = getattr(overhead, part)
+            totals = getattr(overhead, total)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                percent = 100.0 * values / totals
+            fig.add_trace(
+                {
+                    "name": f"{name} (bytes)",
+                    "x": t,
+                    "y": values,
+                    "meta": dive_number,
+                    "customdata": np.column_stack((totals, percent)),
+                    "yaxis": "y2",
+                    "mode": "lines+markers",
+                    "connectgaps": False,
+                    "marker": {"size": 3, "color": _OVERHEAD_COLORS[part]},
+                    "line": {"dash": dash, "width": 1, "color": _OVERHEAD_COLORS[part]},
+                    "hovertemplate": "Call Number %{x:.0f}<br>Dive Number %{meta:.0f}<br>"
+                    + name
+                    + " %{y:.0f} bytes<br>%{customdata[1]:.1f}% of the %{customdata[0]:.0f} bytes rudicsd "
+                    + ("received" if total == "received" else "sent")
+                    + "<extra></extra>",
+                }
+            )
+
     # Must be last for button logic to work
     fig.add_trace(
         {
@@ -484,6 +596,9 @@ def mission_callstats(
     ctlTraces["Counts"] = [x for x in traces if x.endswith("(count)")]
     ctlTraces["Times"] = [x for x in traces if x.endswith("(secs)")]
     ctlTraces["Totals"] = [x for x in traces if x.startswith("Total")]
+    overhead_traces = [x for x in traces if x.startswith("Overhead")]
+    if overhead_traces:
+        ctlTraces["Overhead"] = overhead_traces
     for ty in file_type_count:
         if ty in call_plot_map:
             ctlTraces[call_plot_map[ty].description] = [

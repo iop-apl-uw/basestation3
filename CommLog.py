@@ -108,6 +108,103 @@ RAW_STATUS_MEANINGS = {
 _RAW_ABORT_RE = re.compile(r"^(did not receive .*|bad filename\b.*)$")
 _RAW_STATUS_RE = re.compile(r"^(OK|E\d+)$")
 
+# Lines the basestation writes into comm.log during a call: glider_login/glider_logout's Connected/Reconnected/
+# Disconnected and ERROR lines, and lrzsz's partial-file notes. The time-stamped "[sgNNN]" lines (rsyslog from
+# rawxfer and lrzsz) are the basestation's too. Every other line in a session is one the glider wrote.
+_BASESTATION_LINE_RE = re.compile(r"^(Connected|Reconnected|Disconnected|ERROR|Renamed partial file)\b")
+_SGID_TAG_RE = re.compile(r"\[sg\d+\]")
+
+# Protocol framing per transfer, from rawxfer/rawrcv.c and rawxfer/rawsend.c
+RAWRCV_READY_BYTES = 6  # rawrcv's "READY!" to the glider, once per run
+RAWRCV_HEADER_BYTES = 52  # batch (rawrcvb): the glider's header per file - 4 size, 16 name, 32 MD5
+RAWRCV_SIZE_BYTES = 4  # single file (rawrcv <file>): the glider's size, once per run
+RAWRCV_STATUS_BYTES = 2  # rawrcv's "OK"/"E0"/"E1"/"E2" to the glider, with each verdict line
+_RAW_BATCH_READY_RE = re.compile(r"^ready to receive \d+ files?$")
+RAWSEND_READY_BYTES = 6  # rawsend's "READY!" to the glider, once per file
+RAWSEND_SIZE_BYTES = 4  # rawsend's size to the glider, once per file
+# X/YMODEM, per block: SOH/STX, block number and its complement, then a 2-byte CRC with the data; an ACK back
+XYMODEM_BLOCK_BYTES = 5
+XYMODEM_ACK_BYTES = 1
+
+
+class SessionTraffic(typing.NamedTuple):
+    """A session's bytes that comm.log accounts for, by direction ("from" = the glider sent them).
+
+    Attributes:
+        from_files: File payload the glider sent.
+        from_text: The lines the glider wrote into comm.log.
+        from_framing: Transfer protocol framing the glider sent.
+        to_files: File payload the glider received.
+        to_framing: Transfer protocol framing the glider received.
+    """
+
+    from_files: int
+    from_text: int
+    from_framing: int
+    to_files: int
+    to_framing: int
+
+
+def is_glider_line(line: str) -> bool:
+    """Whether a comm.log line in a session is one the glider wrote (its echo/printf), not the basestation.
+
+    Args:
+        line: The comm.log line.
+
+    Returns:
+        True for a glider line - the counter/GPS line, ver=, Iridium bars, Parsed ... from cmdfile, logout, ...
+    """
+    return bool(line.strip()) and not _BASESTATION_LINE_RE.match(line) and not _SGID_TAG_RE.search(line)
+
+
+def session_traffic(session: ConnectSession) -> SessionTraffic:
+    """Totals a session's bytes by direction: file payload, the glider's comm.log lines and protocol framing.
+
+    Each file counts its final attempt, as comm.log keeps it; earlier attempts aren't counted. The raw framing
+    comes from rawxfer's protocol. X/YMODEM framing is an estimate from the logged blocks (header, CRC and ACK per
+    block; the start and end handshakes are left out).
+
+    Args:
+        session: The session.
+
+    Returns:
+        The session's traffic.
+    """
+    files = {"sent": 0, "received": 0}  # transfer_direction is the glider's view: "sent" = the glider sent it
+    block_framing = {"sent": 0, "received": 0}
+    block_acks = {"sent": 0, "received": 0}
+    for file_name, transfer in session.transfered_size.items():
+        direction = session.transfer_direction.get(file_name)
+        if direction not in files:
+            continue
+        if isinstance(transfer, int):
+            files[direction] += transfer
+        else:
+            blocks = [block for block in transfer if block.block_len > 0]
+            files[direction] += sum(block.block_len for block in blocks)
+            block_framing[direction] += XYMODEM_BLOCK_BYTES * len(blocks)
+            block_acks[direction] += XYMODEM_ACK_BYTES * len(blocks)
+    from_framing = (
+        RAWRCV_HEADER_BYTES * session.raw_rcv_headers
+        + RAWRCV_SIZE_BYTES * session.raw_rcv_single_runs
+        + block_framing["sent"]
+        + block_acks["received"]
+    )
+    to_framing = (
+        RAWRCV_READY_BYTES * session.raw_rcv_runs
+        + RAWRCV_STATUS_BYTES * session.raw_rcv_statuses
+        + (RAWSEND_READY_BYTES + RAWSEND_SIZE_BYTES) * session.raw_send_runs
+        + block_framing["received"]
+        + block_acks["sent"]
+    )
+    return SessionTraffic(
+        from_files=files["sent"],
+        from_text=session.glider_text_bytes,
+        from_framing=from_framing,
+        to_files=files["received"],
+        to_framing=to_framing,
+    )
+
 
 def GPS_lat_lon_and_recov(fmt: str | None, dive_prefix: bool | None, session: ConnectSession) -> tuple[str | None, str | None, str | None, str | None]:
     """A session's last GPS fix and recovery code (if any), regardless of the session's completeness.
@@ -861,6 +958,19 @@ class ConnectSession:
         self.raw_aborts: list[tuple[float, str]] = []
         # The raw file whose verdict line is still to come
         self.raw_last_received: str | None = None
+        # Traffic other than file payload (see session_traffic):
+        # - the bytes of the lines the glider wrote into comm.log, each with its newline
+        self.glider_text_bytes = 0
+        # - rawrcv runs ("ready to receive"); the single-file ones ("ready to receive <file>") among them
+        self.raw_rcv_runs = 0
+        self.raw_rcv_single_runs = 0
+        # - rawrcv verdict lines (OK/E0/E1/E2), and the 52-byte headers - one per verdict in a batch run
+        self.raw_rcv_statuses = 0
+        self.raw_rcv_headers = 0
+        # - rawsend runs (one file each)
+        self.raw_send_runs = 0
+        # Whether the current rawrcv run is a batch (rawrcvb) one
+        self.raw_rcv_batch = False
 
     def to_dict(self) -> dict:
         """Converts the session to a dict.
@@ -1035,6 +1145,12 @@ class ConnectSession:
             print(f"raw transfer status {self.raw_status}", file=fo)
         for ts, message in self.raw_aborts:
             print(f"raw transfer aborted at {ts}: {message}", file=fo)
+        print(
+            f"glider text {self.glider_text_bytes} bytes, rawrcv runs {self.raw_rcv_runs} "
+            f"({self.raw_rcv_single_runs} single file), rawrcv verdicts {self.raw_rcv_statuses}, "
+            f"rawrcv headers {self.raw_rcv_headers}, rawsend runs {self.raw_send_runs}",
+            file=fo,
+        )
         if self.cmd_directive:
             print(f"cmdfile directive {self.cmd_directive}", file=fo)
         else:
@@ -1501,6 +1617,9 @@ def process_comm_log(
 
             raw_file_lines.append([None, raw_line])
 
+            if session is not None and is_glider_line(raw_line):
+                session.glider_text_bytes += len(raw_line.encode("utf-8")) + 1  # + its newline
+
             # Figure out what line we are looking at
             raw_strs = raw_line.split()
 
@@ -1826,6 +1945,9 @@ def process_comm_log(
                     # 2025-08-21T11:05:48Z [sg527] E0 8192 41
                     # E1 <size> <size given>, E2 <md5 sent> <md5 received>, or OK
                     if action_strs and _RAW_STATUS_RE.match(action_strs[0]):
+                        session.raw_rcv_statuses += 1
+                        if session.raw_rcv_batch:
+                            session.raw_rcv_headers += 1
                         if session.raw_last_received is None:
                             log_debug(
                                 f"{comm_log_file_name}:{line_count} raw status {action_strs[0]} "
@@ -1855,6 +1977,10 @@ def process_comm_log(
                     # 2024-05-20T15:13:56Z [sg135] ready to receive sg0000kl.x
                     if action.startswith("ready to receive"):
                         session.raw_last_received = None
+                        session.raw_rcv_runs += 1
+                        session.raw_rcv_batch = _RAW_BATCH_READY_RE.match(action) is not None
+                        if not session.raw_rcv_batch:
+                            session.raw_rcv_single_runs += 1
                         continue
 
                     if len(action_strs) > 4:
@@ -1878,6 +2004,7 @@ def process_comm_log(
                             and "/XMODEM" not in raw_line
                         ):
                             # Raw send
+                            session.raw_send_runs += 1
                             try:
                                 filename = action_strs[4]
                                 file_transfer_method[filename] = "raw"

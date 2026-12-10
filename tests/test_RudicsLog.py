@@ -253,3 +253,29 @@ def test_cache_skips_unparseable_cached_lines(tmp_path: pathlib.Path) -> None:
     (mission_dir / "rudics.log").write_text("a stray line\n" + SG686_CALL)
     merged = RudicsLog.update_mission_cache(mission_dir, "sg686", [SG686_0335], tmp_path / "rudics.log")
     assert [text for _, text in merged] == SG686_CALL.splitlines()
+
+
+def test_read_calls_byte_counts() -> None:
+    """The shutdown line's byte counts; None for an old-format shutdown and for a call still open."""
+    open_call = SG686_CALL.splitlines()[:5]
+    calls = RudicsLog.read_calls(SG686_CALL.splitlines() + SG686_OLD_CALL.splitlines())
+    calls += RudicsLog.read_calls(open_call)
+    assert [(c.received, c.sent) for c in calls] == [(45820, 1214), (None, None), (None, None)]
+
+
+def test_read_mission_calls(tmp_path: pathlib.Path) -> None:
+    mission_dir = mission(tmp_path)
+    assert RudicsLog.read_mission_calls(mission_dir) == []
+    (mission_dir / RudicsLog.MISSION_RUDICS_LOG).write_text(SG686_OLD_CALL + SG686_CALL)
+    calls = RudicsLog.read_mission_calls(mission_dir)
+    assert [(c.pid, c.received) for c in calls] == [(603320, None), (701110, 45820)]
+
+
+def test_match_sessions() -> None:
+    """Each session gets the call overlapping it most, a call goes to one session, no call gives None."""
+    calls = RudicsLog.read_calls((SG686_OLD_CALL + SG686_CALL).splitlines())
+    # A second session right after 03:35, inside the slack of the same call
+    after = (SG686_0335[1] + 10.0, SG686_0335[1] + 20.0)
+    nowhere = (epoch("2026-12-10T00:00:00Z"), epoch("2026-12-10T00:05:00Z"))
+    matched = RudicsLog.match_sessions([after, SG686_0335, SG686_2121, nowhere], calls)
+    assert [c.pid if c is not None else None for c in matched] == [None, 701110, 603320, None]

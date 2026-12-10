@@ -416,3 +416,91 @@ def test_fragment_size_dict_no_verdict_after_xmodem(tmp_path: Path) -> None:
     commlog = _parse(tmp_path, _RAW_CALL)
     commlog.file_transfer_method["sg0470dz.x02"] = "xmodem"
     assert commlog.get_fragment_size_dict()["sg0470dz.x02"].raw_status is None
+
+
+# --- traffic other than file payload (session_traffic) --------------------------------------
+
+# sg686 2026_09_18_TH_Line, 2026-12-09 03:35Z, trimmed to three files (rudicsd: Received 45820, Sent 1214)
+_SG686_CALL = (
+    "Connected at 2026-12-09T03:35:05Z (sg686)\n"
+    "logged in\n"
+    "486:0:2:0:14:281:-2:162:2052:1415:-60.6:1.19:12.1:15.00:15.09:8.16:61.5:16.3:33.4:24.5 "
+    "GPS,091226,033121,4102.480,-12500.285,40,0.8,43,15.0\n"
+    "ver=67.01,rev=7354M,frag=8,launch=180926:145006\n"
+    "Iridium bars: 5 geolocation: 4104.680176,-12459.053711,030316,180345\n"
+    "2026-12-09T03:35:31Z [sg686] Sending 351 bytes of cmdfile\n"
+    "2026-12-09T03:35:31Z [sg686] Sent 351 bytes of cmdfile\n"
+    "Parsed GO from cmdfile\n"
+    "2026-12-09T03:35:43Z [sg686] ready to receive 2 files\n"
+    "2026-12-09T03:35:47Z [sg686] Receiving 8192 bytes of sg0486dz.x00\n"
+    "2026-12-09T03:36:11Z [sg686] Received 8192 bytes of sg0486dz.x00 (342.7 Bps)\n"
+    "2026-12-09T03:36:11Z [sg686] OK\n"
+    "2026-12-09T03:36:13Z [sg686] Receiving 3280 bytes of sg0486dz.x02\n"
+    "2026-12-09T03:36:23Z [sg686] Received 3280 bytes of sg0486dz.x02 (339.6 Bps)\n"
+    "2026-12-09T03:36:23Z [sg686] OK\n"
+    "2026-12-09T03:37:27Z [sg686] ready to receive 1 files\n"
+    "2026-12-09T03:37:29Z [sg686] Receiving 7168 bytes of sc0486ag.x\n"
+    "2026-12-09T03:37:52Z [sg686] Received 7168 bytes of sc0486ag.x (311.4 Bps)\n"
+    "2026-12-09T03:37:52Z [sg686] OK\n"
+    "ERROR - upload_files timeout at 2026-12-09T03:38:00.000Z (sg686)\n"  # the basestation's, not the glider's
+    "486:0:2:0:14:281:1 logout\n"
+    "Disconnected at 2026-12-09T03:38:24Z (normal)\n"
+)
+_SG686_GLIDER_LINES = [line for line in _SG686_CALL.splitlines() if CommLog.is_glider_line(line)]
+
+
+def test_glider_lines() -> None:
+    assert [line[:12] for line in _SG686_GLIDER_LINES] == [
+        "logged in",
+        "486:0:2:0:14",
+        "ver=67.01,re",
+        "Iridium bars",
+        "Parsed GO fr",
+        "486:0:2:0:14",
+    ]
+    assert not CommLog.is_glider_line("   ")
+    assert not CommLog.is_glider_line("Reconnected at 2026-12-09T03:36:00Z (sg686)")
+
+
+def test_session_traffic_raw_call(tmp_path: Path) -> None:
+    session = _parse(tmp_path, _SG686_CALL).sessions[0]
+    assert session.glider_text_bytes == sum(len(line) + 1 for line in _SG686_GLIDER_LINES)
+    assert CommLog.session_traffic(session) == CommLog.SessionTraffic(
+        from_files=8192 + 3280 + 7168,
+        from_text=session.glider_text_bytes,
+        from_framing=3 * CommLog.RAWRCV_HEADER_BYTES,
+        to_files=351,  # cmdfile counts, though it isn't a dive file
+        to_framing=2 * CommLog.RAWRCV_READY_BYTES
+        + 3 * CommLog.RAWRCV_STATUS_BYTES
+        + CommLog.RAWSEND_READY_BYTES
+        + CommLog.RAWSEND_SIZE_BYTES,
+    )
+
+
+def test_raw_counters_retries_and_single_file_runs(tmp_path: Path) -> None:
+    """Every verdict line is an attempt (retries too); single-file runs send a size, not a header."""
+    session = _parse(tmp_path, _RAW_CALL).sessions[0]
+    assert (session.raw_rcv_runs, session.raw_rcv_single_runs) == (4, 3)
+    # Batch run: E2, OK (the resend), E0, E2 and the OK with nothing received; single-file runs: E1, E7
+    assert (session.raw_rcv_statuses, session.raw_rcv_headers) == (7, 5)
+    assert session.raw_send_runs == 1
+    assert session.glider_text_bytes == len("logged in\n")
+    traffic = CommLog.session_traffic(session)
+    assert traffic.from_framing == 5 * CommLog.RAWRCV_HEADER_BYTES + 3 * CommLog.RAWRCV_SIZE_BYTES
+    # Each file once, at its final attempt
+    assert traffic.from_files == 8192 + 41 + 974 + 4096 + 100
+
+
+def test_session_traffic_xymodem_blocks() -> None:
+    """X/YMODEM framing per logged block, the data's way; the ACKs come back. Unknown directions are skipped."""
+    session = CommLog.ConnectSession(time.gmtime(0), None)
+    blocks = [CommLog.file_transfered_nt(1, 1024), CommLog.file_transfered_nt(2, 128), CommLog.file_transfered_nt(0, 0)]
+    session.transfered_size = {"sg0001lz.x00": blocks, "pdoscmds.bat": [CommLog.file_transfered_nt(1, 128)], "x": 5}
+    session.transfer_direction = {"sg0001lz.x00": "sent", "pdoscmds.bat": "received"}
+    assert CommLog.session_traffic(session) == CommLog.SessionTraffic(
+        from_files=1152,
+        from_text=0,
+        from_framing=2 * CommLog.XYMODEM_BLOCK_BYTES + CommLog.XYMODEM_ACK_BYTES,
+        to_files=128,
+        to_framing=CommLog.XYMODEM_BLOCK_BYTES + 2 * CommLog.XYMODEM_ACK_BYTES,
+    )

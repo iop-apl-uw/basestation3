@@ -19,11 +19,43 @@
        lines) show the number of files of each type transferred per call.</li>
        <li><code>(secs)</code> traces (<code>Seconds</code> axis, dotted
        lines) show time spent transferring each file type per call.</li>
+       <li><code>Overhead</code> traces (<code>Bytes</code> axis) show, per
+       call, the bytes that weren't file payload - see below.</li>
      </ul>
+     <h2>Overhead</h2>
+     <p>The RUDICS server (rudicsd) counts every byte of a call in each
+     direction, and the mission's own <code>rudics.log</code> keeps its
+     calls. Taking away the files <code>comm.log</code> records leaves the
+     call's overhead, split into:</p>
+     <ul>
+       <li><code>Overhead glider text</code>: the lines the glider writes
+       into <code>comm.log</code> (the counter/GPS line, <code>ver=</code>,
+       <code>Iridium bars</code>, <code>Parsed ... from cmdfile</code>, the
+       logout line, ...).</li>
+       <li><code>Overhead framing</code>: the transfer protocol's own bytes -
+       for raw transfers the header the glider sends with each file and the
+       basestation's <code>READY!</code>/<code>OK</code> replies; for
+       X/YMODEM an estimate from the blocks logged.</li>
+       <li><code>Overhead other</code>: the rest of what rudicsd counted. From
+       the glider: its login, and the commands <code>comm.log</code> doesn't
+       log (the <code>echo ... &gt;&gt; comm.log</code> around its text lines,
+       <code>rawrcvb</code>, <code>callend</code>, <code>logout</code>, ...).
+       To the glider: the shell's echo of those commands and its prompts. A
+       file's earlier, failed attempts land here too, as only its final
+       attempt counts as payload.</li>
+     </ul>
+     <p>Solid lines are from the glider, dashed lines to it; the hover gives
+     each value as a percent of rudicsd's total for the call. A steady
+     <code>other</code> from call to call is normal - a jump means bytes
+     nothing here accounts for (retries, a stalled transfer, line noise).
+     Calls need a rudicsd that logs its byte counts (the servers' since
+     2026-12-08); calls without them show no overhead, and missions with
+     none have no overhead traces.</p>
      <h2>Buttons</h2>
      <p>The buttons below the plot toggle which trace group is shown:
      <code>All</code>, <code>Sizes</code>, <code>Counts</code>,
-     <code>Times</code>, <code>Totals</code>, or an individual file type.
+     <code>Times</code>, <code>Totals</code>, <code>Overhead</code> (when
+     the plot has it), or an individual file type.
      Toggling a button shows that group and hides the rest (shift/legend
      click behaves as usual for individual traces).</p>
      <p>CRC errors (failed/retried packets) reported in <code>comm.log</code>

@@ -65,6 +65,7 @@ _LINE_RE = re.compile(
 _XINETD_RE = re.compile(r"^(?P<what>START|EXIT): rudics\S*\s.*\bpid=(?P<pid>\d+)")
 _LOGGED_IN_RE = re.compile(r"\buser (?P<user>\S+) logged in\b")
 _SHUTDOWN_USER_RE = re.compile(r"^Rudics daemon shutdown\S*:\s+User: (?P<user>\S+)")
+_BYTES_RE = re.compile(r"\bReceived: (?P<received>\d+) bytes Sent: (?P<sent>\d+) bytes\b")
 _NO_USER = "(none)"
 
 
@@ -98,12 +99,17 @@ class RudicsCall:
         lines: The call's lines, in log order.
         user: The glider's login user, or None if it never logged in.
         ended: A shutdown or xinetd EXIT line has been seen.
+        received: Bytes rudicsd received from the glider, from its shutdown line; None when the line doesn't
+            give them (older rudicsd, no shutdown line yet).
+        sent: Bytes rudicsd sent to the glider, as for received.
     """
 
     pid: int
     lines: list[RudicsLine] = field(default_factory=list)
     user: str | None = None
     ended: bool = False
+    received: int | None = None
+    sent: int | None = None
 
     def window(self) -> tuple[float, float]:
         """The call's time span.
@@ -179,6 +185,10 @@ def read_calls(lines: Iterable[str]) -> list[RudicsCall]:
             call.user = line.user
         if line.end:
             call.ended = True
+            byte_counts = _BYTES_RE.search(line.text)
+            if byte_counts is not None:
+                call.received = int(byte_counts.group("received"))
+                call.sent = int(byte_counts.group("sent"))
     return calls
 
 
@@ -205,12 +215,49 @@ def session_windows(
     ]
 
 
-def _overlaps(call: RudicsCall, windows: list[tuple[float, float]]) -> bool:
+def _overlap(call: RudicsCall, window: tuple[float, float]) -> float:
+    """How long a call overlaps a session window widened by SESSION_SLACK_S; negative when they don't meet."""
     start, end = call.window()
-    return any(
-        start <= w_end + SESSION_SLACK_S and end >= w_start - SESSION_SLACK_S
-        for w_start, w_end in windows
+    w_start, w_end = window
+    return min(end, w_end + SESSION_SLACK_S) - max(start, w_start - SESSION_SLACK_S)
+
+
+def _overlaps(call: RudicsCall, windows: list[tuple[float, float]]) -> bool:
+    return any(_overlap(call, window) >= 0 for window in windows)
+
+
+def match_sessions(
+    windows: list[tuple[float, float]], calls: list[RudicsCall]
+) -> list[RudicsCall | None]:
+    """Pairs each comm.log session with its RUDICS call.
+
+    A session's call is the one that overlaps it most; each call goes to one session at most, the best overlaps
+    being paired first.
+
+    Args:
+        windows: The sessions' (connect, disconnect) times, from `session_windows`.
+        calls: The calls, e.g. from `read_mission_calls`.
+
+    Returns:
+        For each window, in order, its call, or None when no call overlaps it.
+    """
+    pairs = sorted(
+        (
+            (overlap, ii, jj)
+            for ii, window in enumerate(windows)
+            for jj, call in enumerate(calls)
+            if (overlap := _overlap(call, window)) >= 0
+        ),
+        key=lambda pair: pair[0],
+        reverse=True,
     )
+    matched: list[RudicsCall | None] = [None] * len(windows)
+    used: set[int] = set()
+    for _, ii, jj in pairs:
+        if matched[ii] is None and jj not in used:
+            matched[ii] = calls[jj]
+            used.add(jj)
+    return matched
 
 
 def _read_lines(path: pathlib.Path) -> list[str] | None:
@@ -238,6 +285,22 @@ def _rotated(rudics_log: pathlib.Path) -> list[pathlib.Path]:
         p for p in rudics_log.parent.glob(f"{rudics_log.name}.*.gz") if number(p) >= 0
     ]
     return sorted(gz, key=number, reverse=True)
+
+
+def read_mission_calls(mission_dir: pathlib.Path) -> list[RudicsCall]:
+    """Reads the calls kept in the mission's own rudics.log.
+
+    Args:
+        mission_dir: The mission directory.
+
+    Returns:
+        The calls, in the order they started; empty when the mission has no copy (or it can't be read).
+    """
+    cache = mission_dir / MISSION_RUDICS_LOG
+    if not cache.exists():
+        log_debug(f"{cache} not found - no RUDICS calls")
+        return []
+    return read_calls(_read_lines(cache) or [])
 
 
 def update_mission_cache(
