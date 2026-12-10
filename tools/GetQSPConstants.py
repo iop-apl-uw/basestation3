@@ -65,6 +65,11 @@ MODE_TEXT = {"A": "net volts", "B": "in air", "C": "in water", "D": "raw volts"}
 # "246.090,HQSP2150,N,..." - a capture line from a glider module
 _CAPTURE_LINE = re.compile(r"^\d+\.\d+,([A-Z0-9_]+),[A-Z],")
 _SECTION_START = re.compile(r"fetching metadata for QSP2150|^\*\*\* qsp", re.IGNORECASE)
+# "------ QSP2150 ------" - a sensor menu header (e.g. a pre-launch sensor metadata
+# capture). The name is set when the glider is configured, so a menu section is taken
+# as the QSP2150's by its content instead.
+_MENU_HEADER = re.compile(r"^-{3,}\s.*\s-{3,}\s*$")
+_QSP_CONTENT = re.compile(r"Biospherical|Calibration Factor for digital output")
 
 
 def qsp_section(lines: list[str]) -> list[str]:
@@ -72,7 +77,10 @@ def qsp_section(lines: list[str]) -> list[str]:
 
     The section starts at the glider's "fetching metadata for QSP2150" line (or a
     "*** qsp" header) and runs until a capture line from another module, another
-    "***" header, or another "fetching metadata" line.
+    "***" header, another "fetching metadata" line or a sensor menu header.
+
+    In a sensor menu capture, the section is the first "------ <name> ------" menu
+    whose lines show the QSP2150's settings menu.
 
     Args:
         lines: The capture, one string per line.
@@ -81,17 +89,28 @@ def qsp_section(lines: list[str]) -> list[str]:
         The section's lines; empty if the capture has none.
     """
     section: list[str] = []
-    inside = False
+    inside = False  # in a section started by _SECTION_START
+    menu: list[str] | None = None  # the current sensor menu's lines, if in one
     for line in lines:
         if _SECTION_START.search(line):
             inside = True
             continue
-        if not inside:
+        if _MENU_HEADER.match(line):
+            if inside:
+                break
+            if menu and any(_QSP_CONTENT.search(x) for x in menu):
+                return menu
+            menu = []
             continue
-        m = _CAPTURE_LINE.match(line)
-        if (m and m.group(1) != "HQSP2150") or line.startswith("***") or "fetching metadata for" in line:
-            break
-        section.append(line)
+        if inside:
+            m = _CAPTURE_LINE.match(line)
+            if (m and m.group(1) != "HQSP2150") or line.startswith("***") or "fetching metadata for" in line:
+                break
+            section.append(line)
+        elif menu is not None:
+            menu.append(line)
+    if not section and menu and any(_QSP_CONTENT.search(x) for x in menu):
+        return menu
     return section
 
 

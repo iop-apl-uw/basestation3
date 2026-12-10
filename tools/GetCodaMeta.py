@@ -32,6 +32,7 @@
 import collections
 import pathlib
 import pdb
+import re
 import sys
 import time
 import traceback
@@ -97,7 +98,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                     )
                     continue
                 s = s.rstrip().removeprefix("Ready:").lstrip()
-                if s.startswith("*** "):
+                # "*** <name> * <type>" or a "------ <name> ------" sensor menu header
+                if s.startswith("*** ") or re.match(r"^-{3,}\s.*\s-{3,}$", s):
                     f_in_coda = False
                 if s.startswith("calibration "):
                     if not f_in_coda:

@@ -1,0 +1,165 @@
+
+------ Sensors menu ------
+     1 [sbect   ] SBE_CT
+     2 [aa4831  ] AA4831
+     3 [tb700c47] trident
+     4 [qsp     ] QSP2150
+ Enter selection (1-4,CR=up,esc=menu): 2
+
+------ AA4831 ------
+     1 [selftest] Basic self-test
+     2 [direct  ] Direct comm with unit
+     3 [capture ] Capture serial output
+     4 [config  ] Show configuration
+     5 [edit    ] Edit configuration
+     6 [ct      ] Stream CT data
+ Enter selection (1-6,CR=up,esc=menu): selftest
+64.049,HAA4831,N,O2:284126 AirSat:101060 
+64.069,HAA4831,N,Temp:20490 CalPhase:30494 
+64.089,HAA4831,N,TCPhase:31419 
+72.009,HAA4831,N,metadata query success
+595	283.921	100.992	20.493	30.501	31.426	39.382	7.955	694.0	812.3	124.5
+4831	595	283.919	100.993	20.493	30.501	31.426	39.379	7.953	694.0	811.1	124.4
+Product Name	4831	595	Optode Sensor
+Product Number	4831	595	4831
+Serial Number	4831	595	595
+SW ID	4831	595	1940006
+SW Version	4831	595	4	9	1
+Node Description	4831	595	Optode Sensor #595
+Owner	4831	595	
+Salinity[PSU]	4831	595	0.00
+PhaseCoef	4831	595	-9.250000E-01	1.000000E+00	0.000000E+00	0.000000E+00
+FoilID	4831	595	1517
+FoilCoefA	4831	595	-2.679283E-06	-7.483597E-06	1.960006E-03	-2.072853E-01	6.012464E-04	-6.604266E-07	1.118020E+01	-5.148064E-02	6.898503E-05	8.465012E-07	-3.143506E+02	2.051116E+00	-2.987026E-03	-4.449771E-06
+FoilCoefB	4831	595	-1.861349E-06	3.814899E+03	-3.222806E+01	-1.678000E-01	1.894820E-02	-6.901433E-04	1.042693E-05	0.000000E+00	0.000000E+00	0.000000E+00	0.000000E+00	0.000000E+00	0.000000E+00	0.000000E+00
+FoilPolyDegT	4831	595	1	0	0	0	1	2	0	1	2	3	0	1	2	3	4	0	1	2	3	4	5	0	0	0	0	0	0	0
+FoilPolyDegO	4831	595	4	5	4	3	3	3	2	2	2	2	1	1	1	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0
+SVUFoilCoef	4831	595	3.577033E-03	1.511751E-04	2.808107E-06	2.338769E+02	-2.787805E-01	-5.768212E+01	4.536820E+00
+ConcCoef	4831	595	-1.978715E+00	1.228781E+00
+NomAirPress[hPa]	4831	595	1013.25
+NomAirMix	4831	595	0.20946
+CalDataSat[Deg]	4831	595	33.93	10.08
+CalDataAPress[hPa]	4831	595	986.750
+CalDataZero[Deg]	4831	595	62.952	24.740
+Mode	4831	595	Smart Sensor Terminal
+Enable Sleep	4831	595	No
+Enable Polled Mode	4831	595	No
+Enable Text	4831	595	No
+Enable Decimalformat	4831	595	Yes
+Analog TempLimit[Deg.C]	4831	595	-5.00	35.00
+Analog ConcLimit[uM]	4831	595	0.00	800.00
+Analog SatLimit[%]	4831	595	0.00	200.00
+Analog PhaseLimit[Deg.]	4831	595	10.00	70.00
+Analog Output	4831	595	AirSaturation
+Analog1 Coef	4831	595	0.000000E+00	1.000000E+00
+Analog2 Coef	4831	595	0.000000E+00	1.000000E+00
+Enable AirSaturation	4831	595	Yes
+Enable Rawdata	4831	595	Yes
+Enable Temperature	4831	595	Yes
+Enable HumidityComp	4831	595	Yes
+Enable SVUformula	4831	595	Yes
+Interval[s]	4831	595	1.000
+Location	4831	595	
+Geographic Position	4831	595	60.323605,5.37225
+Vertical Position	4831	595	
+Reference
+
+------ AA4831 ------
+ Enter selection (1-6,CR=up,esc=menu): 
+
+------ Sensors menu ------
+     1 [sbect   ] SBE_CT
+     2 [aa4831  ] AA4831
+     3 [tb700c47] trident
+     4 [qsp     ] QSP2150
+ Enter selection (1-4,CR=up,esc=menu): 4
+
+------ QSP2150 ------
+     1 [selftest] Basic self-test
+     2 [direct  ] Direct comm with unit
+     3 [capture ] Capture serial output
+     4 [config  ] Show configuration
+     5 [edit    ] Edit configuration
+     6 [ct      ] Stream CT data
+ Enter selection (1-6,CR=up,esc=menu): 1
+79.263,HQSP2150,N,PARuV:5000 
+80.691,HQSP2150,N,metadata query success
+2
+
+Biospherical Instruments Inc: Digital Log Engine v: 2.07
+
+Model: QSP2150A 50225
+A to set number of samples averaged before update: 12
+B to set the baudrate, now: 9600
+C to set the Calibration Factor for digital output: 0.001034
+D to set the description available for display in software: QSP50225
+I to send unit ID and serial number (password protected)
+J to set the immersion factor (not automatically applied): 0.566400
+K to set dark zero, currently dark = 0.010313v. 
+M to set the operating mode (0=streaming, 1=polled with tag= A) currently 0
+O to configure the OUTPUTs, temperature is enabled, line voltage is enabled
+P to set a preamble for the data transmission = 
+Q to set startup mode (1 = no diagnostic messages, or 0 for diagnostics): 1
+R to set ADC sample rate: 125
+S to send ADC diagnostic information
+T will give the latest temperature reading 
+U sets the calibration units: uE/m2/sec
+W to set the how calibration constants are used
+Calibration Mode = C
+Output will be calibrated for use in WATER dividing net volts by 0.000585 with 
+  units of uE/m2/sec
+X to restart sampling
+Sensor temperature: 21.04 C
+Input Supply Voltage measures 15.306v
+
+>
+
+------ QSP2150 ------
+ Enter selection (1-6,CR=up,esc=menu): 
+
+------ Sensors menu ------
+     1 [sbect   ] SBE_CT
+     2 [aa4831  ] AA4831
+     3 [tb700c47] trident
+     4 [qsp     ] QSP2150
+ Enter selection (1-4,CR=up,esc=menu): 3
+
+------ trident ------
+     1 [selftest] Basic self-test
+     2 [direct  ] Direct comm with unit
+     3 [capture ] Capture serial output
+     4 [config  ] Show configuration
+     5 [edit    ] Edit configuration
+     6 [ct      ] Stream CT data
+ Enter selection (1-6,CR=up,esc=menu): 1
+87.992,HTRIDENT,N,bb700:19 chla470:6317 
+88.012,HTRIDENT,N,fdom365:-3697 
+99.683,HTRIDENT,N,metadata query success
+calibration 1 label = backscatter_00, datetime = 20260327150851, c0 = 22.893978e-009, c1 = 7.8795970e+000, n0 = 12||calibration 2 label = chlorophyll_00, datetime = 20260325195346, c0 = 21.077448e-003, c1 = 1.1735149e+006, c2 = 100.00000e-003, n0 = 15||calibration 3 label = fdom_00, datetime = 20260326135737, c0 = -906.89357e-006, c1 = 60.952752e+003, n0 = 18||calibration 4 label = backscatter_00_median, datetime = 20000401000000, n0 = 1||calibration 5 label = backscatter_00_std, datetime = 20000401000000, n0 = 1||calibration 6 label = chlorophyll_00_median, datetime = 20000401000000, n0 = 2||calibration 7 label = chlorophyll_00_std, datetime = 20000401000000, n0 = 2||calibration 8 label = fdom_00_median, datetime = 20000401000000, n0 = 3||calibration 9 label = fdom_00_std, datetime = 20000401000000, n0 = 3||calibration 10 label = optical_00, datetime = 20000401000000, c0 = 0.0000000e+000, c1 = 1.0000000e+000||calibration 11 label = optical_01, datetime = 20260318172031, c0 = -14.007078e-009, c1 = 990.43110e-003, c2 = -2.6971100e-009, c3 = 990.02042e-003, c4 = -9.9986790e-009, c5 = 991.79827e-003, c6 = 5.7512520e-009, c7 = 1.0000000e+000||calibration 12 label = optical_02, datetime = 20000401000000, x0 = 25.000000e+000, x1 = 0.0000000e+000, n0 = 10, n1 = 11, n2 = 19||calibration 13 label = optical_03, datetime = 20000401000000, c0 = 0.0000000e+000, c1 = 1.0000000e+000||calibration 14 label = optical_04, datetime = 20260318172135, c0 = -151.99182e-009, c1 = 992.11181e-003, c2 = -4.0233140e-009, c3 = 991.46669e-003, c4 = -2.5793910e-009, c5 = 992.50643e-003, c6 = 4.2715660e-009, c7 = 1.0000000e+000||calibration 15 label = optical_05, datetime = 20000401000000, x0 = 25.000000e+000, x1 = 0.0000000e+000, n0 = 13, n1 = 14, n2 = 19||calibration 16 label = optical_06, datetime = 20000401000000, c0 = 0.0000000e+000, c1 = 1.0000000e+000||calibration 17 label = optical_07, datetime = 20260318172226, c0 = 38.146980e-009, c1 = 991.04397e-003, c2 = 6.2137840e-009, c3 = 990.90778e-003, c4 = 500.67910e-012, c5 = 992.48230e-003, c6 = 4.7308200e-009, c7 = 1.0000000e+000||calibration 18 label = optical_08, datetime = 20000401000000, x0 = 25.000000e+000, x1 = 0.0000000e+000, n0 = 16, n1 = 17, n2 = 19||calibration 19 label = temperature_00, datetime = 20000401000000, c0 = 3.3540160e-003, c1 = -235.29400e-006, c2 = 0.0000000e+000, c3 = 0.0000000e+000
+channel 1 type = turb21, module = 241, status = on, settlingtime = 50, readtime = 30, equation = deri_pulse, userunits = m-1sr-1, gain = none, availablegains = none, derived = on, label = backscatter_00||channel 2 type = fluo49, module = 243, status = on, settlingtime = 50, readtime = 30, equation = deri_pulse3, userunits = ug/L, gain = none, availablegains = none, derived = on, label = chlorophyll_00||channel 3 type = fluo46, module = 245, status = on, settlingtime = 50, readtime = 30, equation = deri_pulse, userunits = ppb, gain = none, availablegains = none, derived = on, label = fdom_00||channel 4 type = mdn_00, module = 246, status = off, settlingtime = 50, readtime = 30, equation = deri_median, userunits = m-1sr-1, gain = none, availablegains = none, derived = on, label = backscatter_00_median||channel 5 type = sd__00, module = 247, status = off, settlingtime = 50, readtime = 30, equation = deri_sd, userunits = m-1sr-1, gain = none, availablegains = none, derived = on, label = backscatter_00_std||channel 6 type = mdn_00, module = 248, status = off, settlingtime = 50, readtime = 30, equation = deri_median, userunits = ug/L, gain = none, availablegains = none, derived = on, label = chlorophyll_00_median||channel 7 type = sd__00, module = 249, status = off, settlingtime = 50, readtime = 30, equation = deri_sd, userunits = ug/L, gain = none, availablegains = none, derived = on, label = chlorophyll_00_std||channel 8 type = mdn_00, module = 250, status = off, settlingtime = 50, readtime = 30, equation = deri_median, userunits = ppb, gain = none, availablegains = none, derived = on, label = fdom_00_median||channel 9 type = sd__00, module = 251, status = off, settlingtime = 50, readtime = 30, equation = deri_sd, userunits = ppb, gain = none, availablegains = none, derived = on, label = fdom_00_std
+channels count = 9, on = 3, settlingtime = 50, readtime = 30, minperiod = 31
+clock datetime = 20000101000008, offsetfromutc = unknown
+confirmation state = on
+deployment starttime = 20000101000000, endtime = 20991231235959, status = streaming
+id model = RBRtridente, version = 1.018, serial = 241985, fwtype = 202, flavour = rt
+info pn = 0017817revB, fwlock = off
+outputformat type = caltext08, availabletypes = caltext08, channelslist = turb21|fluo49|fluo46, labelslist = backscatter_00|chlorophyll_00|fdom_00
+powerexternal batterytype = none, capacity = 0.000e+000, used = 0.000e+000
+prompt state = on
+sampling mode = continuous, period = 500, gate = none, userperiodlimit = 31, availablefastperiods = 500|250|125|63|42|31
+sensor 1 wavelength = 700nm, range = 1.5||sensor 2 wavelength = 470nm, range = 15000.0||sensor 3 wavelength = 365nm, range = 1500.0||sensor 4||sensor 5||sensor 6||sensor 7||sensor 8||sensor 9||sensor 10 wavelength = bb_700nm||sensor 11 wavelength = bb_700nm||sensor 12 wavelength = bb_700nm||sensor 13 wavelength = chl-a_470nm||sensor 14 wavelength = chl-a_470nm||sensor 15 wavelength = chl-a_470nm||sensor 16 wavelength = fDOM_365nm||sensor 17 wavelength = fDOM_365nm||sensor 18 wavelength = fDOM_365nm||sensor 19
+serial baudrate = 19200, mode = rs232, availablebaudrates = 115200|57600|19200|9600|4800|2400|1200, availablemodes = rs232
+settings fetchpoweroffdelay = 8000, temperature = 15.0000, atmosphere = 10.1325, pressure = 10.1325, salinity = 35.0000, density = 1.0260, altitude = 0.0000, inputtimeout = 10000
+streamserial state = on
+Ready:
+
+------ trident ------
+ Enter selection (1-6,CR=up,esc=menu): 
+
+------ Sensors menu ------
+     1 [sbect   ] SBE_CT
+     2 [aa4831  ] AA4831
+     3 [tb700c47] trident
+     4 [qsp     ] QSP2150
+ Enter selection (1-4,CR=up,esc=menu): 
+

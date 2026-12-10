@@ -36,6 +36,7 @@ import testutils
 import tools.GetCodaMeta
 import tools.GetLegatoPressCorr
 import tools.GetOptodeConstants
+import tools.GetQSPConstants
 import tools.GetTridenteChannels
 import tools.PlotBathy
 
@@ -119,3 +120,87 @@ def test_plot_bathymap(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture)
         assert (mission_dir / f"bathymap.00{ii}.png").exists()
         assert f"<href>bathymap.00{ii}.png</href>" in kml
     assert not (mission_dir / "bathymap.png").exists()
+
+
+# A pre-launch sensor metadata capture: each sensor's selftest run from its
+# "------ <name> ------" menu rather than the "*** <name> * <type>" sections of a
+# glider selftest. The tridente's menu is named "trident".
+sensor_menu_cases = (
+    (
+        tools.GetOptodeConstants.main,
+        [
+            "calibcomm_optode = 'Optode 4831 SN: 595  Foil ID: 1517 calibrated ??/??/????';",
+            "optode_PhaseCoef0 = -0.925;",
+            "optode_FoilCoefA0 = -2.67928e-06;",
+            "optode_SVU_enabled = 1;",
+        ],
+        [""],
+    ),
+    (
+        tools.GetQSPConstants.main,
+        [
+            "calibcomm_qsp = 'Biospherical QSP2150A SN 50225, mode C (in water), cal 0.001034 V/(uE/m2/sec)';",
+            "qsp_mode = 'C';",
+            "qsp_cal_factor = 0.001034;",
+            "qsp_immersion = 0.566400;",
+            "qsp_dark = 0.010313;",
+            "qsp_units = 'uE/m2/sec';",
+        ],
+        [""],
+    ),
+    (
+        tools.GetTridenteChannels.main,
+        [
+            "calibcomm_tridentebb700chla470fdom365='RBRtridente serialnum:241985 backscatter_00:2026-03-27T15:08:51Z chlorophyll_00:2026-03-25T19:53:46Z fdom_00:2026-03-26T13:57:37Z';"
+        ],
+        [""],
+    ),
+    (tools.GetCodaMeta.main, ["No Coda channels found"], [""]),
+    (tools.GetLegatoPressCorr.main, ["Did not find legato meta data"], ["Did not find legato meta data"]),
+)
+
+
+@pytest.mark.parametrize(
+    "entry_point,required_msgs,allowed_msgs",
+    sensor_menu_cases,
+)
+def test_sensor_menu_capture(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str], entry_point: Callable[[list[str]], int], required_msgs: list[str], allowed_msgs: list[str]) -> None:
+    data_dir = pathlib.Path("testdata/sg627_sensormetadata")
+    mission_dir = tmp_path / "mission_dir"
+
+    testutils.run_mission(
+        data_dir,
+        mission_dir,
+        entry_point,
+        ["--verbose", str(mission_dir / "sg627_sensormetadata.cap")],
+        caplog,
+        allowed_msgs,
+        required_msgs=required_msgs,
+        capsys=capsys,
+    )
+
+
+def test_qsp_section_skips_other_sensor_menus() -> None:
+    lines = [
+        "------ AA4831 ------",
+        "Calibration Mode = A",
+        "------ QSP2150 ------",
+        "Biospherical Instruments Inc: Digital Log Engine v: 2.07",
+        "Calibration Mode = C",
+        "------ QSP2150 ------",
+        "Calibration Mode = D",
+    ]
+    assert tools.GetQSPConstants.parse_settings(tools.GetQSPConstants.qsp_section(lines)) == {"mode": "C"}
+
+
+def test_qsp_section_menu_at_end_of_capture() -> None:
+    lines = ["------ QSP2150 ------", "Calibration Factor for digital output: 0.001", "Calibration Mode = B"]
+    assert tools.GetQSPConstants.parse_settings(tools.GetQSPConstants.qsp_section(lines)) == {
+        "cal_factor": "0.001",
+        "mode": "B",
+    }
+
+
+def test_tridente_sections_split_on_both_header_styles() -> None:
+    lines = ["a", "*** tridente * tridente", "b", "------ trident ------", "c", "------ Sensors menu ------"]
+    assert tools.GetTridenteChannels.capture_sections(lines) == [["a"], ["b"], ["c"], []]

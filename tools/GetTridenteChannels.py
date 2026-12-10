@@ -32,6 +32,7 @@
 import collections
 import pathlib
 import pdb
+import re
 import sys
 import time
 import traceback
@@ -40,7 +41,7 @@ sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import BaseOpts
 import Utils2
-from BaseLog import BaseLogger, log_error, log_info
+from BaseLog import BaseLogger, log_error
 
 # Options
 DEBUG_PDB = False
@@ -60,6 +61,33 @@ known_labels = (
     "turbidity_02",
 )
 known_typs = ("turb15", "turb21", "turb23", "fluo49", "fluo46")
+
+# A section header in a selftest capture: "*** <name> * <type>" (older selftests) or
+# "------ <name> ------" (the sensor menus, e.g. a pre-launch sensor metadata capture)
+SECTION_HEADER = re.compile(r"^(\*\*\*|-{3,}\s.*\s-{3,}\s*$)")
+TRIDENTE_ID = re.compile(r"id model\s*=\s*RBRtridente\b")
+
+
+def capture_sections(lines: list[str]) -> list[list[str]]:
+    """Splits a capture into its sections.
+
+    The sensor's name in a header is set when the glider is configured ("tridente",
+    "trident", "tridentebb700..."), so callers pick a section by its content.
+
+    Args:
+        lines: The capture, one string per line.
+
+    Returns:
+        The lines between consecutive section headers (headers left out); the lines
+        before the first header are the first section.
+    """
+    sections: list[list[str]] = [[]]
+    for line in lines:
+        if SECTION_HEADER.match(line):
+            sections.append([])
+        else:
+            sections[-1].append(line)
+    return sections
 
 
 def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
@@ -95,30 +123,15 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
 
     BaseLogger(base_opts)
 
-    line_count = 0
-
-    channels = collections.defaultdict(dict)
+    channels: dict[int, dict[str, str]] = collections.defaultdict(dict)
     model = serial_num = None
-    f_in_tridente = False
     try:
-        with base_opts.capture.open("rb") as fi:
-            for raw_line in fi:
-                line_count += 1
-                try:
-                    s = raw_line.decode("utf-8")
-                except UnicodeDecodeError:
-                    log_info(
-                        f"Could not decode line {line_count} in {base_opts.capture} - skipping"
-                    )
-                    continue
-                if s.startswith("*** tridente"):
-                    f_in_tridente = True
-                elif s.startswith("***"):
-                    f_in_tridente = False
-
-                if not f_in_tridente:
-                    continue
-                s = s.rstrip().removeprefix("Ready:").lstrip()
+        lines = base_opts.capture.read_bytes().decode("utf-8", errors="replace").splitlines()
+        for section in capture_sections(lines):
+            if not any(TRIDENTE_ID.search(line) for line in section):
+                continue
+            for raw in section:
+                s = raw.rstrip().removeprefix("Ready:").lstrip()
                 if s.startswith("calibration "):
                     for sensor_line in s.split("||"):
                         try:
