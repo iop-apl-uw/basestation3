@@ -43,9 +43,15 @@ truck-wired) - hull 677 is the only known real-world vehicle configured
 this way fleet-wide.
 """
 
+import importlib
 import pathlib
+import sys
 
+import pytest
+
+import BaseNetCDF
 import CalibConstCheck
+import MakeDiveProfiles
 
 
 def test_evidence_legatopoll_scicon() -> None:
@@ -165,6 +171,7 @@ def test_detect_ctd_type_logdev_mount_confirmed_by_capture() -> None:
     calib_consts: dict[str, str | float | int] = {"sg_ct_type": 4, "legato_config": 191}
     evidence = CalibConstCheck.CTDEvidence(
         sbe_present=False,
+        sbe_via_truck=False,
         legato_present=True,
         legato_via_scicon=False,
         legato_via_logdev=True,
@@ -183,6 +190,7 @@ def test_detect_ctd_type_logdev_config_only_unchanged() -> None:
     calib_consts: dict[str, str | float | int] = {"sg_ct_type": 4, "legato_config": 191}
     evidence = CalibConstCheck.CTDEvidence(
         sbe_present=False,
+        sbe_via_truck=False,
         legato_present=False,
         legato_via_scicon=False,
         legato_via_logdev=False,
@@ -215,3 +223,139 @@ def test_check_legato_sealevel_match_is_ok() -> None:
     assert len(findings) == 1
     assert findings[0]["status"] == "ok"
     assert findings[0]["message"] == ""
+
+
+# ---------------------------------------------------------------------------
+# Truck-mounted Seabird CT, and the sg_ct_type default
+# ---------------------------------------------------------------------------
+
+_TRUCK_CT_DIR = pathlib.Path("testdata/sg627_Shilshole_11Dec26_truck_ct")
+
+_NO_EVIDENCE = CalibConstCheck.CTDEvidence(
+    sbe_present=False,
+    sbe_via_truck=False,
+    legato_present=False,
+    legato_via_scicon=False,
+    legato_via_logdev=False,
+    legato_reported_sealevel=None,
+)
+
+
+def test_evidence_sbe_truck() -> None:
+    """Regression: sg627's CT sail on the truck ("Sensor in slot 1 is SBE_CT on
+    TIM4 ... (CT)", no SciCon) used to give no evidence at all."""
+    evidence = CalibConstCheck._scan_capture_for_ctd_evidence(_TRUCK_CT_DIR / "pt6270005.cap")
+    assert evidence["sbe_present"] is True
+    assert evidence["sbe_via_truck"] is True
+    assert evidence["legato_present"] is False
+
+
+def test_check_truck_ct_no_sg_ct_type() -> None:
+    """Regression: with no sg_ct_type line, sg627's selftest page said
+    "Detected CTD: unknown" and listed every qsp_* constant as unrecognized."""
+    findings = CalibConstCheck.check_calib_constants(
+        _TRUCK_CT_DIR / "sg_calib_constants.m", _TRUCK_CT_DIR / "pt6270005.cap"
+    )
+    detected = next(f for f in findings if f["key"] == "detected_ctd_type")
+    assert detected["status"] == "ok"
+    assert detected["expected"] == (
+        "original Seabird unpumped CTD (truck-mounted, confirmed by capture); "
+        "sg_ct_type not set, so processing uses the sg_configuration 0, the default for hull 627"
+    )
+    assert [f["key"] for f in findings if f["status"] == "unknown"] == []
+
+
+@pytest.mark.parametrize(
+    "slot_line",
+    [
+        "216.671,SUSR,N,Sensor in slot 1 is SBE_CT on TIM4    (pwr GPIO A1) (CT)",
+        "88.120,SUSR,N,Sensor in slot 1 is SBE_CT on port 2, TPU04/TPU05, nominally 'CT'",
+    ],
+)
+def test_evidence_truck_slot_forms(tmp_path: pathlib.Path, slot_line: str) -> None:
+    """Both the RevF (TIM4) and RevE (port 2, TPU04/TPU05) slot-list forms count."""
+    capture = tmp_path / "pt0000001.cap"
+    capture.write_text(slot_line + "\n")
+    evidence = CalibConstCheck._scan_capture_for_ctd_evidence(capture)
+    assert evidence["sbe_present"] is True
+    assert evidence["sbe_via_truck"] is True
+
+
+def test_evidence_truck_slot_null_port_ignored(tmp_path: pathlib.Path) -> None:
+    """A slot set up for SBE_CT with nothing wired ("on null port") isn't evidence."""
+    capture = tmp_path / "pt0000001.cap"
+    capture.write_text("110.253,SUSR,N,Sensor in slot 1 is SBE_CT on null port\n")
+    assert CalibConstCheck._scan_capture_for_ctd_evidence(capture)["sbe_present"] is False
+
+
+def test_evidence_truck_slot_legato_outranks(tmp_path: pathlib.Path) -> None:
+    """sg526 (Shilshole_Aug24, sg_ct_type 4) kept SBE_CT in truck slot 1 while
+    its Legato ran on SciCon: the slot list mustn't make that a Seabird, or a
+    contradiction."""
+    capture = tmp_path / "pt5260060.cap"
+    capture.write_text(
+        "216.671,SUSR,N,Sensor in slot 1 is SBE_CT on TIM4    (pwr GPIO A1) (CT)\n"
+        "300.100,SUSR,N,checking ct legatoPoll\n"
+    )
+    evidence = CalibConstCheck._scan_capture_for_ctd_evidence(capture)
+    assert evidence["sbe_present"] is False
+    assert evidence["sbe_via_truck"] is False
+    assert evidence["legato_present"] is True
+    finding = CalibConstCheck.detect_ctd_type({"sg_ct_type": 4}, evidence)
+    assert finding["status"] == "ok"
+    assert "SciCon-attached" in str(finding["expected"])
+
+
+@pytest.mark.parametrize(
+    ("calib_consts", "expected"),
+    [
+        ({"id_str": "135"}, "gun-style Seabird unpumped CTD"),
+        ({"id_str": "627"}, "original Seabird unpumped CTD"),
+        ({"id_str": "035"}, "gun-style Seabird unpumped CTD"),  # Deepglider
+        ({"id_str": "627", "sg_configuration": 3}, "pumped Seabird GPCTD"),
+    ],
+)
+def test_detect_ctd_type_default(calib_consts: dict[str, str | float | int], expected: str) -> None:
+    """With sg_ct_type unset, the checker reports what processing will use."""
+    finding = CalibConstCheck.detect_ctd_type(calib_consts, _NO_EVIDENCE)
+    assert finding["status"] == "ok"
+    assert str(finding["expected"]).startswith(expected + " (mount not confirmed by capture); sg_ct_type not set")
+
+
+def test_detect_ctd_type_no_default_is_unknown() -> None:
+    """No sg_ct_type, sg_configuration or usable id_str, and no evidence: unknown."""
+    finding = CalibConstCheck.detect_ctd_type({"id_str": "sgxx"}, _NO_EVIDENCE)
+    assert str(finding["expected"]).startswith("unknown")
+
+
+def test_detect_ctd_type_default_matches_processing() -> None:
+    """The checker's default is MakeDiveProfiles' own: each sg_configuration's
+    sg_ct_type, and each hull range's sg_configuration."""
+    for hull, config in ((20, 0), (35, 2), (135, 1), (402, 4), (627, 0)):
+        assert MakeDiveProfiles.default_sg_configuration(hull) == config
+    assert MakeDiveProfiles.default_sg_configuration(627, has_gpctd=True) == 3
+    assert MakeDiveProfiles.default_sg_configuration(627, log_deepglider=1) == 2
+
+
+def _extension_cal_keys() -> list[tuple[str, str]]:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "Sensors"))
+    keys = []
+    for ext in sorted(pathlib.Path("Sensors").glob("*_ext.py")):
+        module = importlib.import_module(ext.stem)
+        if not hasattr(module, "init_sensor"):
+            continue
+        init_dict: dict = {}
+        module.init_sensor(ext.stem, init_dict=init_dict)
+        for nc_name in init_dict.get(ext.stem, {}).get("netcdf_metadata_adds", {}):
+            if nc_name.startswith(BaseNetCDF.nc_sg_cal_prefix):
+                keys.append((ext.stem, nc_name[len(BaseNetCDF.nc_sg_cal_prefix) :]))
+    return keys
+
+
+@pytest.mark.parametrize(("extension", "key"), _extension_cal_keys())
+def test_extension_calib_vars_known(extension: str, key: str) -> None:
+    """Regression: the selftest page can't run init_extensions, so a sensor
+    extension's sg_calib_constants.m variables must be in the hand-kept
+    supplement - qsp2150_ext's qsp_* and WETlabs_ext's sig595nm weren't."""
+    registry = CalibConstCheck.known_calib_vars(nc_var_metadata=dict(BaseNetCDF.nc_var_metadata))
+    assert CalibConstCheck._lookup(key, registry)[0], f"{extension}: {key} not in CalibConstCheck's registry"

@@ -1,0 +1,284 @@
+10.923,SUSR,N,Beginning selftest #5 on glider SG627
+0.982,SUSR,N,Fri Dec 11 15:43:42 2026---- Audible pings to mark start of tests ----
+1.432,HXPDR,N,range was 4.888500 m
+3.578,HXPDR,N,range was 999.000000 m
+5.723,HXPDR,N,range was 999.000000 m
+7.714,SUSR,N,clearing tranponder ping count, prev count=0
+7.736,SUSR,N,xpdr/ranging can be tested while other tests proceed
+216.027,SUSR,N,---- Checking supervisor configuration ----
+216.091,HSUPER,N,fuel gauge     = 2 (2.000000 Hz)
+216.112,HSUPER,N,aux monitoring = 0 (0 seconds)
+216.132,HSUPER,N,heartbeat      = 0 (0 seconds)
+216.157,HSUPER,N,watchdog period= 7 (600 seconds)
+216.176,HSUPER,N,pressure gain  = 0 (1)
+216.196,HSUPER,N,reed switch    = 1 (enabled)
+216.259,HSUPER,N,super FW ver 4
+216.323,HSUPER,N,status P0=19,P1=71,P2=254,7302=1,FORCED=0,RESET=0,ERRORS=0
+216.390,HSUPER,N,ADCO = 35, ADCG = 1.2910255194
+216.455,HSUPER,N,offset counts = 87, 91 (1.368575 mA, 6.956663 ma)
+216.564,HSUPER,N,0: 253562 22272
+216.583,HSUPER,N,1: 23924 23296
+216.603,HSUPER,N,instantaneous measured current 0: 14.21 mA
+216.625,HSUPER,N,instantaneous measured current 1: 0.19 mA
+216.649,SUSR,N,---- Reporting hardware configuration ----
+216.671,SUSR,N,Sensor in slot 1 is SBE_CT on TIM4    (pwr GPIO A1) (CT)
+216.694,SUSR,N,Sensor in slot 2 is AA4831 on USART5B (pwr GPIO F9) (USART5b)
+216.717,SUSR,N,Sensor in slot 3 is trident on USART5C (pwr GPIO F10) (USART5c)
+216.741,SUSR,N,Sensor in slot 4 is QSP2150 on USART2  (pwr GPIO F6) (USART2-freq O2)
+216.764,SUSR,N,Sensor in slot 5 is not installed
+216.785,SUSR,N,Sensor in slot 6 is not installed
+216.809,SUSR,N,Logger Sensor in logger slot 1 is not installed
+216.831,SUSR,N,Logger Sensor in logger slot 2 is not installed
+216.852,SUSR,N,Logger Sensor in logger slot 3 is not installed
+216.874,SUSR,N,Logger Sensor in logger slot 4 is not installed
+216.895,SUSR,N,Motherboard is Rev.E
+216.914,SUSR,N,Phone is Iridium9522
+216.940,SUSR,N,    Phone is configured for flow control and carrier detect
+216.963,SUSR,N,    Phone supply is battery 2
+216.983,SUSR,N,GPS is Garmin_GPS15H
+217.002,SUSR,N,Compass is SP3003 on USART3C (pwr GPIO E5) (compass)
+217.028,SUSR,N,    Spare compass is not installed on nil
+217.049,SUSR,N,XPDR is AAE_955_3.08 on USART6  (pwr GPIO G9) (USART6)
+217.072,SUSR,N,network is not installed on nil
+217.091,SUSR,N,RAFOS is not installed
+217.111,SUSR,N,nav[0] is not installed on nil
+217.131,SUSR,N,nav[1] is not installed on nil
+217.151,SUSR,N,nav[2] is not installed on nil
+217.171,SUSR,N,nav[3] is not installed on nil
+217.245,SUSR,N,External pressure sensor ADC gain=1
+217.265,SUSR,N,Current pressure is Kistler direct (analog, null port) on null port
+217.291,HAA4831,N,fetching metadata for AA4831
+217.312,HTRIDENT,N,fetching metadata for trident
+217.333,HQSP2150,N,fetching metadata for QSP2150
+217.352,SUSR,N,---- Reporting serdev and logdev cnf files ----
+217.374,SUSR,N,.cnf files on disk:
+      290 09-15-2026 20:06:20 aa4330.cnf                      
+      243 09-15-2026 20:06:20 aa4831_2.cnf                    
+      302 11-06-2026 20:50:18 aa4831.cnf                      
+      257 09-15-2026 20:06:20 aa4831f.cnf                     
+      251 09-15-2026 20:06:20 contopt.cnf                     
+      683 09-15-2026 20:06:20 gpctd.cnf                       
+      684 09-15-2026 20:06:20 gpctddo.cnf                     
+     1083 09-15-2026 20:06:22 NCP.cnf                         
+      558 09-15-2026 20:06:22 pam.cnf                         
+      150 11-06-2026 20:24:22 qsp2150.cnf                     
+      907 09-15-2026 20:06:22 rsimt.cnf                       
+      214 09-15-2026 20:06:22 wlbb2f.cnf                      
+      222 09-15-2026 20:06:22 wlbb2fl.cnf                     
+      218 09-15-2026 20:06:22 wlbb3.cnf                       
+      222 09-15-2026 20:06:22 wlbbfl2.cnf                     
+      218 09-15-2026 20:06:22 wlfl3.cnf                       
+      278 11-06-2026 20:52:06 tridente.cnf                    
+6780 bytes used; 17 files
+217.624,SUSR,N,
+217.641,SUSR,N,.cnf files registered in serlib:
+217.661,SUSR,N,== aa4831.cnf ==
+name=AA4831
+prefix=aa4831
+timeout=2000
+baud=9600
+warmup=1000
+voltage=10
+current=0.100
+format="%s %d %00 %01 %02 %03 %04"
+column=O2(1000,0)
+column=AirSat(1000,0)
+column=Temp(1000,0)
+column=CalPhase(1000,0)
+column=TCPhase(1000,0)
+metadata="%[(2000)4831]%n%$11%[(2000)#]%9get all%r%n%[(20000)Reference]"
+
+218.082,SUSR,N,== tridente.cnf ==
+name=trident
+prefix=tb700c470f365
+timeout=1000
+baud=19200
+warmup=0
+voltage=10
+headerlines=0
+current=0.03
+format="%d, %00, %01, %02"
+column=bb700(100000,0)
+column=chla470(1000,0)
+column=fdom365(1000,0)
+power-policy=1
+metadata="%9%9%F%n%[(2000)Ready: ]getall%r%n%[(15000)Ready:]"
+218.497,SUSR,N,== qsp2150.cnf ==
+name=QSP2150
+prefix=qsp
+timeout=250
+baud=9600
+warmup=100
+voltage=10
+current=0.00438
+format="%00, %f, %f"
+metadata="%9%F?%[>]"
+column=PARuV(1000000,0)
+218.784,SUSR,N,---- Reporting exec configuation ----
+218.830,SUSR,N,---- Reporting currents file ----
+218.895,SUSR,N,---- Reporting software version and processor info ----
+218.926,SSYS,N,Version 67.01/7589M (trunk) Nov  5 2026 14:05:59
+218.933,SSYS,N,Cortex-M4 GCC 13.3.1 
+218.938,SSYS,N,Rev E
+218.940,SSYS,N,IAP v1.9 
+218.944,SSYS,N,Super v4
+218.947,SSYS,N,Seaglider operating software developed and maintained
+218.955,SSYS,N,by Integrative Observational Platforms Group, APL-UW
+218.961,SSYS,N,Copyright 2003-2025, University of Washington. UW and
+218.968,SSYS,N,the developers expressly disclaim any and all warranties
+218.976,SSYS,N,pertaining to non-infringement, merchantability or fitness
+218.984,SSYS,N,for a particular purpose. User assumes and accepts all
+218.991,SSYS,N,risks associated with installation and operation of this
+218.999,SSYS,N,software.
+219.001,SSYS,N,o OLD KHH motor and supervisor support
+219.007,SSYS,N,x ICE, x RAFOS, x SciCon, o DG, o LUA
+219.014,SSYS,N,Chip ID F4xx(0x413), revision 0x100f
+219.050,SSYS,N,flash size 1024 kB
+219.073,SSYS,N,serial 0036 0031 4701 3033 3837 3137 
+219.103,SSYS,N,Core ID 410fc241
+219.221,SSYS,N,serial: 175
+219.343,SSYS,N,BOM: Sept 2025 Bo28
+219.469,SSYS,N,lot: OEM E.1.6
+219.517,SUSR,N,oscillator actual 8000266 Hz
+219.537,SUSR,N,---- Reporting utility storage ----
+219.561,HTT8,N,targetName = NW
+219.619,HTT8,N,selftest = 5
+219.636,HTT8,N,boot = 98
+219.656,HTT8,N,lastLat = 47.679867
+219.675,HTT8,N,lastLon = -122.406479
+219.695,HTT8,N,fixTime = 1797003959
+219.714,HTT8,N,magvar = 16.299999
+219.734,HTT8,N,escapeRoute = 0
+219.752,HTT8,N,escapeDepth = 0
+219.771,HTT8,N,deviceCnf0 = aa4831.cnf
+219.791,HTT8,N,deviceCnf1 = tridente.cnf
+219.810,HTT8,N,deviceCnf2 = qsp2150.cnf
+219.833,HTT8,N,deviceCnf3 = 
+219.852,HTT8,N,deviceCnf4 = 
+219.871,HTT8,N,loggerCnf0 = 
+219.889,HTT8,N,loggerCnf1 = 
+219.908,HTT8,N,loggerCnf2 = 
+219.926,HTT8,N,loggerCnf3 = 
+219.945,HTT8,N,loggerCnf4 = 
+219.963,HTT8,N,SMSemail = sms@seaglider.pub
+219.984,HTT8,N,networkSessionID = 0
+220.002,HTT8,N,SMSinbox = 0
+220.022,HTT8,N,intPLatch = 8.518915
+220.041,HTT8,N,humidityLeak = 60.000000
+220.062,HTT8,N,intPLeak = 0.500000
+220.082,HTT8,N,rollAdjMaxDeg = 10.000000
+220.101,HTT8,N,CTslot = 1
+220.121,HTT8,N,CTparam = 120.000000
+220.143,SUSR,N,---- Reporting directory contents and uSD card info ----
+220.251,SSYS,N,directory outbox is empty (0 FR_OK)
+     4504 12-08-2026 23:22:12 THISDIVE.LOG                    
+    10849 12-11-2026 15:47:22 THISDIVE.KAP                    
+      485 12-09-2026 19:39:14 BATTERY                         
+      290 09-15-2026 20:06:20 aa4330.cnf                      
+      243 09-15-2026 20:06:20 aa4831_2.cnf                    
+      302 11-06-2026 20:50:18 aa4831.cnf                      
+      257 09-15-2026 20:06:20 aa4831f.cnf                     
+      251 09-15-2026 20:06:20 contopt.cnf                     
+      683 09-15-2026 20:06:20 gpctd.cnf                       
+      684 09-15-2026 20:06:20 gpctddo.cnf                     
+     1083 09-15-2026 20:06:22 NCP.cnf                         
+      558 09-15-2026 20:06:22 pam.cnf                         
+      150 11-06-2026 20:24:22 qsp2150.cnf                     
+      907 09-15-2026 20:06:22 rsimt.cnf                       
+      214 09-15-2026 20:06:22 wlbb2f.cnf                      
+      222 09-15-2026 20:06:22 wlbb2fl.cnf                     
+      218 09-15-2026 20:06:22 wlbb3.cnf                       
+      222 09-15-2026 20:06:22 wlbbfl2.cnf                     
+      218 09-15-2026 20:06:22 wlfl3.cnf                       
+    33792 09-15-2026 20:06:30 BATHYMAP.001                    
+    38272 09-15-2026 20:06:30 BATHYMAP.002                    
+    26752 09-15-2026 20:06:30 BATHYMAP.003                    
+    48896 09-15-2026 20:06:30 BATHYMAP.004                    
+    54653 09-15-2026 20:07:16 bathymap.006                    
+    14815 09-15-2026 20:07:16 bathymap.007                    
+      224 12-08-2026 23:24:20 cmdfile                         
+      125 11-03-2026 15:53:36 science                         
+      225 11-03-2026 15:53:44 targets                         
+      278 11-06-2026 20:52:06 tridente.cnf                    
+   680072 12-01-2026 18:36:32 glider.bin                      
+   768000 01-01-2000 00:00:00 backup_b.bin                    
+   768000 05-13-2026 12:51:54 oldfw.bin                       
+     4197 12-01-2026 18:31:54 SG627PRM.TXT                    
+     4149 11-05-2026 14:06:38 params.bak                      
+        0 12-08-2026 23:15:50 dirtmp.txt                      
+     1358 12-08-2026 23:22:00 THISDIVE.DAT                    
+      224 12-08-2026 23:24:20 THISDIVE.WRK                    
+      361 03-07-2007 14:54:56 BG030707                        
+      361 10-23-2026 20:00:48 BG102326                        
+        0 11-08-2026 14:37:52 outbox/                         
+        0 12-08-2026 23:24:20 loggers.cmd                     
+      582 11-03-2026 17:43:18 pdoslog.gz                      
+        0 11-03-2026 17:43:24 pdoslog                         
+       74 10-23-2026 21:02:18 tcm2mat.cal                     
+        0 11-08-2026 14:40:54 dv0000/                         
+     342777 11-08-2026 14:41:16   sg0000kz.a                      
+         41 11-08-2026 14:41:16   sg0000en.x                      
+       1545 11-08-2026 14:41:16   sg0000lz.a                      
+        0 01-01-2000 00:01:04 dv0001/                         
+       1572 01-01-2000 00:01:04   sg0001lz.x                      
+         41 01-01-2000 00:01:04   sg0001en.x                      
+      100 11-17-2026 22:08:54 pressure.bat                    
+      363 11-03-2026 15:51:46 BG110326                        
+     4109 05-13-2026 12:48:30 SG001PRM.TXT                    
+      483 12-08-2026 23:22:08 BG120826                        
+     2005 12-08-2026 23:23:26 st0004lz.a                      
+      701 12-08-2026 23:23:26 st0004dz.a                      
+    21538 12-08-2026 23:24:42 st0004kz.a                      
+221.128,SSYS,N,devicesize:7591,capacity:3887104 kbytes,blocksize:512 bytes,type:2
+221.141,SSYS,N,manuf:58,oem:DD,name:DDINC,rev:30
+221.151,SSYS,N,date:2010/1,sn:3659071684
+221.161,SSYS,N,3874528 kB free
+221.169,SFATFS,I,Starting check -1
+221.205,SFATFS,I,4 dirs, 55 files
+221.217,SFATFS,I,Total time:36 ms, Open time 0 ms, Check time 0 ms, Close time 0
+1.969,SUSR,N,---- Checking sensors and data file creation ----
+2.060,SSENSOR,N,Changing to bin 250.0() at 0.00m: sec=10.0s gc=180.0s sensors=1111 pressure=1 compass=1 timeout=10.00 turn=0
+2.108,SSENSOR,N,Changing to bin 250.0() at 0.00m: sec=10.0s gc=180.0s sensors=1111 pressure=1 compass=1 timeout=10.00 turn=0
+0.148,SSURF,N,Dive started Fri Dec 11 15:51:38 2026 (1797004298)
+6.524,SSENSOR,N,P 5815ms 0.03m 21.3 #1
+10.534,SSENSOR,N,P 9720ms 0.02m 21.6 #2
+14.534,SSENSOR,N,P 13877ms 0.02m 21.0 #3
+18.534,SSENSOR,N,P 17798ms 0.02m 21.6 #4
+22.534,SSENSOR,N,P 21706ms 0.01m 20.7 #5
+25.847,SSENSOR,N,A 25158ms [0,4] 0.02m 21.3 #6
+29.846,SSENSOR,N,A 29142ms [0,4] 0.02m 21.8 #7
+33.846,SSENSOR,N,A 33116ms [0,4] 0.01m 21.4 #8
+37.846,SSENSOR,N,A 37096ms [0,4] 0.01m 22.6 #9
+41.846,SSENSOR,N,A 41081ms [0,4] -0.01m 21.3 #10
+46.534,SSENSOR,N,P 45768ms 0.01m 22.1 #11
+50.526,SSENSOR,N,P 49673ms 0.01m 21.0 #12
+54.535,SSENSOR,N,P 53862ms -0.02m 20.7 #13
+58.535,SSENSOR,N,P 57767ms -0.00m 19.6 #14
+62.527,SSENSOR,N,P 61673ms 0.01m 19.5 #15
+version: 67.01
+glider: 627
+mission: 1
+selftest: 5
+start: 12 11 126 15 51 36
+columns: rec,elaps_tms,depth,heading,pitch,roll,GC_state,mag.x,mag.y,mag.z,sbect.TempFreq,sbect.CondFreq,aa4831.O2,aa4831.AirSat,aa4831.Temp,aa4831.CalPhase,aa4831.TCPhase,tb700c470f365.bb700,tb700c470f365.chla470,tb700c470f365.fdom365,qsp.PARuV,
+data:
+0 5815 3 213 -276 77 0 419 -58 282 3911525 2949315 389447 98475 5333 33866 34791 150000 9342 3881 38400000
+1 9720 1 216 -277 75 0 418 -60 282 3909082 2949328 389473 98493 5338 33862 34787 150000 9374 3923 38351000
+2 13877 1 209 -272 74 0 418 -59 281 3908303 2949268 389654 98522 5331 33860 34785 150000 9352 3846 41494000
+3 17798 1 215 -280 75 0 417 -59 281 3906282 2949238 389610 98501 5327 33864 34789 150000 9352 3907 42172000
+4 21706 1 206 -273 72 0 418 -58 281 3907173 2949298 389461 98455 5324 33870 34795 150000 9333 3905 41479000
+5 25158 2 213 -277 79 1 418 -57 280 3907008 2949230 389453 98461 5327 33869 34794 150000 9333 3941 42213000
+6 29142 1 217 -276 70 1 418 -63 283 3905318 2949336 389411 98469 5334 33866 34791 150000 9358 3908 42617000
+7 33116 0 213 -278 82 1 418 -56 279 3905355 2949221 389575 98504 5332 33862 34787 150000 9333 3984 40714000
+8 37096 0 226 -278 67 1 418 -68 283 3907307 2949268 389635 98515 5330 33861 34786 150000 9396 3917 41634000
+9 41081 0 212 -280 94 1 418 -49 281 3904966 2949379 389509 98500 5337 33862 34787 150000 9253 3952 40242000
+10 45768 1 220 -279 78 0 418 -60 283 3904466 2949170 389598 98518 5335 33860 34785 150000 9379 3803 43574000
+11 49673 0 209 -277 87 0 420 -53 279 3904503 2949213 389668 98516 5327 33862 34787 150000 9282 3905 43635000
+12 53862 -1 206 -282 72 0 420 -57 279 3904623 2949349 389621 98494 5323 33865 34790 150000 9365 3847 43335000
+13 57767 0 196 -276 83 0 420 -49 276 3903644 2949149 388954 98368 5340 33878 34803 150000 9271 3843 42910000
+14 61673 0 194 -277 76 0 421 -51 277 3903114 2949387 389126 98429 5347 33869 34794 150000 8999 4020 42426000
+64.374,SUSR,N,---- Writing internal sensors to log ----
+65.564,SUSR,N,internal humidity 8377264 counts (54.73 RH)
+65.597,SUSR,N,internal temp 11429260 counts (13.750 degC)
+65.632,SUSR,N,internal pressure 8.215 psia
+65.673,SUSR,N,latched internal pressure = 8.519

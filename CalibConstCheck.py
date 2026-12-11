@@ -354,6 +354,16 @@ _CODA_SUPPLEMENT: dict[str, tuple[bool, str]] = {
     "codaTODO2_c0": (False, "RBR codaTODO2 per-instrument O2 correction coefficient"),
 }
 
+# Read in Sensors/qsp2150_ext.py (its CALIB_VARS); calibcomm_qsp matches the
+# calibcomm_* pattern below.
+_QSP_SUPPLEMENT: dict[str, tuple[bool, str]] = {
+    "qsp_mode": (True, "QSP2150 calibration mode (A, B, C or D, the sensor's W setting)"),
+    "qsp_cal_factor": (False, "QSP2150 calibration factor C (volts per qsp_units)"),
+    "qsp_immersion": (False, "QSP2150 in-water immersion coefficient J"),
+    "qsp_dark": (False, "QSP2150 dark voltage (volts)"),
+    "qsp_units": (True, "QSP2150 calibrated units (default uE/m^2/sec)"),
+}
+
 _WETLABS_INSTRUMENTS = ("wlbb2fl", "wlbbfl2", "wlbb3", "wlfl3")
 _WETLABS_CHANNELS = (
     "sig470nm",
@@ -363,6 +373,7 @@ _WETLABS_CHANNELS = (
     "sig460nm",
     "sig530nm",
     "sig570nm",
+    "sig595nm",
     "sig680nm",
     "sig695nm",
 )
@@ -403,6 +414,7 @@ _SENSOR_EXTENSION_SUPPLEMENT: dict[str, tuple[bool, str]] = {
     **_VELO_SUPPLEMENT,
     **_LEGATO_SUPPLEMENT,
     **_CODA_SUPPLEMENT,
+    **_QSP_SUPPLEMENT,
     **_wetlabs_supplement(),
 }
 
@@ -829,6 +841,24 @@ def _static_range_finding(key: str, value: float, description: str) -> Finding:
 #   "checking ct sbect"                          1.00      0.16
 #   "Logger sensor in logger slot N is RBR"      1.00      n/a (see below)
 #
+# The truck-mounted Seabird signal was added 2026-12-11 (survey of 508 mission
+# directories' latest selftest captures on both servers, against each
+# mission's netCDF sg_cal_sg_ct_type):
+#
+#   signal                                    precision  recall (Seabird)
+#   "Sensor in slot N is SBE_CT on <port>"       1.00      0.52
+#   "checking ct sbect"                          1.00      0.22
+#   either (sbe_present, below)                  1.00      0.74
+#
+# "Sensor in slot N is SBE_CT on ..." is the supervisor's truck sensor-slot
+# list (RevF "on TIM4 ... (CT)", RevE "on port 2, TPU04/TPU05, nominally
+# 'CT'"); "on null port" is a slot set up with nothing wired and doesn't
+# count. The slot says what the truck is set up for, not that a Seabird is
+# there: sg526 (Shilshole_Aug24, sg_ct_type 4) kept SBE_CT in slot 1 while
+# its Legato ran on SciCon. So it counts only when there is no Legato
+# evidence - with that gate it had no false positives. The Seabird vehicles it
+# still misses have their CT on SciCon with no "checking ct" line logged.
+#
 # Earlier candidate signals were tried and dropped after this survey showed
 # them unreliable: a bare case-insensitive "CondFreq"/"sbect" substring
 # search (selftest.sh:225-228) false-positives on vehicles with no SBE at
@@ -869,6 +899,9 @@ _HLEGATO_PRESSURE_RE = re.compile(r"HLEGATO,N,pressure:(?P<value>[0-9.]+)")
 # device-specific trailing text after it (which varies in shape - e.g.
 # "on USART2 (pwr F6) ()" vs. a GPCTD's "on port 3, TPU06/TPU07, ...").
 _LOGGER_SLOT_RBR_RE = re.compile(r"Logger [Ss]ensor in logger slot \d+ is RBR\b")
+# A truck sensor slot set up for a Seabird CT on a real port (not "null port").
+# "Logger sensor in logger slot" doesn't match ("logger slot", not "slot").
+_TRUCK_SBE_SLOT_RE = re.compile(r"Sensor in slot \d+ is SBE_CT on (?!null port)")
 
 
 class CTDEvidence(TypedDict):
@@ -877,6 +910,10 @@ class CTDEvidence(TypedDict):
     Attributes:
         sbe_present: Whether the capture shows a Seabird-family CT (unpumped,
             gun-mount, GPCTD, or SAILCT) is installed.
+        sbe_via_truck: Whether that came from the truck sensor-slot list
+            ("Sensor in slot N is SBE_CT on ...") rather than the SciCon
+            "checking ct sbect" line - set only when there's no Legato
+            evidence (a subset of sbe_present).
         legato_present: Whether the capture shows an RBR Legato is installed.
         legato_via_scicon: Whether the "checking ct legatoPoll*" live SciCon
             self-test line itself matched (a subset of legato_present - the
@@ -894,6 +931,7 @@ class CTDEvidence(TypedDict):
     """
 
     sbe_present: bool
+    sbe_via_truck: bool
     legato_present: bool
     legato_via_scicon: bool
     legato_via_logdev: bool
@@ -919,6 +957,7 @@ def _scan_capture_for_ctd_evidence(capture_file: pathlib.Path | None) -> CTDEvid
     if capture_file is None or not capture_file.exists():
         return CTDEvidence(
             sbe_present=False,
+            sbe_via_truck=False,
             legato_present=False,
             legato_via_scicon=False,
             legato_via_logdev=False,
@@ -931,10 +970,15 @@ def _scan_capture_for_ctd_evidence(capture_file: pathlib.Path | None) -> CTDEvid
     legato_via_scicon = device is not None and device.startswith("legatoPoll")
     legato_via_logdev = _LOGGER_SLOT_RBR_RE.search(text) is not None
     legato_match = _HLEGATO_PRESSURE_RE.search(text)
+    legato_present = legato_via_scicon or legato_via_logdev or legato_match is not None
+    sbe_via_scicon = device == "sbect"
+    # The truck slot list says what the truck is set up for - Legato evidence outranks it (sg526)
+    sbe_via_truck = not sbe_via_scicon and not legato_present and _TRUCK_SBE_SLOT_RE.search(text) is not None
 
     return CTDEvidence(
-        sbe_present=device == "sbect",
-        legato_present=legato_via_scicon or legato_via_logdev or legato_match is not None,
+        sbe_present=sbe_via_scicon or sbe_via_truck,
+        sbe_via_truck=sbe_via_truck,
+        legato_present=legato_present,
         legato_via_scicon=legato_via_scicon,
         legato_via_logdev=legato_via_logdev,
         legato_reported_sealevel=float(legato_match.group("value")) if legato_match else None,
@@ -965,6 +1009,38 @@ def _suppressed_checker_groups(evidence: CTDEvidence) -> dict[tuple[str, ...], s
     return suppressed
 
 
+def _default_ct_type(calib_consts: dict[str, str | float | int]) -> tuple[int, str] | None:
+    """Works out the sg_ct_type processing uses when sg_calib_constants.m doesn't set one.
+
+    Mirrors MakeDiveProfiles.sg_config_constants: sg_ct_type comes from
+    sg_configuration, which defaults from the hull number. The checker can't
+    see the log's $DEEPGLIDER or whether a GPCTD is fitted, so a hull-number
+    default assumes neither.
+
+    Args:
+        calib_consts: Parsed sg_calib_constants.m dict.
+
+    Returns:
+        (sg_ct_type, where it came from), or None if neither sg_configuration
+        nor id_str gives one.
+    """
+    sg_configuration = calib_consts.get("sg_configuration")
+    if isinstance(sg_configuration, (int, float)) and not isinstance(sg_configuration, bool):
+        config = int(sg_configuration)
+        source = f"sg_configuration {config}"
+    else:
+        try:
+            hull = int(str(calib_consts.get("id_str", "")).strip())
+        except ValueError:
+            return None
+        config = MakeDiveProfiles.default_sg_configuration(hull)
+        source = f"sg_configuration {config}, the default for hull {hull}"
+    defaults = MakeDiveProfiles.sg_configuration_defaults.get(config)
+    if defaults is None:
+        return None
+    return defaults["sg_ct_type"], source
+
+
 def detect_ctd_type(
     calib_consts: dict[str, str | float | int],
     evidence: CTDEvidence,
@@ -984,17 +1060,20 @@ def detect_ctd_type(
         doubt once evidence positively identifies the installed CT - "ok"
         otherwise (including when there isn't enough evidence to tell).
         value/expected carry a human-readable description of the detected
-        CTD (from MakeDiveProfiles.sb_ct_type_map), plus a mount qualifier -
-        "configured as logdev, confirmed by capture" when the logger-slot
-        enumeration line structurally proves a dedicated RBR logger board,
-        "SciCon-attached, confirmed by capture" when structurally provable
-        via the other signal, "legato_config set - configured for logdev
-        use" when legato_config is set but there's no capture confirmation
-        either way, or "mount not confirmed by capture" otherwise (never
-        "truck": no fixture proves a pure-truck-mounted case exists). GPCTD
-        (sg_ct_type == 2) is only ever reported from that self-reported
-        value - no capture-text signal for it survived fleet validation
-        (see module comment).
+        CTD (from MakeDiveProfiles.sb_ct_type_map) - with sg_ct_type unset
+        and no Legato evidence, the type processing will use (the
+        sg_configuration default) and where that came from - plus a mount
+        qualifier: "configured as logdev, confirmed by capture" when the
+        logger-slot enumeration line structurally proves a dedicated RBR
+        logger board, "truck-mounted, confirmed by capture" for a Seabird in
+        the truck sensor-slot list, "SciCon-attached, confirmed by capture"
+        when structurally provable via the SciCon signals, "legato_config
+        set - configured for logdev use" when legato_config is set but
+        there's no capture confirmation either way, or "mount not confirmed
+        by capture" otherwise (a truck-mounted Legato is never asserted: no
+        signal for one has been validated). GPCTD (sg_ct_type == 2) is only
+        ever reported from sg_ct_type or sg_configuration - no capture-text
+        signal for it survived fleet validation (see module comment).
     """
     sg_ct_type = calib_consts.get("sg_ct_type")
     sg_ct_type_int = int(sg_ct_type) if isinstance(sg_ct_type, (int, float)) else None
@@ -1014,12 +1093,20 @@ def detect_ctd_type(
             "set sg_ct_type appropriately, or remove the line to use the default"
         )
 
+    default_note = ""
+    default_ct_type = _default_ct_type(calib_consts) if sg_ct_type_int is None else None
     if sg_ct_type_int == 4:
         detected = MakeDiveProfiles.sb_ct_type_map[4]
     elif sg_ct_type_int in MakeDiveProfiles.sb_ct_type_map:
         detected = MakeDiveProfiles.sb_ct_type_map[sg_ct_type_int]
     elif evidence["legato_present"]:
         detected = MakeDiveProfiles.sb_ct_type_map[4]
+    elif default_ct_type is not None:
+        # What processing will use (MakeDiveProfiles.sg_config_constants) - never 4, so it agrees with any
+        # Seabird evidence
+        ct_type, source = default_ct_type
+        detected = MakeDiveProfiles.sb_ct_type_map[ct_type]
+        default_note = f"; sg_ct_type not set, so processing uses the {source}"
     elif evidence["sbe_present"]:
         detected = "Seabird CT (unpumped/gun/SAILCT/GPCTD variant not verifiable from capture)"
     else:
@@ -1027,23 +1114,26 @@ def detect_ctd_type(
 
     # Mount: "checking ct <name>" is structurally downstream of "attach
     # scicon.att" (confirmed against real captures), so whenever it matched
-    # (legato_via_scicon, or sbe_present - which has no other evidence
-    # source), the mount is definitively SciCon. "Logger sensor in logger
+    # (legato_via_scicon, or sbe_present other than from the truck slot
+    # list), the mount is definitively SciCon. "Logger sensor in logger
     # slot N is RBR" is likewise structural proof of a dedicated RBR logger
     # board (logdev) - checked first since capture evidence outranks the
-    # self-reported legato_config fallback below. No fixture anywhere proves
-    # a pure-truck-mounted case, so "truck" is never asserted.
+    # self-reported legato_config fallback below. A Seabird in the truck
+    # sensor-slot list is truck-mounted; no signal proves a truck-mounted
+    # Legato, so that is never asserted.
     if detected.startswith("unknown"):
         mount_note = ""
     elif evidence["legato_via_logdev"]:
         mount_note = " (configured as logdev, confirmed by capture)"
     elif "legato_config" in calib_consts and (sg_ct_type_int == 4 or evidence["legato_present"]):
         mount_note = " (legato_config set - configured for logdev use)"
+    elif evidence["sbe_via_truck"]:
+        mount_note = " (truck-mounted, confirmed by capture)"
     elif evidence["legato_via_scicon"] or evidence["sbe_present"]:
         mount_note = " (SciCon-attached, confirmed by capture)"
     else:
         mount_note = " (mount not confirmed by capture)"
-    detected += mount_note
+    detected += mount_note + default_note
 
     return Finding(
         key="detected_ctd_type",

@@ -147,6 +147,71 @@ sb_ct_type_map = {
     4: "unpumped RBR Legato",
 }
 
+# The overall settings each sg_configuration gives, unless sg_calib_constants.m sets them
+sg_configuration_defaults: dict[int, dict[str, int]] = {
+    0: {  # stock SG with original CT
+        "sg_ct_type": 0,
+        "sg_vehicle_geometry": 0,
+        "sg_sensor_geometry": 0,
+        "sg_ct_geometry": 0,
+    },
+    1: {  # stock SG new gun style CT
+        "sg_ct_type": 1,
+        "sg_vehicle_geometry": 0,
+        "sg_sensor_geometry": 1,
+        "sg_ct_geometry": 1,
+    },
+    2: {  # DG
+        "sg_ct_type": 1,
+        "sg_vehicle_geometry": 1,
+        "sg_sensor_geometry": 2,
+        "sg_ct_geometry": 1,
+    },
+    3: {  # stock SG with pumped GPCTD
+        "sg_ct_type": 2,
+        "sg_vehicle_geometry": 0,
+        "sg_sensor_geometry": 3,
+        "sg_ct_geometry": 0,  # irrelevant (we test sbect_unpumped)
+    },
+    4: {  # Oculus
+        "sg_ct_type": 1,
+        "sg_vehicle_geometry": 2,
+        "sg_sensor_geometry": 2,
+        "sg_ct_geometry": 1,
+    },
+}
+
+
+def default_sg_configuration(sg_id_num: int, log_deepglider: int = 0, has_gpctd: bool = False) -> int:
+    """Works out the sg_configuration used when sg_calib_constants.m doesn't set one.
+
+    Args:
+        sg_id_num: The glider's hull number.
+        log_deepglider: The log's $DEEPGLIDER (1 for a Deepglider, 2 for an Oculus).
+        has_gpctd: Whether there is a GPCTD onboard.
+
+    Returns:
+        A key of sg_configuration_defaults.
+    """
+    # Assume your stock, old style, Seaglider
+    sg_configuration = 0
+    if 104 <= sg_id_num < 400:
+        # when SFC started at 100, all gliders post 105 have been gun-style
+        # the hull numbers for SFC can run to 499 (500+ are iRobot numbers?)
+        # CCE's original SG's ran to 23, then started to purchase from SFC starting at 100
+        # DG's started at 30.  30-32 were SG fairing style DGs w/ aft compressee
+        # 33+ are cylinderical DGs with fwd and aft compressee
+        # all DGs use gun-style CTs
+        # Assume stock Seaglider with new gun-style CT
+        sg_configuration = 1
+    if 30 <= sg_id_num < 50 or log_deepglider == 1:
+        sg_configuration = 2  # DG
+    if 400 <= sg_id_num < 500 or log_deepglider == 2:
+        sg_configuration = 4  # Oculus
+    if has_gpctd:
+        sg_configuration = 3
+    return sg_configuration
+
 # This are all overwritten in sg_config_constants via the exec call - these
 # are here to satisfy static linters
 # sg_ct_type = None
@@ -267,25 +332,9 @@ def sg_config_constants(
             )
             sg_configuration = -1  # unknown, as below
     else:
-        # Assume your stock, old style, Seaglider
-        sg_configuration = 0
-        if 104 <= sg_id_num < 400:
-            # when SFC started at 100, all gliders post 105 have been gun-style
-            # the hull numbers for SFC can run to 499 (500+ are iRobot numbers?)
-            # CCE's original SG's ran to 23, then started to purchase from SFC starting at 100
-            # DG's started at 30.  30-32 were SG fairing style DGs w/ aft compressee
-            # 33+ are cylinderical DGs with fwd and aft compressee
-            # all DGs use gun-style CTs
-            # Assume stock Seaglider with new gun-style CT
-            sg_configuration = 1
-        if 30 <= sg_id_num < 50 or log_deepglider == 1:
-            sg_configuration = 2  # DG
-        if 400 <= sg_id_num < 500 or log_deepglider == 2:
-            sg_configuration = 4  # Oculus
-        if has_gpctd:
-            sg_configuration = 3
+        sg_configuration = default_sg_configuration(sg_id_num, log_deepglider, has_gpctd)
 
-    if sg_configuration not in [0, 1, 2, 3, 4]:
+    if sg_configuration not in sg_configuration_defaults:
         log_warning(
             "Unknown Seaglider configuration %d; assuming stock SG with original CT mount"
             % sg_configuration
@@ -293,38 +342,7 @@ def sg_config_constants(
         sg_configuration = 0
 
     calib_consts["sg_configuration"] = sg_configuration  # intern
-    config = {
-        0: {  # stock SG with original CT
-            "sg_ct_type": 0,
-            "sg_vehicle_geometry": 0,
-            "sg_sensor_geometry": 0,
-            "sg_ct_geometry": 0,
-        },
-        1: {  # stock SG new gun style CT
-            "sg_ct_type": 1,
-            "sg_vehicle_geometry": 0,
-            "sg_sensor_geometry": 1,
-            "sg_ct_geometry": 1,
-        },
-        2: {  # DG
-            "sg_ct_type": 1,
-            "sg_vehicle_geometry": 1,
-            "sg_sensor_geometry": 2,
-            "sg_ct_geometry": 1,
-        },
-        3: {  # stock SG with pumped GPCTD
-            "sg_ct_type": 2,
-            "sg_vehicle_geometry": 0,
-            "sg_sensor_geometry": 3,
-            "sg_ct_geometry": 0,  # irrelevant (we test sbect_unpumped)
-        },
-        4: {  # Oculus
-            "sg_ct_type": 1,
-            "sg_vehicle_geometry": 2,
-            "sg_sensor_geometry": 2,
-            "sg_ct_geometry": 1,
-        },
-    }[sg_configuration]
+    config = dict(sg_configuration_defaults[sg_configuration])
     # install overall configuration parameters
     update_calib_consts(config)
     sg_ct_type = calib_config_int("sg_ct_type")
