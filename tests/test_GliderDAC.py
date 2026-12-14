@@ -99,6 +99,46 @@ def _build_mission(caplog: pytest.LogCaptureFixture, tmp_path: pathlib.Path) -> 
     return mission_dir
 
 
+def _run_gliderdac_files(
+    mission_dir: pathlib.Path,
+    gliderdac_dir: pathlib.Path,
+    bin_width: float,
+    extra_args: list[str] | None = None,
+) -> list[pathlib.Path]:
+    """Runs GliderDAC.main directly against an already-built mission_dir and
+    returns the output netCDF files it wrote, sorted by name.
+
+    Args:
+        mission_dir: mission_dir already populated with a per-dive netCDF
+            (see _build_mission).
+        gliderdac_dir: directory to write the GliderDAC output netCDF into.
+        bin_width: value for --gliderdac_bin_width.
+        extra_args: further command line arguments.
+
+    Returns:
+        The output files, sorted by name.
+    """
+    result = GliderDAC.main(
+        cmdline_args=[
+            "--mission_dir",
+            str(mission_dir),
+            "--gliderdac_base_config",
+            str(BASE_CONFIG),
+            "--gliderdac_project_config",
+            str(PROJECT_CONFIG),
+            "--gliderdac_deployment_config",
+            str(DEPLOYMENT_CONFIG),
+            "--gliderdac_directory",
+            str(gliderdac_dir),
+            "--gliderdac_bin_width",
+            str(bin_width),
+            *(extra_args or []),
+        ]
+    )
+    assert result == 0
+    return sorted(gliderdac_dir.glob("*.nc"))
+
+
 def _run_gliderdac(mission_dir: pathlib.Path, gliderdac_dir: pathlib.Path, bin_width: float) -> xr.Dataset:
     """Runs GliderDAC.main directly against an already-built mission_dir and
     returns the resulting output dataset.
@@ -116,24 +156,7 @@ def _run_gliderdac(mission_dir: pathlib.Path, gliderdac_dir: pathlib.Path, bin_w
     Returns:
         The opened GliderDAC output dataset for the single dive.
     """
-    result = GliderDAC.main(
-        cmdline_args=[
-            "--mission_dir",
-            str(mission_dir),
-            "--gliderdac_base_config",
-            str(BASE_CONFIG),
-            "--gliderdac_project_config",
-            str(PROJECT_CONFIG),
-            "--gliderdac_deployment_config",
-            str(DEPLOYMENT_CONFIG),
-            "--gliderdac_directory",
-            str(gliderdac_dir),
-            "--gliderdac_bin_width",
-            str(bin_width),
-        ]
-    )
-    assert result == 0
-    out_files = list(gliderdac_dir.glob("*.nc"))
+    out_files = _run_gliderdac_files(mission_dir, gliderdac_dir, bin_width)
     assert len(out_files) == 1
     return xr.open_dataset(out_files[0])
 
@@ -272,3 +295,87 @@ def test_gliderdac_undefined_template_var_skips_gracefully(tmp_path: pathlib.Pat
         assert "salinity" in ds.variables
     finally:
         ds.close()
+
+
+@pytest.mark.parametrize("bin_width", [0.0, 1.0])
+def test_gliderdac_split_profiles(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, bin_width: float
+) -> None:
+    """Checks --gliderdac_split_profiles: a dive becomes a down and an up
+    profile file (profile_id 2*dive-1 and 2*dive), each named for its own
+    start time, sharing the dive's trajectory, and together holding exactly
+    the unsplit file's points.
+    """
+    mission_dir = _build_mission(caplog, tmp_path)
+
+    (whole_file,) = _run_gliderdac_files(mission_dir, mission_dir / "gliderdac_whole", bin_width)
+    split_files = _run_gliderdac_files(
+        mission_dir,
+        mission_dir / "gliderdac_split",
+        bin_width,
+        ["--gliderdac_split_profiles"],
+    )
+    assert len(split_files) == 2
+
+    whole = xr.open_dataset(whole_file, decode_times=False)
+    down, up = (xr.open_dataset(f, decode_times=False) for f in split_files)
+    try:
+        # The down profile keeps the dive's own file name; the up profile's
+        # name carries its own (later) start time
+        assert split_files[0].name == whole_file.name
+        assert split_files[1].name > split_files[0].name
+        assert up.attrs["time_coverage_start"] == split_files[1].name.split("_")[1].removesuffix(".nc")
+
+        assert int(whole["profile_id"]) == 1
+        assert int(down["profile_id"]) == 1
+        assert int(up["profile_id"]) == 2
+        assert down.attrs["trajectory"] == up.attrs["trajectory"] == whole.attrs["trajectory"]
+
+        # The split falls at the deepest point (deepest bin) and loses nothing
+        assert np.nanmax(down["depth"].values) == np.nanmax(whole["depth"].values)
+        assert np.nanmax(up["depth"].values) <= np.nanmax(down["depth"].values)
+        for var_name, var in whole.data_vars.items():
+            if var.dims != ("time",):
+                continue
+            np.testing.assert_array_equal(
+                np.concatenate((down[var_name].values, up[var_name].values)),
+                var.values,
+                err_msg=var_name,
+            )
+        if bin_width:
+            n_down = down["depth"].size
+            np.testing.assert_array_equal(
+                up["depth"].values, down["depth"].values[: n_down - 1][::-1]
+            )
+
+        # Profile center values come from each profile's own points
+        for ds in (down, up):
+            t_v = ds["time"].values
+            assert t_v.min() <= float(ds["profile_time"]) <= t_v.max()
+    finally:
+        whole.close()
+        down.close()
+        up.close()
+
+
+def test_gliderdac_split_profiles_plot_dives(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Checks that --gliderdac_split_profiles with --gliderdac_plot_dives
+    plots each leg to its own dv%04d_gliderdac_<leg>_<tag> files, under the
+    dive's (not the profile's) number.
+    """
+    mission_dir = _build_mission(caplog, tmp_path)
+
+    split_files = _run_gliderdac_files(
+        mission_dir,
+        mission_dir / "gliderdac_split_plots",
+        0.0,
+        ["--gliderdac_split_profiles", "--gliderdac_plot_dives"],
+    )
+    assert len(split_files) == 2
+
+    plot_dir = mission_dir / "plots"
+    for leg in ("down", "up"):
+        for tag in ("temperature_salinity", "density", "oxygen"):
+            assert (plot_dir / f"dv0001_gliderdac_{leg}_{tag}.div").exists()
+    assert not list(plot_dir.glob("dv0002_gliderdac*"))
+    assert not (plot_dir / "dv0001_gliderdac_density.div").exists()

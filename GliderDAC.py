@@ -100,6 +100,47 @@ class dim_map_t(typing.NamedTuple):
     last_i: int
 
 
+class dive_output_t(typing.NamedTuple):
+    """One dive's whole-dive GliderDAC output arrays and identity.
+
+    write_profile() slices the array fields to write either the whole dive or
+    one of its down/up profiles (--gliderdac_split_profiles).
+
+    Attributes:
+        dsi: Input per-dive dataset.
+        timeseries_vars: Map of input variable name to output (template)
+            variable name.
+        output_vars: Timeseries output data, keyed by input variable name.
+        ll_qc: QC vectors for "latitude" and "longitude".
+        density: Density, on the same points as output_vars.
+        depth_var: Depth (sample depths, or bin centers when binned).
+        depth_qc_v: QC vector for depth_var, or None to use the template
+            default (binned output).
+        time_var: Time of each point.
+        platform_id: Lower-cased platform id (e.g. "sg160").
+        start_ts: Dive start time, YYYYmmddTHHMM.
+        trajectory_name: The dive's trajectory name.
+        delayed_str: Output filename suffix for delayed submission ("" or
+            "_delayed").
+        processing_start_time: When this run started, for the history
+            attribute.
+    """
+
+    dsi: xr.Dataset
+    timeseries_vars: dict[str, str]
+    output_vars: dict[str, np.ndarray]
+    ll_qc: dict[str, np.ndarray]
+    density: np.ndarray
+    depth_var: np.ndarray
+    depth_qc_v: np.ndarray | None
+    time_var: np.ndarray
+    platform_id: str
+    start_ts: str
+    trajectory_name: str
+    delayed_str: str
+    processing_start_time: time.struct_time
+
+
 # Util functions
 def fix_ints(
     data_type: type, attrs: dict[str, typing.Any]
@@ -452,6 +493,23 @@ def load_additional_arguments() -> (
                     "action": argparse.BooleanOptionalAction,
                 },
             ),
+            "gliderdac_split_profiles": BaseOptsType.options_t(
+                False,
+                {
+                    "Base",
+                    "Reprocess",
+                    "GliderDAC",
+                },
+                ("--gliderdac_split_profiles",),
+                bool,
+                {
+                    "help": "Write separate down and up profile files for each dive "
+                    "(profile_id 2*dive-1 for the down profile, 2*dive for the up profile)",
+                    "section": "gliderdac",
+                    "option_group": "gliderdac",
+                    "action": argparse.BooleanOptionalAction,
+                },
+            ),
             "gliderdac_bin_width": BaseOptsType.options_t(
                 0.0,
                 {
@@ -491,6 +549,7 @@ def plot_gliderdac_dive(
     base_opts: BaseOpts.BaseOptions,
     gliderdac_nc_filename: pathlib.Path,
     template: dict[str, typing.Any] | None = None,
+    profile_leg: str | None = None,
 ) -> tuple[list[plotly.graph_objects.Figure], list[pathlib.Path]]:
     """Generates quick-check plots of a GliderDAC output netCDF file.
 
@@ -511,6 +570,12 @@ def plot_gliderdac_dive(
             GliderDAC.py's pipeline. Every value needed (units, long_name)
             is already present as an attribute on gliderdac_nc_filename's
             own variables, so re-reading from disk is self-sufficient.
+        profile_leg: "down" or "up" when gliderdac_nc_filename holds one
+            leg of a dive (--gliderdac_split_profiles): the whole file is
+            plotted as that leg, the dive number is recovered from
+            profile_id (2*dive-1 or 2*dive) and the leg goes into the title
+            and output file names. None (default) for a whole-dive file,
+            split into dive/climb at the deepest point.
 
     Returns:
         A tuple of (created Figures, written output file paths).
@@ -566,16 +631,35 @@ def plot_gliderdac_dive(
         return data
 
     try:
-        dive_num = int(ds.variables["profile_id"][...])
-        title_ident = f"{ds.trajectory} Dive {dive_num} Started {ds.time_coverage_start}"
+        profile_id = int(ds.variables["profile_id"][...])
+        if profile_leg is None:
+            dive_num = profile_id
+            title_ident = f"{ds.trajectory} Dive {dive_num} Started {ds.time_coverage_start}"
+        else:
+            dive_num = (profile_id + 1) // 2
+            title_ident = (
+                f"{ds.trajectory} Dive {dive_num} {profile_leg.capitalize()} Profile "
+                f"Started {ds.time_coverage_start}"
+            )
         depth = _masked(ds.variables["depth"])
     except Exception:
         log_error(f"Could not load identity/depth from {gliderdac_nc_filename}", "exc")
         ds.close()
         return ([], [])
 
-    max_depth_i = int(np.nanargmax(depth))
     point_num = np.arange(depth.size)
+    legs: tuple[tuple[str, slice, str, str], ...]
+    if profile_leg == "down":
+        legs = (("Dive", slice(None), "triangle-down", "Red"),)
+    elif profile_leg == "up":
+        legs = (("Climb", slice(None), "triangle-up", "Magenta"),)
+    else:
+        max_depth_i = int(np.nanargmax(depth))
+        legs = (
+            ("Dive", slice(0, max_depth_i), "triangle-down", "Red"),
+            ("Climb", slice(max_depth_i, None), "triangle-up", "Magenta"),
+        )
+    plot_tag = "gliderdac" if profile_leg is None else f"gliderdac_{profile_leg}"
 
     skip_vars = {"pressure", "lat", "lon", "conductivity", "depth", "time"}
     plot_vars = [
@@ -596,10 +680,7 @@ def plot_gliderdac_dive(
         """Adds a dive-leg and climb-leg trace for one variable to fig."""
         data = _masked(ds.variables[var_name])
         qc_strs = np.asarray(QC.qc_to_str(QC.decode_qc(ds.variables[f"{var_name}_qc"][:])))
-        for leg, sl, symbol, color in (
-            ("Dive", slice(0, max_depth_i), "triangle-down", "Red"),
-            ("Climb", slice(max_depth_i, None), "triangle-up", "Magenta"),
-        ):
+        for leg, sl, symbol, color in legs:
             fig.add_trace(
                 {
                     "name": f"{long_name} {leg}",
@@ -652,7 +733,7 @@ def plot_gliderdac_dive(
         ret_figs.append(fig)
         ret_plots.extend(
             PlotUtilsPlotly.write_output_files(
-                base_opts, f"dv{dive_num:04d}_gliderdac_{var_name}", fig
+                base_opts, f"dv{dive_num:04d}_{plot_tag}_{var_name}", fig
             )
         )
 
@@ -705,12 +786,217 @@ def plot_gliderdac_dive(
         ret_figs.append(fig)
         ret_plots.extend(
             PlotUtilsPlotly.write_output_files(
-                base_opts, f"dv{dive_num:04d}_gliderdac_temperature_salinity", fig
+                base_opts, f"dv{dive_num:04d}_{plot_tag}_temperature_salinity", fig
             )
         )
 
     ds.close()
     return (ret_figs, ret_plots)
+
+
+def write_profile(
+    base_opts: BaseOpts.BaseOptions,
+    template: dict[str, typing.Any],
+    dive: dive_output_t,
+    seg: slice,
+    profile_id: int,
+    profile_leg: str | None,
+) -> pathlib.Path:
+    """Writes one GliderDAC profile file from a slice of a dive's output arrays.
+
+    Args:
+        base_opts: Options object.
+        template: Merged GliderDAC template.
+        dive: The dive's whole-dive output arrays and identity.
+        seg: The part of the whole-dive arrays this profile covers.
+        profile_id: The profile_id to write.
+        profile_leg: "down" or "up" for a split profile, None for the whole
+            dive.
+
+    Returns:
+        The path of the netCDF file written.
+    """
+    dso = xr.Dataset()
+    seg_time = dive.time_var[seg]
+
+    # Timeseries variables
+    for var_name, data in dive.output_vars.items():
+        create_nc_var(
+            dso,
+            template,
+            dive.timeseries_vars[var_name],
+            data[seg],
+            qc_val=dive.ll_qc[var_name][seg] if var_name in dive.ll_qc else None,
+        )
+
+    create_nc_var(
+        dso,
+        template,
+        "density",
+        dive.density[seg],
+    )
+
+    # Depth and time
+    create_nc_var(
+        dso,
+        template,
+        "depth",
+        dive.depth_var[seg],
+        qc_val=None if dive.depth_qc_v is None else dive.depth_qc_v[seg],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "time",
+        seg_time,
+    )
+
+    # Singleton variables
+
+    # Time related - trajectory/id stay the dive's own, so a dive's
+    # down and up profiles share them
+    if profile_leg == "up":
+        file_ts = time.strftime("%Y%m%dT%H%M", time.gmtime(np.nanmin(seg_time)))
+    else:
+        file_ts = dive.start_ts
+    dso.attrs["trajectory"] = dive.trajectory_name
+    create_nc_var(dso, template, "trajectory", dive.trajectory_name)
+    dso.attrs["time_coverage_start"] = f"{file_ts}Z"
+    dso.attrs["time_coverage_end"] = time.strftime(
+        "%Y%m%dT%H%MZ", time.gmtime(np.nanmax(seg_time))
+    )
+    dso.attrs["id"] = dive.trajectory_name
+
+    # Variables
+    create_nc_var(dso, template, "profile_id", profile_id)
+
+    median_time_i = np.abs(seg_time - np.median(seg_time)).argmin()
+    seg_lat = dive.output_vars["latitude"][seg]
+    seg_lon = dive.output_vars["longitude"][seg]
+    create_nc_var(
+        dso,
+        template,
+        "profile_time",
+        seg_time[median_time_i],
+    )
+
+    create_nc_var(
+        dso,
+        template,
+        "profile_lat",
+        seg_lat[median_time_i],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "profile_lon",
+        seg_lon[median_time_i],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "v",
+        dive.dsi["depth_avg_curr_north"],
+        qc_val=dive.dsi["depth_avg_curr_qc"],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "u",
+        dive.dsi["depth_avg_curr_east"],
+        qc_val=dive.dsi["depth_avg_curr_qc"],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "time_uv",
+        seg_time[median_time_i],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "lat_uv",
+        seg_lat[median_time_i],
+    )
+    create_nc_var(
+        dso,
+        template,
+        "lon_uv",
+        seg_lon[median_time_i],
+    )
+
+    # This varibles are just to hold the attched metadata
+    metadata_vars = ["platform"]
+    for var_n in template["variables"]:
+        if var_n.startswith("instrument_"):
+            metadata_vars.append(var_n)
+
+    for var_n in metadata_vars:
+        create_nc_var(
+            dso,
+            template,
+            var_n,
+            template["variables"][var_n]["attributes"]["_FillValue"],
+        )
+
+    # attributes
+    dso.attrs["history"] = (
+        f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', dive.processing_start_time)}: GliderDac.py"
+    )
+    now_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
+    dso.attrs["date_created"] = now_ts
+    dso.attrs["date_issued"] = now_ts
+    dso.attrs["date_modified"] = now_ts
+
+    #
+    # These are not required by the spec
+    #
+    # per-profile "date_created": "2021-07-16T15:16:27.037189",
+    # per-profile "date_modified": "2021-07-19T15:44:11.181969",
+    # per-profile "date_issued": "2021-07-19T15:44:57.933159",
+    # per-profile "geospatial_bounds": "POLYGON ((-117.6545 33.2183, -117.6833 33.2308, -117.6761 33.227675, -117.6545 33.2183))",
+    # for a in (
+    #     "geospatial_lat_min",
+    #     "geospatial_lat_max",
+    #     "geospatial_lon_min",
+    #     "geospatial_lon_max",
+    # ):
+    #     dso.attrs[a] = np.format_float_positional(
+    #         dive.dsi.attrs[a], precision=4, unique=False
+    #     )
+
+    # dso.attrs["geospatial_vertical_min"] = np.format_float_positional(
+    #     np.floor(np.nanmin(dive.depth_var)), precision=2, unique=False
+    # )
+    # dso.attrs["geospatial_vertical_max"] = np.format_float_positional(
+    #     np.ceil(np.nanmax(dive.depth_var)), precision=2, unique=False
+    # )
+
+    # Apply global attributes from template
+    for k, v in template["global_attributes"].items():
+        dso.attrs[k] = v
+
+    netcdf_out_filename: pathlib.Path = (
+        base_opts.gliderdac_directory
+        / f"{dive.platform_id}-{file_ts}Z{dive.delayed_str}.nc".replace("-", "_")
+    )
+    comp: dict[str, typing.Any] = dict(zlib=True, complevel=9)
+    # encoding = {var: comp for var in dso.data_vars}
+    encoding: dict[typing.Any, dict[str, typing.Any]] = {}
+    for var in dso.data_vars:
+        encoding[var] = comp.copy()
+        if template["variables"][var]["type"] == "c":
+            encoding[var]["char_dim_name"] = template["variables"][var][
+                "dimensions"
+            ][0]
+    dso.to_netcdf(
+        netcdf_out_filename,
+        "w",
+        encoding=encoding,
+        # engine="netcdf4",
+        format="NETCDF4",
+    )
+    return netcdf_out_filename
 
 
 def main(
@@ -877,8 +1163,6 @@ def main(
             log_error(f"Error opening {dive_nc_file_name}", "exc")
             continue
 
-        dso = xr.Dataset()
-
         if "ctd_time" not in dsi or "ctd_depth" not in dsi:
             log_error("Could not load variables - skipping", "exc")
             continue
@@ -927,6 +1211,7 @@ def main(
             master_time,
         )
 
+        binned_split_i = 0
         if base_opts.gliderdac_bin_width:
             max_depth = np.floor(np.nanmax(master_depth))
             # This is actually bin edges, so one more point then actual bins
@@ -943,6 +1228,9 @@ def main(
             bin_centers_down = np.arange(
                 0.0, max_depth + 0.01, base_opts.gliderdac_bin_width
             )
+            # Bins [0, binned_split_i) are the down profile (deepest bin
+            # included), the rest the up profile
+            binned_split_i = len(bin_centers_down)
             max_depth_i = find_deepest_bin_i(
                 master_depth, bin_centers_down, base_opts.gliderdac_bin_width
             )
@@ -1004,19 +1292,15 @@ def main(
                 # binned_vars[var_name] = (data.data,)
                 binned_vars[var_name] = (data,)
 
-        # Create variables
-        output_vars = {}
-        for var_name, val in binned_vars.items():
-            output_vars[var_name] = val[0].copy()
-            create_nc_var(
-                dso,
-                template,
-                timeseries_vars[var_name],
-                output_vars[var_name],
-            )
-            # This is just for debugging
-            # if base_opts.gliderdac_bin_width and var_name == "temperature":
-            #    create_nc_var(dso, template, "temperature_n", val[1])
+        # Whole-dive output arrays.  Lat/lon interpolation and density are
+        # computed over the whole dive before any down/up split (see
+        # --gliderdac_split_profiles below), so split profiles match the
+        # unsplit output point for point.
+        output_vars = {var_name: val[0].copy() for var_name, val in binned_vars.items()}
+        # This is just for debugging
+        # if base_opts.gliderdac_bin_width:
+        #    create_nc_var(dso, template, "temperature_n", binned_vars["temperature"][1])
+        del binned_vars
 
         if base_opts.gliderdac_bin_width:
             depth_var = bin_centers.copy()
@@ -1043,6 +1327,7 @@ def main(
         # the filled-in points QC_INTERPOLATED (matches lat/lon's existing
         # "Values may be interpolated between measured GPS fixes" template
         # comment, docs/gliderdac/seaglider.yml).
+        ll_qc: dict[str, np.ndarray] = {}
         for ll_var in ("latitude", "longitude"):
             ll_qc_v = QC.initialize_qc(
                 len(output_vars[ll_var]), _base_qc(timeseries_vars[ll_var])
@@ -1061,13 +1346,7 @@ def main(
                     f"{ll_var} interpolated onto non-CTD sample time",
                     log_changes=False,
                 )
-            create_nc_var(
-                dso,
-                template,
-                timeseries_vars[ll_var],
-                output_vars[ll_var],
-                qc_val=ll_qc_v,
-            )
+            ll_qc[ll_var] = ll_qc_v
 
         # lat/lon are now densely interpolated (see above), but gsw.SA_from_SP
         # returns NaN wherever salinity itself is NaN regardless of lon/lat -
@@ -1084,176 +1363,60 @@ def main(
             output_vars["temperature"],
             np.zeros(salinity_absolute.size),
         )
-        create_nc_var(
-            dso,
-            template,
-            "density",
-            density,
-        )
 
-        del binned_vars
-
-        # Depth and time
-        create_nc_var(
-            dso,
-            template,
-            "depth",
-            depth_var,
-            qc_val=depth_qc_v,
-        )
-        create_nc_var(
-            dso,
-            template,
-            "time",
-            time_var,
-        )
-
-        # Singleton variables
-
-        # Time related
+        dive_num = int(dsi.attrs["dive_number"])
+        platform_id = dsi.attrs["platform_id"].lower()
         start_ts = time.strftime("%Y%m%dT%H%M", time.gmtime(dsi.attrs["start_time"]))
-        trajectory_name = f"{dsi.attrs['platform_id'].lower()}-{start_ts}"
-        dso.attrs["trajectory"] = trajectory_name
-        create_nc_var(dso, template, "trajectory", trajectory_name)
-        dso.attrs["time_coverage_start"] = f"{start_ts}Z"
-        dso.attrs["time_coverage_end"] = time.strftime(
-            "%Y%m%dT%H%MZ", time.gmtime(np.nanmax(time_var))
-        )
-        dso.attrs["id"] = trajectory_name
 
-        # Variables
-        create_nc_var(dso, template, "profile_id", dsi.attrs["dive_number"])
+        # Each entry is (slice of the whole-dive arrays, profile_id, leg tag)
+        segments: list[tuple[slice, int, str | None]] = [
+            (slice(None), dive_num, None)
+        ]
+        if base_opts.gliderdac_split_profiles:
+            if base_opts.gliderdac_bin_width:
+                split_i = binned_split_i
+            else:
+                # The deepest sample goes with the down profile
+                split_i = int(np.nanargmax(depth_var)) + 1
+            segments = [
+                (slice(0, split_i), 2 * dive_num - 1, "down"),
+                (slice(split_i, None), 2 * dive_num, "up"),
+            ]
 
-        median_time_i = np.abs(time_var - np.median(time_var)).argmin()
-        create_nc_var(
-            dso,
-            template,
-            "profile_time",
-            time_var[median_time_i],
-        )
-
-        create_nc_var(
-            dso,
-            template,
-            "profile_lat",
-            output_vars["latitude"][median_time_i],
-        )
-        create_nc_var(
-            dso,
-            template,
-            "profile_lon",
-            output_vars["longitude"][median_time_i],
-        )
-        create_nc_var(
-            dso,
-            template,
-            "v",
-            dsi["depth_avg_curr_north"],
-            qc_val=dsi["depth_avg_curr_qc"],
-        )
-        create_nc_var(
-            dso,
-            template,
-            "u",
-            dsi["depth_avg_curr_east"],
-            qc_val=dsi["depth_avg_curr_qc"],
-        )
-        create_nc_var(
-            dso,
-            template,
-            "time_uv",
-            time_var[median_time_i],
-        )
-        create_nc_var(
-            dso,
-            template,
-            "lat_uv",
-            output_vars["latitude"][median_time_i],
-        )
-        create_nc_var(
-            dso,
-            template,
-            "lon_uv",
-            output_vars["longitude"][median_time_i],
+        dive = dive_output_t(
+            dsi=dsi,
+            timeseries_vars=timeseries_vars,
+            output_vars=output_vars,
+            ll_qc=ll_qc,
+            density=density,
+            depth_var=depth_var,
+            depth_qc_v=depth_qc_v,
+            time_var=time_var,
+            platform_id=platform_id,
+            start_ts=start_ts,
+            trajectory_name=f"{platform_id}-{start_ts}",
+            delayed_str=delayed_str,
+            processing_start_time=processing_start_time,
         )
 
-        # This varibles are just to hold the attched metadata
-        metadata_vars = ["platform"]
-        for var_n in template["variables"]:
-            if var_n.startswith("instrument_"):
-                metadata_vars.append(var_n)
+        for seg, profile_id, profile_leg in segments:
+            if time_var[seg].size == 0:
+                log_warning(
+                    f"No {profile_leg} profile data in {dive_nc_file_name} - skipping"
+                )
+                continue
 
-        for var_n in metadata_vars:
-            create_nc_var(
-                dso,
-                template,
-                var_n,
-                template["variables"][var_n]["attributes"]["_FillValue"],
+            netcdf_out_filename = write_profile(
+                base_opts, template, dive, seg, profile_id, profile_leg
             )
 
-        # attributes
-        dso.attrs["history"] = (
-            f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', processing_start_time)}: GliderDac.py"
-        )
-        now_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
-        dso.attrs["date_created"] = now_ts
-        dso.attrs["date_issued"] = now_ts
-        dso.attrs["date_modified"] = now_ts
+            if processed_other_files is not None:
+                processed_other_files.append(netcdf_out_filename)
 
-        #
-        # These are not required by the spec
-        #
-        # per-profile "date_created": "2021-07-16T15:16:27.037189",
-        # per-profile "date_modified": "2021-07-19T15:44:11.181969",
-        # per-profile "date_issued": "2021-07-19T15:44:57.933159",
-        # per-profile "geospatial_bounds": "POLYGON ((-117.6545 33.2183, -117.6833 33.2308, -117.6761 33.227675, -117.6545 33.2183))",
-        # for a in (
-        #     "geospatial_lat_min",
-        #     "geospatial_lat_max",
-        #     "geospatial_lon_min",
-        #     "geospatial_lon_max",
-        # ):
-        #     dso.attrs[a] = np.format_float_positional(
-        #         dsi.attrs[a], precision=4, unique=False
-        #     )
-
-        # dso.attrs["geospatial_vertical_min"] = np.format_float_positional(
-        #     np.floor(np.nanmin(depth_var)), precision=2, unique=False
-        # )
-        # dso.attrs["geospatial_vertical_max"] = np.format_float_positional(
-        #     np.ceil(np.nanmax(depth_var)), precision=2, unique=False
-        # )
-
-        # Apply global attributes from template
-        for k, v in template["global_attributes"].items():
-            dso.attrs[k] = v
-
-        netcdf_out_filename: pathlib.Path = (
-            base_opts.gliderdac_directory
-            / f"{trajectory_name}Z{delayed_str}.nc".replace("-", "_")
-        )
-        comp: dict[str, typing.Any] = dict(zlib=True, complevel=9)
-        # encoding = {var: comp for var in dso.data_vars}
-        encoding: dict[typing.Any, dict[str, typing.Any]] = {}
-        for var in dso.data_vars:
-            encoding[var] = comp.copy()
-            if template["variables"][var]["type"] == "c":
-                encoding[var]["char_dim_name"] = template["variables"][var][
-                    "dimensions"
-                ][0]
-        dso.to_netcdf(
-            netcdf_out_filename,
-            "w",
-            encoding=encoding,
-            # engine="netcdf4",
-            format="NETCDF4",
-        )
-
-        if processed_other_files is not None:
-            processed_other_files.append(netcdf_out_filename)
-
-        if base_opts.gliderdac_plot_dives:
-            plot_gliderdac_dive(base_opts, netcdf_out_filename, template)
+            if base_opts.gliderdac_plot_dives:
+                plot_gliderdac_dive(
+                    base_opts, netcdf_out_filename, template, profile_leg=profile_leg
+                )
 
     log_info(
         "Finished processing "
