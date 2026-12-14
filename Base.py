@@ -2281,6 +2281,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                 nc_dive_file_name,
                 # logger_ct_eng_files=logger_ct_eng_files[dive_to_profile],
                 logger_eng_files=logger_eng_files[dive_to_profile],
+                # Other dives' files a postnetcdf extension rewrote get the per-dive steps too
+                nc_files_updated=nc_files_created,
             )
         except KeyboardInterrupt:
             log_error(
@@ -2327,6 +2329,9 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
     write_processed_dives(
         base_opts.mission_dir, complete_files_dict, processed_pdos_logfiles_dict
     )
+
+    # A postnetcdf extension can update a dive that this run also made
+    nc_files_created = sorted(set(nc_files_created))
 
     if not dives_to_profile:
         log_info("No dives found to profile")
@@ -2508,8 +2513,7 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
         else:
             fm_nc_files_created = list(set(fm_nc_files_created))
             log_info(f"FM files updated {[str(ff) for ff in fm_nc_files_created]}")
-            nc_files_created += fm_nc_files_created
-            nc_files_created = sorted(nc_files_created)
+            nc_files_created = sorted(set(nc_files_created + fm_nc_files_created))
         po.process_progress("flight_model", "stop")
         if stop_processing_event.is_set():
             log_warning("Caught SIGUSR1 - bailing out")

@@ -3353,6 +3353,7 @@ def make_dive_profile(
     nc_dive_file_name: pathlib.Path | None = None,
     logger_eng_files: list | None = None,  # List of logger eng files for inclusion in netCDF output
     f_reprocess: bool = False,
+    nc_files_updated: list[pathlib.Path] | None = None,
 ) -> tuple[int, pathlib.Path | None]:
     """Creates a dive profile from an eng and log file.
 
@@ -3368,6 +3369,9 @@ def make_dive_profile(
         nc_dive_file_name: The netCDF file to write, if any.
         logger_eng_files: The logger eng files to include in the netCDF output.
         f_reprocess: Whether this is a reprocessing run.
+        nc_files_updated: Output list - other dives' netCDF files the [postnetcdf] extensions rewrote (e.g.
+            BaseADCP redoing the previous dive) are appended here, so the caller's per-dive steps (plots,
+            parquet, database, dive extensions) cover them too.
 
     Returns:
         (ret_val, nc_dive_file_name): ret_val 0 for success, 1 for failure, 2 for dive 0 skipped; the netCDF
@@ -8632,28 +8636,35 @@ def make_dive_profile(
         nc_dive_file.sync()  # force write to file
         nc_dive_file.close()  # close file
 
+        # In/out: an extension that rewrites another dive's netCDF file appends it
+        postnetcdf_files = [nc_dive_file_name]
         BaseDotFiles.process_extensions(
             ("postnetcdf",),
             base_opts,
             sg_calib_file_name=(
                 pathlib.Path(sg_calib_file_name) if sg_calib_file_name else None
             ),
-            nc_files_created=[nc_dive_file_name],
+            nc_files_created=postnetcdf_files,
         )
+        updated_files = [pathlib.Path(ncf) for ncf in postnetcdf_files[1:]]
+        for ncf in updated_files:
+            log_info(f"{ncf} was updated by a postnetcdf extension")
+        if nc_files_updated is not None:
+            nc_files_updated.extend(updated_files)
 
-        # Generate parquet files
-
-        nc_dive_file_name_gz = "%s.gz" % nc_dive_file_name
-        if base_opts.gzip_netcdf:
-            log_info("Compressing %s to %s" % (nc_dive_file_name, nc_dive_file_name_gz))
-            if BaseGZip.compress(nc_dive_file_name, nc_dive_file_name_gz):
-                log_warning("Failed to compress %s" % nc_dive_file_name)
-        else:
-            if pathlib.Path(nc_dive_file_name_gz).exists():
-                try:
-                    pathlib.Path(nc_dive_file_name_gz).unlink()
-                except Exception:
-                    log_error("Couldn't remove %s" % nc_dive_file_name_gz)
+        # This dive's file and any the extensions updated: the .gz copies follow them
+        for ncf in [nc_dive_file_name, *updated_files]:
+            nc_gz = "%s.gz" % ncf
+            if base_opts.gzip_netcdf:
+                log_info("Compressing %s to %s" % (ncf, nc_gz))
+                if BaseGZip.compress(ncf, nc_gz):
+                    log_warning("Failed to compress %s" % ncf)
+            else:
+                if pathlib.Path(nc_gz).exists():
+                    try:
+                        pathlib.Path(nc_gz).unlink()
+                    except Exception:
+                        log_error("Couldn't remove %s" % nc_gz)
 
     return (processing_error, nc_dive_file_name)
 

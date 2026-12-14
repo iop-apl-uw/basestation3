@@ -238,6 +238,8 @@ def main(cmdline_args: list[str] = sys.argv[1:]) -> int:
                 base_opts,
                 nc_dive_file_name,
                 logger_eng_files=logger_eng_files[dive_path],
+                # Other dives' files a postnetcdf extension rewrote get the per-dive steps too
+                nc_files_updated=nc_files_created,
             )
         except KeyboardInterrupt:
             log_info("Interrupted by user - bailing out")
