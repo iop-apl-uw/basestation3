@@ -307,8 +307,8 @@ variables:
       comment: Sequential profile number within the trajectory. This value is unique
         in each file that is part of a single trajectory/deployment.
       long_name: Profile ID
-      valid_max: '2147483647'
-      valid_min: '1'
+      valid_max: 2147483647
+      valid_min: 1
     dimensions: []
     type: i4
   profile_lat:

@@ -541,22 +541,35 @@ var_template = {
 
 
 # TODO: Keep this until its clear the template will not be housed in a json file
-def fix_ints(data_type: type, attrs: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """Convert int values from LL (json format) to appropriate size per gliderdac specs.
+# Attributes that must have the same type as their variable
+TYPED_ATTRS = ("valid_min", "valid_max", "valid_range", "actual_range", "flag_values")
+
+
+def fix_ints(
+    data_type: str | type | np.dtype, attrs: dict[str, typing.Any]
+) -> dict[str, typing.Any]:
+    """Casts range and flag attributes to the variable's data type.
+
+    CF and the gliderdac specs require valid_min, valid_max, valid_range,
+    actual_range and flag_values to have the same type as their variable.
+    Values from the yml templates arrive as plain Python ints/floats/strs, and
+    would otherwise be written as int64/float64/text.
 
     Args:
-        data_type: Numpy scalar type to cast int-valued attributes to.
+        data_type: The variable's numpy type or type code (e.g. "f8", "b", "i4").
         attrs: Attribute dictionary to convert.
 
     Returns:
-        A new attribute dictionary with int values cast to data_type.
+        A new attribute dictionary with those attributes cast to data_type.
+        Non-numeric variable types are returned unchanged.
     """
+    dt = np.dtype(data_type)
+    if dt.kind not in "biuf":
+        return dict(attrs)
     new_attrs = {}
     for k, v in attrs.items():
-        if isinstance(type(v), int):
-            new_attrs[k] = data_type(v)
-        elif k == "flag_values":
-            new_attrs[k] = [data_type(li) for li in v]
+        if k in TYPED_ATTRS:
+            new_attrs[k] = np.asarray(v).astype(dt) if np.ndim(v) else dt.type(v)
         else:
             new_attrs[k] = v
     return new_attrs
@@ -630,7 +643,10 @@ def create_ds_var(
     # Attributes
     attrs = None
     if "attributes" in template["variables"][var_name]:
-        attrs = fix_ints(np.int32, template["variables"][var_name]["attributes"])
+        attrs = fix_ints(
+            template["variables"][var_name].get("type", np.asarray(inp_data).dtype),
+            template["variables"][var_name]["attributes"],
+        )
 
     da = xr.DataArray(
         inp_data,

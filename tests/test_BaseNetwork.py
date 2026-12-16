@@ -93,8 +93,25 @@ def test_is_processed_network_log_recognizes_nlog() -> None:
 def test_fix_ints() -> None:
     attrs = {"_FillValue": -999, "flag_values": [0, 1, 2], "comment": "hello"}
     result = BaseNetwork.fix_ints(np.int32, attrs)
-    assert result["flag_values"] == [np.int32(0), np.int32(1), np.int32(2)]
+    assert result["flag_values"].dtype == np.int32
+    assert result["flag_values"].tolist() == [0, 1, 2]
     assert result["comment"] == "hello"
+
+
+def test_fix_ints_matches_variable_type() -> None:
+    """valid_min/valid_max are cast to the variable's type, whatever the yml gave"""
+    attrs = {"valid_min": -5, "valid_max": "40", "units": "Celsius"}
+    result = BaseNetwork.fix_ints("f8", attrs)
+    assert type(result["valid_min"]) is np.float64 and result["valid_min"] == -5.0
+    assert type(result["valid_max"]) is np.float64 and result["valid_max"] == 40.0
+    assert result["units"] == "Celsius"
+
+    result = BaseNetwork.fix_ints("b", {"valid_min": 0, "valid_max": 9})
+    assert type(result["valid_min"]) is np.int8
+    assert type(result["valid_max"]) is np.int8
+
+    # Non-numeric variable types are left alone
+    assert BaseNetwork.fix_ints("c", {"valid_min": "a"}) == {"valid_min": "a"}
 
 
 def test_create_ds_var_scalar() -> None:

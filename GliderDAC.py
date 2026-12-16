@@ -141,25 +141,36 @@ class dive_output_t(typing.NamedTuple):
     processing_start_time: time.struct_time
 
 
+# Attributes that must have the same type as their variable
+TYPED_ATTRS = ("valid_min", "valid_max", "valid_range", "actual_range", "flag_values")
+
+
 # Util functions
 def fix_ints(
-    data_type: type, attrs: dict[str, typing.Any]
+    data_type: str | type | np.dtype, attrs: dict[str, typing.Any]
 ) -> dict[str, typing.Any]:
-    """Convert int values from LL (json format) to appropriate size per gliderdac specs.
+    """Casts range and flag attributes to the variable's data type.
+
+    CF and the gliderdac specs require valid_min, valid_max, valid_range,
+    actual_range and flag_values to have the same type as their variable.
+    Values from the yml templates arrive as plain Python ints/floats/strs, and
+    would otherwise be written as int64/float64/text.
 
     Args:
-        data_type: Numpy scalar type to cast int-valued attributes to.
+        data_type: The variable's numpy type or type code (e.g. "f8", "b", "i4").
         attrs: Attribute dictionary to convert.
 
     Returns:
-        A new attribute dictionary with int values cast to data_type.
+        A new attribute dictionary with those attributes cast to data_type.
+        Non-numeric variable types are returned unchanged.
     """
+    dt = np.dtype(data_type)
+    if dt.kind not in "biuf":
+        return dict(attrs)
     new_attrs = {}
     for k, v in attrs.items():
-        if isinstance(type(v), int):
-            new_attrs[k] = data_type(v)
-        elif k == "flag_values":
-            new_attrs[k] = [data_type(li) for li in v]
+        if k in TYPED_ATTRS:
+            new_attrs[k] = np.asarray(v).astype(dt) if np.ndim(v) else dt.type(v)
         else:
             new_attrs[k] = v
     return new_attrs
@@ -288,7 +299,10 @@ def create_nc_var(
         da_q = xr.DataArray(
             qc_v,
             dims=template["variables"][qc_name]["dimensions"],
-            attrs=fix_ints(np.byte, template["variables"][qc_name]["attributes"]),
+            attrs=fix_ints(
+                template["variables"][qc_name]["type"],
+                template["variables"][qc_name]["attributes"],
+            ),
         )
         if "nc_varname" in template["variables"][qc_name]:
             dso[template["variables"][qc_name]["nc_varname"]] = da_q
@@ -300,7 +314,10 @@ def create_nc_var(
     da = xr.DataArray(
         inp_data,
         dims=template["variables"][var_name]["dimensions"] if not is_str else None,
-        attrs=fix_ints(np.int32, template["variables"][var_name]["attributes"]),
+        attrs=fix_ints(
+            template["variables"][var_name].get("type", np.asarray(inp_data).dtype),
+            template["variables"][var_name]["attributes"],
+        ),
         # coords=None,
     )
     if "nc_varname" in template["variables"][var_name]:
