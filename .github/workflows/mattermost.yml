@@ -5,6 +5,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # Built with jq from the event file: commit messages never pass through the shell, and quotes, backslashes and
+      # newlines in them are escaped
       - name: Create the Mattermost message
         run: |
           jq '{
@@ -14,7 +16,10 @@ jobs:
             )
           }' "$GITHUB_EVENT_PATH" > mattermost.json
 
+      # curl rather than mattermost/action-mattermost-notify: the action built a Docker image from Docker Hub on
+      # every push, and failed whenever Docker Hub limited the pull
       - name: Send the Mattermost message
-        uses: mattermost/action-mattermost-notify@1.1.0
         env:
           MATTERMOST_WEBHOOK_URL: ${{ secrets.MATTERMOST_WEBHOOK_URL }}
+        run: |
+          curl --fail-with-body -sS -H 'Content-Type: application/json' --data @mattermost.json "$MATTERMOST_WEBHOOK_URL"
