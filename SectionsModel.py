@@ -104,6 +104,7 @@ ENTRY_KEYS: dict[str, tuple[Any, str]] = {
     "fill": (StrictBool, "connect gaps (interpolate)"),
     "decimals": (Annotated[StrictInt, Field(ge=0)], "round values to this many decimal places"),
     "title": (StrictStr, "plot title (default: the variable name)"),
+    "log": (StrictBool, "log10 color scale, for values spanning decades (values <= 0 left out)"),
 }
 
 # The cmocean colormaps the plots know; any other name is drawn with thermal

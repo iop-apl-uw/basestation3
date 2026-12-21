@@ -79,6 +79,38 @@ def getValue(
     return SectionsModel.get_value(x, v, sk, vk, fallback)
 
 
+def log_color_scale(
+    values: numpy.ndarray, zmin: float | None, zmax: float | None
+) -> tuple[numpy.ndarray, float | None, float | None, dict]:
+    """Puts a section's values on a log10 color scale, with the color bar labeled in the values' own units.
+
+    Args:
+        values: The section's values.
+        zmin: The color bar minimum, in the values' units, or None.
+        zmax: The color bar maximum, in the values' units, or None.
+
+    Returns:
+        The log10 of the values (NaN where a value is <= 0), the limits as log10 (None where unset or <= 0), and
+        the color bar's tick settings: a tick at each decade.
+    """
+    values = numpy.asarray(values, dtype=numpy.float64)
+    with numpy.errstate(invalid="ignore", divide="ignore"):
+        logs = numpy.where(values > 0, numpy.log10(values), numpy.nan)
+    log_min, log_max = (
+        numpy.log10(z) if z is not None and z > 0 else None for z in (zmin, zmax)
+    )
+    finite = logs[numpy.isfinite(logs)]
+    low = log_min if log_min is not None else (finite.min() if finite.size else 0.0)
+    high = log_max if log_max is not None else (finite.max() if finite.size else 0.0)
+    decades = numpy.arange(numpy.floor(low), numpy.ceil(high) + 1)
+    ticks = {
+        "tickmode": "array",
+        "tickvals": decades.tolist(),
+        "ticktext": [f"1e{d:.0f}" for d in decades],
+    }
+    return logs, log_min, log_max, ticks
+
+
 def cmocean_to_plotly(cmapname: str, pl_entries: int) -> list[list]:
     """Converts a cmocean colormap to a plotly colorscale.
 
@@ -249,6 +281,7 @@ def mission_profiles(
             fill  = getValue(x, 'fill', sk, vk, False)
             decimals = getValue(x, 'decimals', sk, vk, None)
             title = getValue(x, 'title', sk, vk, vk)
+            log = getValue(x, 'log', sk, vk, False)
 
             if stop == -1 or stop >= latest:
                 stop = latest
@@ -280,7 +313,8 @@ def mission_profiles(
 
             contours={
                         "coloring": "heatmap",
-                        "showlabels": True,
+                        # Contour labels would be log10 values
+                        "showlabels": not log,
                         "labelfont": 
                         {
                             "family": "Raleway",
@@ -330,6 +364,17 @@ def mission_profiles(
             else:
                 z = d[vk]
                 format_spec = ""
+            colorbar_ticks = {}
+            customdata = None
+            if log:
+                # The colors are log10 of the values; the hover text shows the values themselves
+                customdata = numpy.asarray(d[vk], dtype=numpy.float64)
+                z, zmin, zmax, colorbar_ticks = log_color_scale(
+                    customdata,
+                    typing.cast(float | None, zmin),
+                    typing.cast(float | None, zmax),
+                )
+                format_spec = f":.{decimals}e" if decimals is not None else ":.3g"
             props = {
                         'x': numpy.array(d['dive']) - 0.5,
                         'y': d['depth'],
@@ -343,11 +388,14 @@ def mission_profiles(
                                 "text": units,
                                 "side": "top",
                             },
+                            **colorbar_ticks,
                             # "thickness": 0.02,
                             # "thicknessmode": "fraction",
                         },
-                        "hovertemplate" : f"Dive %{{x:.0f}}<br>Depth %{{y}} meters<br>%{{z{format_spec}}}{unit_tag}<extra></extra>",
+                        "hovertemplate" : f"Dive %{{x:.0f}}<br>Depth %{{y}} meters<br>%{{{'customdata' if log else 'z'}{format_spec}}}{unit_tag}<extra></extra>",
                     }
+            if customdata is not None:
+                props['customdata'] = customdata
 
             if zmin is not None:
                 props['zmin'] = zmin

@@ -20,6 +20,8 @@
 #   fill     - connect gaps (interpolate)
 #   decimals - round values to this many decimal places
 #   title    - plot title (default: the variable name)
+#   log      - log10 color scale, for values that span decades (values <= 0 are left
+#              out; min and max are still in the variable's units)
 #
 # a key or value that isn't valid is reported (SECTIONS_CONFIG alert) and ignored - the
 # next level, or the plot's own default, is used instead.  Check this file with

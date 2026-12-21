@@ -34,6 +34,7 @@ from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Annotated, Any, cast
 
+import numpy as np
 import pytest
 import testutils
 import yaml
@@ -96,6 +97,7 @@ def test_extension_key_left_alone(tmp_path: pathlib.Path) -> None:
         ("{step: 0}", "temperature.step: Input should be greater than or equal to 1"),
         ("{which: 7}", "temperature.which: Input should be less than or equal to 4"),
         ('{flip: "yes"}', "temperature.flip: Input should be a valid boolean"),
+        ('{log: "yes"}', "temperature.log: Input should be a valid boolean"),
         ('{min: "low"}', "temperature.min: Input should be a valid number"),
         ("{colour: red}", "temperature.colour: Extra inputs are not permitted"),
     ],
@@ -233,6 +235,52 @@ def test_mission_profiles_draws_with_warnings(tmp_path: pathlib.Path, caplog: py
         required_msgs=["variables.salinity.max 34.5: Extra inputs are not permitted", "did you mean 'max: 34.5'?"],
     )
     assert list(mission_dir.joinpath("plots").glob("*salinity*.webp")), "the salinity section plot wasn't drawn"
+
+
+def test_log_color_scale() -> None:
+    """Values <= 0 drop out; the limits go to log10 (unset or <= 0: None); a tick at each decade."""
+    from Plotting import MissionProfiles
+
+    values = np.array([[1.0e-9, 0.0, -1.0], [np.nan, 1.0e-7, 3.0e-8]])
+    logs, low, high, ticks = MissionProfiles.log_color_scale(values, 1.0e-10, 1.0e-6)
+    np.testing.assert_allclose(logs, [[-9, np.nan, np.nan], [np.nan, -7, np.log10(3.0e-8)]])
+    assert (low, high) == (-10, -6)
+    assert ticks["tickvals"] == [-10, -9, -8, -7, -6] and ticks["ticktext"][0] == "1e-10"
+    # Without limits (or with ones <= 0), the ticks cover the data
+    _, low, high, ticks = MissionProfiles.log_color_scale(values, None, 0.0)
+    assert (low, high) == (None, None) and ticks["ticktext"] == ["1e-9", "1e-8", "1e-7"]
+    # Nothing > 0: all NaN, and one tick
+    logs, _, _, ticks = MissionProfiles.log_color_scale(np.zeros((2, 2)), None, None)
+    assert np.isnan(logs).all() and ticks["tickvals"] == [0]
+
+
+def test_mission_profiles_log(tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    """log: true colors by log10 with the color bar in decades; the hover text shows the values themselves."""
+
+    def log_scale(mission_dir: pathlib.Path) -> None:
+        sections = mission_dir / "sections.yml"
+        sections.write_text(sections.read_text().replace("min: 31.5, max: 34.5", "log: true, min: 30, max: 40"))
+
+    mission_dir = tmp_path / "mission_dir"
+    testutils.run_mission(
+        pathlib.Path("testdata/sg686_Shilshole_25Oct25_multidive"),
+        mission_dir,
+        Base.main,
+        [
+            "--verbose", "--mission_dir", str(mission_dir), "p6860001.nc", "--plot_types", "mission",
+            "--mission_plots", "mission_profiles", "--make_mission_profile", "--no-notify_vis", "--no-compress_div",
+        ],  # fmt: skip
+        caplog,
+        [""],
+        pre_test_hook=log_scale,
+    )
+    (div,) = mission_dir.joinpath("plots").glob("*salinity*.div")
+    text = div.read_text()
+    assert '"ticktext":["1e1","1e2"]' in text and "%{customdata:.3g}" in text and '"showlabels":false' in text
+    assert f'"zmin":{np.log10(30)}' in text
+    # Without log, the values are the colors
+    (temperature,) = mission_dir.joinpath("plots").glob("*temperature*.div")
+    assert "customdata" not in temperature.read_text()
 
 
 def test_check_file_for_an_extension(tmp_path: pathlib.Path) -> None:
