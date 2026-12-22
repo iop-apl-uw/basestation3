@@ -74,6 +74,8 @@ dependencies = [
     # For ssh/AvisoUtils.py and ssh/MakeKMLSSH.py
     "scikit-image",
     "copernicusmarine==2.0.0",
+    # For pmar/FetchERA5.py
+    "cdsapi==0.7.7",
 ]
 
 [tool.uv.sources]
@@ -238,6 +240,7 @@ omit = [
     "adcp/*",
     "local/*",
     "microstructure/*",
+    "pmar/*",
     "Plotting/local/*",
     ".venv/*"
     ]
